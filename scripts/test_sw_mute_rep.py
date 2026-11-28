@@ -16,4 +16,9 @@ r = _fetchall(db, "SELECT kind, symbol, direction, entry FROM sw_shadow WHERE ki
 s3 = swing.record(db, "SOLUSDT", -1, ["breakout"], bar, 95.0, 2.0, now); assert s3 and "SHORT" in s3               # інший бік -> надсилається
 os.environ["SW_MUTE_REP"] = "0"
 s4 = swing.record(db, "SOLUSDT", 1, ["bollinger"], bar + 14400, 95.0, 2.0, now); assert s4                        # вимкнено -> як раніше, з позначкою
-print("ok sw mute repeat")
+os.environ["SW_MUTE_HOT"] = "1"
+assert swing.record(db, "ADAUSDT", 1, ["breakout"], bar, 1.0, 0.01, now, hot=True) is None                       # перегрів -> не надіслано
+assert _fetchall(db, "SELECT symbol FROM sw_shadow WHERE kind = 'SW_HOT'", ()) == [("ADAUSDT",)] or [tuple(x) for x in _fetchall(db, "SELECT symbol FROM sw_shadow WHERE kind = 'SW_HOT'", ())] == [("ADAUSDT",)]
+os.environ["SW_MUTE_HOT"] = "0"; assert swing.record(db, "ADAUSDT", 1, ["breakout"], bar + 14400, 1.0, 0.01, now, hot=True)   # вимкнено -> надсилається
+assert swing.record(db, "DOTUSDT", -1, ["rsi2"], bar, 5.0, 0.1, now) and swing.HOT_ATR == 8.0                    # звичайний -> надсилається
+print("ok sw mute repeat + hot")

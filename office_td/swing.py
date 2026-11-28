@@ -53,6 +53,9 @@ def h4_from_h1(rows: List[dict]) -> Optional[Dict[str, np.ndarray]]:
     return {"t": a.b.to_numpy(float), "o": a.o.to_numpy(float), "h": a.h.to_numpy(float), "l": a.l.to_numpy(float), "c": a.c.to_numpy(float)}
 
 
+HOT_ATR = 8.0      # «перегрів»: ціна далі ніж 8 ATR(14, H4) від 200-середньої в бік угоди (журнал BZ; ГІПОТЕЗА, рішення власниці 28.11.2026 — не надсилати)
+
+
 def _atr(h, l, c, n=14):
     pc = np.r_[c[0], c[:-1]]; tr = np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc))); return pd.Series(tr).rolling(n).mean().to_numpy()
 
@@ -85,7 +88,7 @@ def _open_symbol(db: str, sym: str) -> bool:
     return bool(_fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id LIKE 'SW|%' AND symbol = ? AND status IN ('NEW', 'SENT') LIMIT 1", (sym,)))
 
 
-def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float) -> Optional[str]:
+def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False) -> Optional[str]:
     from office_bridge import _execute, _fetchone
     direction = "LONG" if side > 0 else "SHORT"; sid = f"SW|{sym}|{direction}|{int(bar_open)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
@@ -107,20 +110,36 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
         _lk = _mk.links(db, hyp.get("opp"), hyp.get("rep"))
         if _lk: hyp["links"] = _lk
     except Exception: pass
-    if hyp.get("rep") and os.getenv("SW_MUTE_REP", "1").strip().lower() in ("1", "true", "yes", "on"):
+    _on = lambda k: os.getenv(k, "1").strip().lower() in ("1", "true", "yes", "on")
+    _mute = "SW_HOT" if (hot and _on("SW_MUTE_HOT")) else ("SW_REP" if (hyp.get("rep") and _on("SW_MUTE_REP")) else None)
+    if _mute:
         # Рішення власниці 28.11.2026: повтор у той самий бік за добу після стопа (на історії ≈ $0 на сигнал, журнал Z) НЕ надсилати.
         # Тихо записуємо в sw_shadow (kind=SW_REP), щоб звірити на живих даних; повернути надсилання: SW_MUTE_REP=0.
+        # Те саме для «перегріву» (ціна далі ніж HOT_ATR × ATR від 200-середньої в бік угоди; журнал BZ: 1 з 10 сигналів, −$1,11 на сигнал): kind=SW_HOT, SW_MUTE_HOT=0.
         try:
             from office_td import shadow_wave as _sw
             _execute(db, _sw.DDL, ())
-            _execute(db, "INSERT INTO sw_shadow(sid, kind, symbol, direction, bar_ts, entry, sl, tp, created_ts) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING", (sid, "SW_REP", sym, direction, bar_open, entry, sl, tp, now))
-            print(f"[swing] {sym} {direction}: повтор після стопа — не надіслано, тихий запис", flush=True)
+            _execute(db, "INSERT INTO sw_shadow(sid, kind, symbol, direction, bar_ts, entry, sl, tp, created_ts) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING", (sid, _mute, sym, direction, bar_open, entry, sl, tp, now))
+            print(f"[swing] {sym} {direction}: {'перегрів' if _mute == 'SW_HOT' else 'повтор після стопа'} — не надіслано, тихий запис", flush=True)
         except Exception as exc:  # noqa: BLE001
             print(f"[swing] SW_REP shadow: {type(exc).__name__}: {exc}", flush=True)
         return None
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, sym, direction, entry, bar_open, bar_open + PER, bar_open, entry, sl, json.dumps([{"p": tp, "src": "SW"}]), json.dumps(hyp, default=str), now, "NEW"))
     return sid
+
+
+def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
+    """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
+    from office_bridge import _execute, _fetchall
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP') AND symbol = ? AND status = 'OPEN'", (sym,)):
+        sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
+        if risk <= 0: continue
+        for i in idx:
+            if (b["l"][i] <= sl) if sd > 0 else (b["h"][i] >= sl): res = ("SL", -1.0, sl, b["t"][i]); break
+            if (b["h"][i] >= tp) if sd > 0 else (b["l"][i] <= tp): res = ("TP", TP_R, tp, b["t"][i]); break
+        if res is None and len(idx) >= 60: i = idx[-1]; res = ("TIME", sd * (b["c"][i] - e) / risk, float(b["c"][i]), b["t"][i])
+        if res: _execute(db, "UPDATE sw_shadow SET status = ?, r = ?, exit_px = ?, exit_ts = ? WHERE sid = ?", (res[0], float(res[1]), float(res[2]), float(res[3]) + PER, sid))
 
 
 def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple = SYMBOLS) -> int:
@@ -135,6 +154,9 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
             bar_open = float(b["t"][-1])
             if bar_open + PER > now or now - (bar_open + PER) > MAX_AGE_S: continue      # лише свіжозакритий H4-бар
             seen += 1
+            try: _resolve_muted(db, sym, b)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[swing] muted resolve {sym}: {type(exc).__name__}: {exc}", flush=True)
             try:                                                                            # тихий журнал «вхід у хвилю 3» (без повідомлень і без впливу на сигнали)
                 from office_td import shadow_wave as _sh
                 _sh.step(db, sym, b, now)
@@ -154,7 +176,8 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
             if not sg or not atr > 0 or (STOP_ATR * atr) / close < MIN_SP: continue
             sides = {s for s, _ in sg}
             if len(sides) != 1 or _open_symbol(db, sym): continue                          # одна позиція на монету; суперечливі сигнали пропускаємо
-            side = sides.pop(); sid = record(db, sym, side, [k for _, k in sg], bar_open, close, atr, now)
+            side = sides.pop(); m200 = float(np.mean(b["c"][-200:])); hot = side * (close - m200) / atr > HOT_ATR
+            sid = record(db, sym, side, [k for _, k in sg], bar_open, close, atr, now, hot=hot)
             if sid: n += 1; print(f"[sw] СИГНАЛ {sid} entry={close:.6g} atr={atr:.6g} правила={[k for _, k in sg]}", flush=True)
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
