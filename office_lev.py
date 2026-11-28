@@ -260,4 +260,13 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                 if p is None: s["open_unknown"] += 1
                 else: s["open_usd"] += R * side * (p - e) / risk
         s["closed_usd"] = round(s["closed_usd"], 0); s["open_usd"] = round(s["open_usd"], 0); out.append(s)
-    return {"ok": True, "updated": _hm(now), "risk": R, "rows": out}
+    muted = []
+    try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
+        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа")):
+            rs = _fetchall(db, "SELECT status, r FROM sw_shadow WHERE kind = ?", (kind,))
+            if rs:
+                closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
+                muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed)})
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "updated": _hm(now), "risk": R, "rows": out, "muted": muted}

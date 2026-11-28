@@ -1,4 +1,5 @@
 """Офлайн-тест СВІНГ (office_td/swing.py): H4 з H1, сигнал пробою за трендом, запис, одна позиція на монету, картка (HTML-підпис і зображення). Запуск: python3 scripts/test_td_swing.py"""
+import os as _os; _os.environ["SW_MUTE_HOT"] = "0"   # штучний ряд у тесті — крутий тренд («перегрів»); відсів перевіряє test_sw_mute_rep.py
 import json, os, sys, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
