@@ -20,6 +20,14 @@
     E3 стоп у нуль після +1R (і після +2R);
     E4 вихід за часом: якщо через N годин (4/12/24/48) угода в мінусі — закрити.
  «ПРАЦЮЄ» = краще за «як зараз» у КОЖНОМУ з трьох періодів (у кожному ≥ 100 угод).
+ДОПОВНЕННЯ (29.11.2026, після першого запуску; записано ДО другого запуску). Перший запуск показав: у перші години після входу об'єм, «хто тисне» і BTC відрізняють сильні угоди від слабких.
+ Але частина цього плюса вже «з'їдена» рухом ціни за ці години. Тому перевіряємо чесно, від ціни НА МОМЕНТ РІШЕННЯ (СВІНГ — через 4 год, ПРОБІЙ та ІНТРАДЕЙ — через 1 год; угода ще жива):
+ F. k = скільки з трьох умов виконано: BTC за цей час пішов у наш бік (> 0) · частка ринкових угод у наш бік ≥ 50% · об'єм ≥ 1,2× від доби до сигналу.
+    F1 «ДОКУПИТИ»: як зараз + друга угода за поточною ціною (стоп і ціль — ті самі ЦІНИ, ризик $10 від нової ціни), якщо k = 3 (і окремо k ≥ 2);
+    F2 «ПІЗНІЙ ВХІД»: не входити одразу; увійти через 4 год (1 год) лише якщо k ≥ 2 (окремо k = 3); інакше пропуск;
+    F3 «ВИЙТИ»: як зараз, але закрити за поточною ціною, якщо k = 0.
+ G. Те саме ДО входу (щоб не чекати): BTC за 4 год і 24 год до сигналу в наш бік; частка ринкових угод і об'єм за 4 год до сигналу. Фільтр «брати лише якщо…» проти «як зараз».
+ «ПРАЦЮЄ» — як вище: краще за «як зараз» у кожному з трьох періодів (для F1 — докупівля в плюсі в кожному періоді).
 Використання: signal_life_lab.py rows OUT.csv SYM,...  |  signal_life_lab.py report DIR"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time
 from concurrent.futures import ThreadPoolExecutor
@@ -147,13 +155,21 @@ def life(strat, sig, hold, W, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, busy_un
             z = np.nonzero(L[k + 1:end + 1] <= E)[0]; be[q] = 0.0 if len(z) else R
     # E4 вихід за часом
     tx = {m: (float(rc[m]) if (m < end and rc[m] < 0) else R) for m in CPS}
+    late = np.nan
+    if W < end:
+        e2 = C[W - 1]; r2 = e2 - SL
+        if r2 / abs(e2) >= 0.0015 and TP > e2:
+            hh = H[W:W + hold]; ll = L[W:W + hold]; a = first(ll, ll <= SL); b = first(hh, hh >= TP)
+            x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - e2) / r2 if b < 10 ** 9 else (C[min(n - 1, W + hold - 1)] - e2) / r2); late = 10 * (x - FEE * abs(e2) / r2)
+    cpw = float(rc[W - 1]) if W < end else np.nan
+    vp = v1[j0 - 240:j0].mean() / vpre if vpre > 0 else np.nan; bp = tb1[j0 - 240:j0].sum() / max(v1[j0 - 240:j0].sum(), 1e-12); bp = bp if sd > 0 else 1 - bp
     y = pd.Timestamp(ts, unit="s").year
     return (strat, arm, sd, int(ts), y, rp, out, R, end, float(rh[-1]), float(rl[-1]), float(rl[:t_i + 1].min()) if out == "ціль" else np.nan, last_below, race[0.25], race[0.5], *cps, cross, vw, bs, btc(0, w), btc(0, end), rngw,
-            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS]), ts + 60 * (end + 1)
+            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS], late, cpw, btc(-240, 0), btc(-1440, 0), bp, vp), ts + 60 * (end + 1)
 
 
 COLS = ["strat", "arm", "side", "ts", "year", "rp", "out", "R", "end", "mfe", "mae", "mae_win", "last_below", "race25", "race50", "cp1", "cp4", "cp12", "cp24", "cp48", "cross", "volw", "buyw", "btcw", "btc_all", "rngw",
-        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48"]
+        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48", "late", "cpw", "btc_p4", "btc_p24", "buy_pre", "vol_pre"]
 if sys.argv[1] == "rows":
     out = sys.argv[2]; syms = sys.argv[3].split(","); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); del b; first_ = True
     for s in syms:
@@ -221,3 +237,22 @@ for strat, T in X.groupby("strat", sort=False):
     rule("E2 як зараз + повторний вхід після стопа", T.u + T.e2.fillna(0)); print(f"      сам повторний вхід: n={T.e2.notna().sum()}, ${T.e2.mean():+.2f} на вхід [{per(T[T.e2.notna()], 'e2')}]")
     rule("E3 стоп у нуль після +1R", 10 * (T.be1 - FEE / T.rp)); rule("E3 стоп у нуль після +2R", 10 * (T.be2 - FEE / T.rp))
     for m in CPS: rule(f"E4 через {m//60} год у мінусі → закрити", 10 * (T[f'tx{m//60}'] - FEE / T.rp))
+    print("== F. РІШЕННЯ ЧЕРЕЗ КІЛЬКА ГОДИН ПІСЛЯ ВХОДУ (від ціни на той момент). k = скільки з 3 умов: BTC за нас · ринкові угоди за нас ≥ 50% · об'єм ≥ 1,2×")
+    T = T.assign(k=(T.btcw > 0).astype(int) + (T.buyw >= .5).astype(int) + (T.volw >= 1.2).astype(int)); Lv = T[T.late.notna()]
+    for k in (0, 1, 2, 3):
+        x = Lv[Lv.k == k]
+        if len(x): print(f"  k={k}: n={len(x):5d} ({100*len(x)/len(T):2.0f}% сигналів) · зараз ціна в середньому {x.cpw.mean():+.2f}R від входу · вхід ЗА ПОТОЧНОЮ ЦІНОЮ дає ${x.late.mean():+.2f} [{per(x, 'late')}] · а перша угода загалом ${x.u.mean():+.2f}")
+    for nm, m in (("F1 докупити, якщо k = 3", Lv.k == 3), ("F1 докупити, якщо k ≥ 2", Lv.k >= 2)):
+        x = Lv[m]; ok = all((x.P == p).sum() >= 100 and x[x.P == p].late.mean() > 0 for p in PS)
+        print(f"  {nm:34s} докупівель {len(x)} ({len(x)/months:.0f}/міс) · ${x.late.mean():+.2f} на докупівлю [{per(x, 'late')}] · разом за місяць {x.late.sum()/months:+.0f} $" + ("   <<< ПРАЦЮЄ" if ok else ""))
+    rule("F2 пізній вхід лише якщо k ≥ 2", T.late.where(T.k >= 2)); rule("F2 пізній вхід лише якщо k = 3", T.late.where(T.k == 3))
+    rule("F3 вийти, якщо k = 0", pd.Series(np.where((T.k == 0) & T.cpw.notna(), 10 * (T.cpw - FEE / T.rp), T.u), index=T.index))
+    print("== G. ТЕ САМЕ ДО ВХОДУ (фільтр у момент сигналу): $ на взяту угоду [по періодах] · частка сигналів")
+    for nm, m in (("BTC за 4 год до сигналу — за нас", T.btc_p4 > 0), ("BTC за 4 год — проти нас", T.btc_p4 <= 0), ("BTC за 4 год за нас > 0,5%", T.btc_p4 > .005), ("BTC за 4 год проти > 0,5%", T.btc_p4 < -.005),
+                  ("BTC за добу — за нас", T.btc_p24 > 0), ("BTC за добу — проти нас", T.btc_p24 <= 0), ("BTC за добу за нас > 2%", T.btc_p24 > .02), ("BTC за добу проти > 2%", T.btc_p24 < -.02),
+                  ("ринкові угоди за нас ≥ 52% (4 год до)", T.buy_pre >= .52), ("ринкові угоди за нас < 48%", T.buy_pre < .48), ("об'єм 4 год до сигналу ≥ 1,5×", T.vol_pre >= 1.5), ("об'єм < 0,8×", T.vol_pre < .8),
+                  ("BTC за 4 год за нас + угоди ≥ 50% + об'єм ≥ 1,2×", (T.btc_p4 > 0) & (T.buy_pre >= .5) & (T.vol_pre >= 1.2)), ("жодної з трьох", (T.btc_p4 <= 0) & (T.buy_pre < .5) & (T.vol_pre < 1.2))):
+        x = T[m]
+        if len(x) < 100: continue
+        d = [x[x.P == p].u.mean() - T[T.P == p].u.mean() for p in PS]; tag = "   <<< краще в усі 3 періоди" if all(v > 0 for v in d) else ("   <<< гірше в усі 3 періоди" if all(v < 0 for v in d) else "")
+        print(f"  {nm:52s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) до цілі {winp(x)} · ${x.u.mean():+.2f} [{per(x)}] · за місяць {x.u.sum()/months:+.0f} $ (усі: {T.u.sum()/months:+.0f} $){tag}")
