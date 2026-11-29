@@ -225,6 +225,15 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         if any(sy == d["symbol"] and dr != d["direction"] and t0 - 86400 <= ts <= t0 for sy, dr, ts in sl_ev):
             return "По цій монеті щойно був стоп у інший бік. Це не привід пропускати: такі сигнали на історії не гірші за звичайні."
         return None
+    def _geo(d: Dict[str, Any]) -> Dict[str, Any]:
+        """Числа для живого графіка позиції в апці (Entry / Stop Loss / Take Profit і коли увійшли та вийшли). Лише показ."""
+        try:
+            ev = d.get("ev") or {}; tin = (ev.get("ENTRY") or (d["created_ts"], 0))[0]; out = None
+            for k in ("SL", "TP1", "TP3", "TIMEOUT"):
+                if k in ev: out = {"t": float(ev[k][0]), "k": "sl" if k == "SL" else ("tp" if k.startswith("TP") else "time"), "px": float(ev[k][1]) if ev[k][1] else None}; break
+            sid = str(d["sig_id"])
+            return {"sym": d["symbol"], "e": float(d["entry"]), "s": float(d["sl"]), "p": float(d["tp"]) if d.get("tp") else None, "t_in": float(tin), "out": out, "tf": "4h" if sid.startswith("SW|") else ("15m" if sid.startswith("TD|") else "1h")}
+        except Exception: return {}
     def _marks(d: Dict[str, Any]) -> List[Dict[str, str]]:
         """Підказки сигналу (день/час, біткоїн, пачка) — ті самі, що на картці в Telegram: office_marks.signal_marks. Лише показ."""
         try:
@@ -241,7 +250,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         same = open_same[d["direction"]] - (1 if d["status"] == "SENT" and "ENTRY" in d["ev"] else 0); mins = int((now - d["created_ts"]) / 60)
         signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": d["direction"],
                         "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])), "tp": _px(d["tp"]) if d["tp"] else "—", "tp_usd": (_usd(R * abs(d["tp"] - float(d["entry"])) / abs(float(d["entry"]) - float(d["sl"]))) if d["tp"] else ""),
-                        "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "marks": _marks(d), "age_h": round((now - float((d["ev"].get("ENTRY") or (d["created_ts"], 0))[0])) / 3600.0, 1), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
+                        "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "marks": _marks(d), "g": _geo(d), "age_h": round((now - float((d["ev"].get("ENTRY") or (d["created_ts"], 0))[0])) / 3600.0, 1), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
     try:
         import office_advice as _adv
         advice = _adv.recent(db, now)
