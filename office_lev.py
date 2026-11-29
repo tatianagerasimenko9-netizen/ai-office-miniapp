@@ -239,7 +239,11 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": "лонг" if d["direction"] == "LONG" else "шорт",
                         "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])), "tp": _px(d["tp"]) if d["tp"] else "—", "tp_usd": (_usd(R * abs(d["tp"] - float(d["entry"])) / abs(float(d["entry"]) - float(d["sl"]))) if d["tp"] else ""),
                         "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "btc": _btc(d), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
-    return {"ok": True, "today": dict(_day(now), wd=_kd(now), td_now=_kh(now) >= 16), "streak": streak, "ts": now, "updated": _hm(now), "price_ts": price_ts, "price_at": _hm(price_ts) if price_ts else None, "stale": bool(not price_ts or now - price_ts > 120), "risk": R,
+    try:
+        import office_advice as _adv
+        advice = _adv.recent(db, now)
+    except Exception: advice = []
+    return {"ok": True, "advice": advice, "today": dict(_day(now), wd=_kd(now), td_now=_kh(now) >= 16), "streak": streak, "ts": now, "updated": _hm(now), "price_ts": price_ts, "price_at": _hm(price_ts) if price_ts else None, "stale": bool(not price_ts or now - price_ts > 120), "risk": R,
             "lev": lev, "note": "Рахую за сигналами Офісу, біржу не бачу. При різкому русі стоп може виконатись гірше за розрахунок.", "attention": att, "sums": sums, "groups": groups, "signals": signals, "order_authorized": False}
 
 

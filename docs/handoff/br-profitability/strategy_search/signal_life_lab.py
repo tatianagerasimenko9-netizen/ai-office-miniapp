@@ -49,7 +49,7 @@
 ДОПОВНЕННЯ 5 (29.11.2026, гіпотеза власниці: «сигнали ІНТРАДЕЙ, що прийшли одночасно з сигналом самого біткоїна, коли біткоїн стоїть на своїй підлозі/стелі, підсилюються біткоїном — це і є скальп від рівня»). Записано ДО запуску.
  L. Лише ІНТРАДЕЙ. Ознаки В МОМЕНТ сигналу:
     «пачка»        скільки сигналів ІНТРАДЕЙ у той самий бік прийшло за ±20 хв (1 / 2–3 / 4+);
-    «з біткоїном»  серед них є сигнал по BTC у той самий бік (±30 хв);
+    «з біткоїном»  серед них є сигнал по BTC у той самий бік (±30 хв); «з ефіром» — те саме по ETH (уточнення власниці: «там не лише біткоїн, там і ефір»); «обидва» — і BTC, і ETH;
     «BTC на рівні» за останні 4 год BTC торкнувся сильної денної зони Офісу ПОЗАДУ нас (LONG — підтримки зверху; SHORT — опору знизу);
     «BTC на місцевій підлозі/стелі» за останні 4 год мінімум (максимум) години BTC був у межах 0,3% від ДВОХ і більше попередніх розворотів за 10 діб (розворот = найнижча/найвища година серед ±3);
     «BTC уперся попереду» те саме, але рівень ПОПЕРЕДУ (LONG — опір/стеля).
@@ -262,15 +262,15 @@ if sys.argv[1] == "tdrows":
     def near(ev, ts, kind):
         a = int(np.searchsorted(ev[0], ts - 14400)); e = int(np.searchsorted(ev[0], ts, side="right")); return int((ev[1][a:e] == kind).any())
     def extra(q):
-        w = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1200)]; wb = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1800) & (G.sym == "BTCUSDT")]; sd = int(q.side)
-        return (int(w.sym.nunique()), int(len(wb) > 0), near(BTC_EV, q.ts, -sd), near(LOC, q.ts, -sd), int(near(BTC_EV, q.ts, sd) or near(LOC, q.ts, sd)))
+        w = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1200)]; wb = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1800) & (G.sym == "BTCUSDT")]; we = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1800) & (G.sym == "ETHUSDT")]; sd = int(q.side)
+        return (int(len(we) > 0), int(w.sym.nunique()), int(len(wb) > 0), near(BTC_EV, q.ts, -sd), near(LOC, q.ts, -sd), int(near(BTC_EV, q.ts, sd) or near(LOC, q.ts, sd)))
     for s, g in G.groupby("sym"):
         d = fetch(s); t1, o1, h1, l1, c1, v1, tb1 = (d[k].to_numpy(float) for k in ("t", "o", "h", "l", "c", "v", "tb"))
         for q in g.sort_values("ts").itertuples():
             r = life("ІНТРАДЕЙ", (q.ts, int(q.side), q.e, q.sl, q.tp, "модель"), 2880, 60, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, 0)
             if r: rows.append((s,) + r[0] + extra(q))
         print(s, len(g), flush=True)
-    pd.DataFrame(rows, columns=["sym"] + COLS + ["cl_n", "cl_btc", "btc_lv", "btc_loc", "btc_ahead"]).to_csv(out, index=False); sys.exit(0)
+    pd.DataFrame(rows, columns=["sym"] + COLS + ["cl_eth", "cl_n", "cl_btc", "btc_lv", "btc_loc", "btc_ahead"]).to_csv(out, index=False); sys.exit(0)
 
 DIR = sys.argv[2]; X = pd.concat([pd.read_csv(f"{DIR}/{f}") for f in sorted(os.listdir(DIR)) if ".csv" in f], ignore_index=True)
 X["P"] = np.where(X.year <= 2021, "P1", np.where(X.year <= 2023, "P2", "P3")); X.loc[X.strat == "ІНТРАДЕЙ", "P"] = X.year.map({2024: "P1", 2025: "P2", 2026: "P3"})   # ІНТРАДЕЙ: модель навчена до 2023, тому періоди = роки 2024 | 2025 | 2026
@@ -378,7 +378,8 @@ for strat, T in X.groupby("strat", sort=False):
     if "cl_n" in T.columns and T.cl_n.notna().any():
         print("== L. ІНТРАДЕЙ: сигнал разом із біткоїном, біткоїн на своїй підлозі/стелі (у момент сигналу)")
         red = T.btc_p24 < -.02; yel = (T.btc_p24 <= 0) & ~red; grn = T.btc_p24 > 0; base = T.btc_lv.astype(bool) | T.btc_loc.astype(bool)
-        for nm, m in (("сигнал один (без пачки)", T.cl_n == 1), ("пачка 2–3 монети", (T.cl_n >= 2) & (T.cl_n <= 3)), ("пачка 4+ монет", T.cl_n >= 4), ("у пачці є сигнал BTC", T.cl_btc == 1), ("у пачці немає BTC", T.cl_btc == 0),
+        for nm, m in (("сигнал один (без пачки)", T.cl_n == 1), ("пачка 2–3 монети", (T.cl_n >= 2) & (T.cl_n <= 3)), ("пачка 4+ монет", T.cl_n >= 4), ("у пачці є сигнал BTC", T.cl_btc == 1), ("у пачці немає BTC", T.cl_btc == 0), ("у пачці є сигнал ETH", T.cl_eth == 1), ("у пачці є і BTC, і ETH", (T.cl_btc == 1) & (T.cl_eth == 1)), ("у пачці немає ні BTC, ні ETH", (T.cl_btc == 0) & (T.cl_eth == 0)),
+                      ("BTC на рівні позаду + у пачці BTC і ETH", base & (T.cl_btc == 1) & (T.cl_eth == 1)), ("ЖОВТІ + BTC на рівні + BTC і ETH", yel & base & (T.cl_btc == 1) & (T.cl_eth == 1)), ("ЖОВТІ + у пачці BTC і ETH", yel & (T.cl_btc == 1) & (T.cl_eth == 1)), ("ЧЕРВОНІ + у пачці BTC і ETH", red & (T.cl_btc == 1) & (T.cl_eth == 1)),
                       ("BTC на денному рівні позаду нас (4 год)", T.btc_lv == 1), ("BTC на місцевій підлозі/стелі позаду нас (4 год)", T.btc_loc == 1), ("BTC на будь-якому рівні позаду нас", base), ("BTC НЕ на рівні", ~base),
                       ("BTC уперся в рівень ПОПЕРЕДУ нас", T.btc_ahead == 1), ("BTC на рівні позаду + сигнал BTC у пачці", base & (T.cl_btc == 1)), ("BTC на рівні позаду + пачка 4+", base & (T.cl_n >= 4)),
                       ("BTC на рівні позаду + сигнал BTC + пачка 4+", base & (T.cl_btc == 1) & (T.cl_n >= 4)), ("BTC на рівні позаду і попереду вільно", base & (T.btc_ahead == 0)),
