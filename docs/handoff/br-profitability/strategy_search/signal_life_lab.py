@@ -28,6 +28,12 @@
     F3 «ВИЙТИ»: як зараз, але закрити за поточною ціною, якщо k = 0.
  G. Те саме ДО входу (щоб не чекати): BTC за 4 год і 24 год до сигналу в наш бік; частка ринкових угод і об'єм за 4 год до сигналу. Фільтр «брати лише якщо…» проти «як зараз».
  «ПРАЦЮЄ» — як вище: краще за «як зараз» у кожному з трьох періодів (для F1 — докупівля в плюсі в кожному періоді).
+ДОПОВНЕННЯ 2 (29.11.2026, питання власниці: «біткоїн зупинився на своєму рівні — це ж треба використовувати у веденні угоди: фіксувати чи добирати»). Записано ДО запуску.
+ H. ПОДІЯ: під час нашої угоди BTC на годинному графіку ВПЕРШЕ за день торкнувся своєї сильної денної зони Офісу (office_day_levels.find_levels за минулими днями; зони з touch ≥ 10 або w ≥ 3):
+      «СТІНА ПОПЕРЕДУ» — BTC дійшов до зони в бік нашої угоди (ми в LONG, BTC підійшов знизу до опору; ми в SHORT — зверху до підтримки);
+      «СТІНА ПОЗАДУ»   — BTC дійшов до зони проти нашої угоди (ми в LONG, BTC впав до підтримки; ми в SHORT — виріс до опору).
+    Момент рішення — закриття тієї години. Беремо першу таку подію за угоду. Порівнюємо: ТРИМАТИ / ЗАКРИТИ ЗАРАЗ / ДОКУПИТИ за поточною ціною (стоп і ціль — ті самі ціни).
+    Окремо: угода в цей момент у плюсі чи в мінусі. «ПРАЦЮЄ» — різниця одного знака в усіх трьох періодах (n ≥ 100 у кожному).
 Використання: signal_life_lab.py rows OUT.csv SYM,...  |  signal_life_lab.py report DIR"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time
 from concurrent.futures import ThreadPoolExecutor
@@ -155,23 +161,46 @@ def life(strat, sig, hold, W, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, busy_un
             z = np.nonzero(L[k + 1:end + 1] <= E)[0]; be[q] = 0.0 if len(z) else R
     # E4 вихід за часом
     tx = {m: (float(rc[m]) if (m < end and rc[m] < 0) else R) for m in CPS}
-    late = np.nan
-    if W < end:
+    def late_at(W):
+        if not W < end: return np.nan
         e2 = C[W - 1]; r2 = e2 - SL
-        if r2 / abs(e2) >= 0.0015 and TP > e2:
-            hh = H[W:W + hold]; ll = L[W:W + hold]; a = first(ll, ll <= SL); b = first(hh, hh >= TP)
-            x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - e2) / r2 if b < 10 ** 9 else (C[min(n - 1, W + hold - 1)] - e2) / r2); late = 10 * (x - FEE * abs(e2) / r2)
+        if not (r2 / abs(e2) >= 0.0015 and TP > e2): return np.nan
+        hh = H[W:W + hold]; ll = L[W:W + hold]; a = first(ll, ll <= SL); b = first(hh, hh >= TP)
+        x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - e2) / r2 if b < 10 ** 9 else (C[min(n - 1, W + hold - 1)] - e2) / r2); return 10 * (x - FEE * abs(e2) / r2)
+    late = late_at(W); evk = 0; evr = np.nan; evl = np.nan
+    if BTC_EV is not None:
+        q = int(np.searchsorted(BTC_EV[0], t1[j0] + 60))
+        if q < len(BTC_EV[0]):
+            m = int((BTC_EV[0][q] - t1[j0]) // 60)
+            if 1 <= m < end: evk = 1 if BTC_EV[1][q] * sd > 0 else -1; evr = float(rc[m - 1]); evl = late_at(m)
     cpw = float(rc[W - 1]) if W < end else np.nan
     vp = v1[j0 - 240:j0].mean() / vpre if vpre > 0 else np.nan; bp = tb1[j0 - 240:j0].sum() / max(v1[j0 - 240:j0].sum(), 1e-12); bp = bp if sd > 0 else 1 - bp
     y = pd.Timestamp(ts, unit="s").year
     return (strat, arm, sd, int(ts), y, rp, out, R, end, float(rh[-1]), float(rl[-1]), float(rl[:t_i + 1].min()) if out == "ціль" else np.nan, last_below, race[0.25], race[0.5], *cps, cross, vw, bs, btc(0, w), btc(0, end), rngw,
-            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS], late, cpw, btc(-240, 0), btc(-1440, 0), bp, vp), ts + 60 * (end + 1)
+            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS], late, cpw, btc(-240, 0), btc(-1440, 0), bp, vp, evk, evr, evl), ts + 60 * (end + 1)
 
 
 COLS = ["strat", "arm", "side", "ts", "year", "rp", "out", "R", "end", "mfe", "mae", "mae_win", "last_below", "race25", "race50", "cp1", "cp4", "cp12", "cp24", "cp48", "cross", "volw", "buyw", "btcw", "btc_all", "rngw",
-        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48", "late", "cpw", "btc_p4", "btc_p24", "buy_pre", "vol_pre"]
+        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48", "late", "cpw", "btc_p4", "btc_p24", "buy_pre", "vol_pre", "evk", "evr", "evl"]
+BTC_EV = None
+
+
+def btc_events(b):
+    """(час закриття години, +1 = BTC підійшов знизу до опору / -1 = зверху до підтримки)"""
+    sys.path.insert(0, os.environ.get("LIFE_ROOT") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
+    import office_day_levels as ol
+    gd = b.groupby(b.t // 86400 * 86400).agg(h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index(); gh = b.groupby(b.t // 3600 * 3600).agg(h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index()
+    days = [{"t": float(a), "h": float(x), "l": float(y), "c": float(z)} for a, x, y, z in zip(gd.t, gd.h, gd.l, gd.c)]; th, hh, lh, ch = (gh[k].to_numpy(float) for k in ("t", "h", "l", "c")); T = []; K = []
+    for di in range(60, len(days)):
+        lv = [z for z in ol.find_levels(days[max(0, di - 800):di]) if z["touch"] >= 10 or z["w"] >= 3]; a = int(np.searchsorted(th, days[di]["t"])); e = int(np.searchsorted(th, days[di]["t"] + 86400)); done = set()
+        for i in range(max(a, 1), e):
+            for zi, z in enumerate(lv):
+                k = 1 if (ch[i - 1] < z["lo"] and hh[i] >= z["lo"]) else (-1 if (ch[i - 1] > z["hi"] and lh[i] <= z["hi"]) else 0)
+                if k and (zi, k) not in done: done.add((zi, k)); T.append(th[i] + 3600); K.append(k)
+    o = np.argsort(T); return np.array(T)[o], np.array(K)[o]
+
 if sys.argv[1] == "rows":
-    out = sys.argv[2]; syms = sys.argv[3].split(","); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); del b; first_ = True
+    out = sys.argv[2]; syms = sys.argv[3].split(","); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); BTC_EV = btc_events(b); print("подій BTC біля рівня:", len(BTC_EV[0]), flush=True); del b; first_ = True
     for s in syms:
         t0 = time.time(); d = fetch(s)
         if d is None or len(d) < 400000: print(s, "нема даних"); continue
@@ -186,7 +215,7 @@ if sys.argv[1] == "rows":
     sys.exit(0)
 
 if sys.argv[1] == "tdrows":
-    out = sys.argv[2]; G = pd.read_csv(sys.argv[3]); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); del b; rows = []
+    out = sys.argv[2]; G = pd.read_csv(sys.argv[3]); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); BTC_EV = btc_events(b); del b; rows = []
     for s, g in G.groupby("sym"):
         d = fetch(s); t1, o1, h1, l1, c1, v1, tb1 = (d[k].to_numpy(float) for k in ("t", "o", "h", "l", "c", "v", "tb"))
         for q in g.sort_values("ts").itertuples():
@@ -256,3 +285,13 @@ for strat, T in X.groupby("strat", sort=False):
         if len(x) < 100: continue
         d = [x[x.P == p].u.mean() - T[T.P == p].u.mean() for p in PS]; tag = "   <<< краще в усі 3 періоди" if all(v > 0 for v in d) else ("   <<< гірше в усі 3 періоди" if all(v < 0 for v in d) else "")
         print(f"  {nm:52s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) до цілі {winp(x)} · ${x.u.mean():+.2f} [{per(x)}] · за місяць {x.u.sum()/months:+.0f} $ (усі: {T.u.sum()/months:+.0f} $){tag}")
+    print("== H. BTC ДІЙШОВ ДО СВОГО СИЛЬНОГО ДЕННОГО РІВНЯ під час нашої угоди (перша подія за угоду; рішення на закритті тієї години)")
+    for nm, m in (("СТІНА ПОПЕРЕДУ (BTC уперся в рівень у наш бік)", T.evk == 1), ("  … і угода в цей момент у плюсі", (T.evk == 1) & (T.evr > 0)), ("  … у плюсі більше +1R", (T.evk == 1) & (T.evr > 1)), ("  … і угода в мінусі", (T.evk == 1) & (T.evr <= 0)),
+                  ("СТІНА ПОЗАДУ (BTC дійшов до рівня проти нас)", T.evk == -1), ("  … і угода в цей момент у плюсі", (T.evk == -1) & (T.evr > 0)), ("  … і угода в мінусі", (T.evk == -1) & (T.evr <= 0)), ("  … у мінусі глибше −0,5R", (T.evk == -1) & (T.evr <= -.5)),
+                  ("подій не було за всю угоду", T.evk == 0)):
+        x = T[m]
+        if len(x) < 100: continue
+        if nm.startswith("подій"): print(f"  {nm:50s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) · угода загалом ${x.u.mean():+.2f} [{per(x)}]"); continue
+        x = x.assign(d=10 * (x.R - x.evr)); d = [x[x.P == p].d.mean() for p in PS]; tag = "   <<< ТРИМАТИ краще в усі 3" if all(v > 0 for v in d) else ("   <<< ЗАКРИТИ краще в усі 3" if all(v < 0 for v in d) else "")
+        la = x[x.evl.notna()]; dl = [la[la.P == p].evl.mean() for p in PS]; tag2 = "   <<< ДОКУПИТИ в плюсі в усі 3" if all(v > 0 for v in dl) and all((la.P == p).sum() >= 100 for p in PS) else ""
+        print(f"  {nm:50s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) · зараз {x.evr.mean():+.2f}R · до цілі {winp(x)} · стоп {100*(x.out=='стоп').mean():.0f}% · ТРИМАТИ − ЗАКРИТИ = ${x.d.mean():+.2f} [{per(x, 'd')}]{tag} · ДОКУПИТИ ${la.evl.mean():+.2f} [{per(la, 'evl')}]{tag2}")
