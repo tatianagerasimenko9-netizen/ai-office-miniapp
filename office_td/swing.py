@@ -151,7 +151,7 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
         if not btc24:
             try:
                 r = fetch("BTCUSDT", "1h", 30, closed_only=True); c = [float(x["close"]) for x in r]
-                btc24.append(100.0 * (c[-1] / c[-25] - 1.0) if len(c) >= 25 and c[-25] > 0 else None)
+                btc24.append(100.0 * (c[-1] / c[-25] - 1.0) if len(c) >= 26 and c[-25] > 0 else None)
             except Exception:  # noqa: BLE001
                 btc24.append(None)
         return btc24[0]

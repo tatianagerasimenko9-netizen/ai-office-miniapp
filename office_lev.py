@@ -225,20 +225,19 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         if any(sy == d["symbol"] and dr != d["direction"] and t0 - 86400 <= ts <= t0 for sy, dr, ts in sl_ev):
             return "По цій монеті щойно був стоп у інший бік. Це не привід пропускати: такі сигнали на історії не гірші за звичайні."
         return None
-    def _btc(d: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """СВІНГ: біткоїн за добу до сигналу — у наш бік чи проти (журнал CJ, G). Лише підказка."""
+    def _marks(d: Dict[str, Any]) -> List[Dict[str, str]]:
+        """Підказки сигналу (день/час, біткоїн, пачка) — ті самі, що на картці в Telegram: office_marks.signal_marks. Лише показ."""
         try:
             import office_marks as _mk
-            m = _mk.btc_mark(d["sig_id"], _hyp(d), d["direction"])
-            return {"strong": m[0], "text": m[1], "hist": m[2]} if m else None
-        except Exception: return None
+            return [dict(m, sti=_mk.ST_ICON[m["st"]]) for m in _mk.signal_marks(d, _hyp(d))]
+        except Exception: return []
     ST = {"NEW": "щойно прийшов", "SENT": "відкрито", "SL": "стоп", "TP1": "ціль", "TP3": "ціль", "TIMEOUT": "закрито за часом", "EXPIRED_UNSENT": "не надіслано", "CANCEL": "скасовано"}
     signals = []
     for d in sorted((d for d in rows if d["created_ts"] >= now - 48 * 3600 or d["status"] == "SENT"), key=lambda d: (d["status"] != "SENT", -d["created_ts"]))[:90]:   # усі АКТИВНІ незалежно від віку (СВІНГ живе до 10 діб) + закриті за 48 год
         same = open_same[d["direction"]] - (1 if d["status"] == "SENT" and "ENTRY" in d["ev"] else 0); mins = int((now - d["created_ts"]) / 60)
         signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": "лонг" if d["direction"] == "LONG" else "шорт",
                         "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])), "tp": _px(d["tp"]) if d["tp"] else "—", "tp_usd": (_usd(R * abs(d["tp"] - float(d["entry"])) / abs(float(d["entry"]) - float(d["sl"]))) if d["tp"] else ""),
-                        "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "btc": _btc(d), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
+                        "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "marks": _marks(d), "age_h": round((now - float((d["ev"].get("ENTRY") or (d["created_ts"], 0))[0])) / 3600.0, 1), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
     try:
         import office_advice as _adv
         advice = _adv.recent(db, now)

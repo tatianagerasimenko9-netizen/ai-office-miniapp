@@ -40,7 +40,7 @@ def test_scan_record_card_and_one_position():
         assert r["status"] == "NEW" and r["direction"] == "LONG" and r["sl"] < r["entry"], r
         tp = json.loads(r["targets_json"])[0]["p"]; risk = r["entry"] - r["sl"]; assert abs((tp - r["entry"]) / risk - 6.0) < 1e-6
         assert card.is_td(r) and card.is_swing(r) and card.hold_hours(r) == 240 and card.head(r).startswith("СВІНГ №1"), card.head(r)
-        cap, pm = card.build_caption(r); assert pm == "HTML" and "СВІНГ №1" in cap and "<code>" in cap and "🟡 вхід" in cap and "🔴 стоп" in cap and "🟢 ціль" in cap and "тримати до 10 діб" in cap and "#ТЕСТ" in cap, cap
+        cap, pm = card.build_caption(r); assert pm == "HTML" and "СВІНГ №1" in cap and "<code>" in cap and "🟡 вхід" in cap and "🔴 Stop Loss" in cap and "🟢 Take Profit" in cap and "тримати до 10 діб" in cap and "#ТЕСТ" in cap, cap
         assert "Тестова" not in cap and "ордерів" not in cap and "Стоп виставити" not in cap
         from office_br.td_image import render_td
         h4 = []
@@ -77,7 +77,7 @@ def test_deliver_swing_and_td_caption():
             assert asyncio.run(live.deliver(db, send, send_image=send_image, fetch=fetch2)) == 1
         assert got["tf"] == "4h" and "<code>" in got["cap"] and store.rows(db, "WHERE sig_id LIKE 'SW|%'")[0]["status"] == "SENT"
     row = dict(seq=47, symbol="ETHUSDT", direction="SHORT", entry=2062.61, sl=2080.14, targets_json=json.dumps([{"p": 2008.26}]), hyp_json=json.dumps({"cluster": {"n": 2, "syms": ["BTC", "SOL"]}}), sig_id="TD|ETHUSDT|SHORT|1")
-    cap, pm = card.build_caption(row); assert pm == "HTML" and cap.startswith("🟨 <b>ІНТРАДЕЙ №47</b>") and "🟡 вхід  <code>2062.61</code>" in cap and "тримати до 48 год" in cap and "➕ Ще 2 монети (BTC, SOL)" in cap, cap
+    cap, pm = card.build_caption(row); assert pm == "HTML" and cap.startswith("🟨 <b>ІНТРАДЕЙ №47</b>") and "🟡 вхід  <code>2062.61</code>" in cap and "тримати до 48 год" in cap and "➕ Разом із цим: BTC, SOL" in cap and "👥 ⚠️ <b>Разом із біткоїном та ефіром" in cap and "🟥 <b>ШОРТ ▼</b>" in cap, cap
     cap2, pm2 = card.build_caption({**row, "sig_id": "BR|x", "level": 1, "seq": 5, "targets_json": json.dumps([{"p": 2000, "src": "TP"}])}); assert pm2 is None
     print("ok deliver swing + td caption")
 
