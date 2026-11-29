@@ -163,18 +163,18 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     hy = _td_hyp(row); sym, d = row["symbol"], row["direction"]
     plain = lambda x: re.sub(r"[\s\u00a0\u202f]", "", _n(x, sym)).replace(",", ".")
     tg = json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets") or []
-    L = [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)} {'▲ LONG' if d == 'LONG' else '▼ SHORT'}",
+    L = [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",
+         ("🟩 <b>ЛОНГ ▲</b>" if d == "LONG" else "🟥 <b>ШОРТ ▼</b>"),                      # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
          f"🟡 вхід  <code>{plain(row['entry'])}</code> (ліміт)",
-         f"🔴 стоп  <code>{plain(row['sl'])}</code>"]
-    if tg: L.append(f"🟢 ціль  <code>{plain(tg[0]['p'])}</code> (ліміт)")
+         f"🔴 Stop Loss  <code>{plain(row['sl'])}</code>"]
+    if tg: L.append(f"🟢 Take Profit  <code>{plain(tg[0]['p'])}</code> (ліміт)")
     lv = r_levels(row)
     if lv: L.append("📍 орієнтири: " + " · ".join(f"+${10 * k} → <code>{plain(p)}</code>" + (" 🔒 беззбиток" if k == 2 and is_swing(row) else "") for k, p in lv))
-    try:                                            # сильний / слабкий день або час сигналу (погоджено власницею 28.11.2026)
+    try:                                            # підказки: день/час, біткоїн, пачка — кожна зі своїм значком (щоб не зливались у три зелені кружки)
         import office_marks as _mk
-        _tm = _mk.time_mark(row.get("sig_id", ""), row.get("created_ts") or row.get("confirm_ts") or 0) if (row.get("created_ts") or row.get("confirm_ts")) else None
-        if _tm: L.append(f"{'🟢' if _tm[0] else '🟡'} <b>{html.escape(_tm[1])}</b>\n<i>{html.escape(_tm[2])}</i>")
-        _bm = _mk.btc_mark(row.get("sig_id", ""), hy, row.get("direction", ""))
-        if _bm: L.append(f"{'🟢' if _bm[0] else '🟡'} {html.escape(_bm[1])} <i>{html.escape(_bm[2])}</i>")
+        _ms = _mk.signal_marks(row, hy)
+        if _ms: L.append("➖➖➖")
+        for _m in _ms: L.append(f"{_m['ico']} {_mk.ST_ICON[_m['st']]} <b>{html.escape(_m['title'])}</b>\n<i>{html.escape(_m['hist'])}</i>")
     except Exception:  # noqa: BLE001
         pass
     if calm_line(row): L.append(calm_line(row))
@@ -184,8 +184,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     n = (hy.get("cluster") or {}).get("n") or 0
     if n:
         syms = ", ".join((hy.get("cluster") or {}).get("syms") or [])
-        word = "монета" if n % 10 == 1 and n % 100 != 11 else ("монети" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "монет")
-        L.append(f"➕ Ще {n} {word}" + (f" ({html.escape(syms)})" if syms else "") + " у той самий бік — це один рух")
+        if syms: L.append("➕ Разом із цим: " + html.escape(syms))
     if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
     if hy.get("note"): L.append("⚠️ " + html.escape(str(hy["note"])))
     if not str(row.get("sig_id", "")).startswith(("BN|", "IM|")): L.append("⏱ тримати " + html.escape(str(hy.get("hold") or hold_text(row))))   # ВІДСКОК: строк уже є на картинці (прохання власниці 27.11.2026)

@@ -24,15 +24,18 @@ assert swing.record(db, "DOTUSDT", -1, ["rsi2"], bar, 5.0, 0.1, now) and swing.H
 print("ok sw mute repeat + hot")
 
 
-def test_btc_mark():
-    import os, office_marks as mk
-    assert mk.btc_mark("SW|X|LONG|1", {"btc24": 2.31}, "LONG") is None                 # типово вимкнено
-    os.environ["SIGNAL_BTC_MARK"] = "1"
-    assert mk.btc_mark("SW|X|LONG|1", {"btc24": 2.31}, "LONG") == (True, "Біткоїн за добу в наш бік (+2,3%).", "На історії такі угоди: +$2,40.")
-    assert mk.btc_mark("SW|X|SHORT|1", {"btc24": -0.8}, "SHORT")[2] == "На історії такі угоди: +$1,90."
-    w = mk.btc_mark("SW|X|LONG|1", {"btc24": -1.1}, "LONG"); assert w[0] is False and "проти нас (−1,1%)" in w[1] and "в плюсі" in w[2]
-    assert mk.btc_mark("TD|X|LONG|1", {"btc24": 2}, "LONG") is None and mk.btc_mark("SW|X|LONG|1", {}, "LONG") is None
-    print("btc_mark OK")
+def test_signal_marks():
+    import office_marks as mk
+    W = 1795939200 + 3 * 86400 + 14400                                                   # середа, день
+    m = mk.signal_marks({"sig_id": "SW|X|LONG|1", "direction": "LONG", "symbol": "XUSDT", "created_ts": W}, {"btc24": 2.31})
+    assert [(x["ico"], x["st"]) for x in m] == [("📅", "ok"), ("₿", "ok")] and "+2,3% за добу" in m[1]["title"] and "+$2,40" in m[1]["hist"], m
+    m = mk.signal_marks({"sig_id": "SW|X|LONG|1", "direction": "LONG", "symbol": "XUSDT", "created_ts": W}, {"btc24": -1.1}); assert m[1]["st"] == "warn" and "в плюсі" in m[1]["hist"]
+    m = mk.signal_marks({"sig_id": "TD|SOLUSDT|LONG|2", "direction": "LONG", "symbol": "SOLUSDT", "created_ts": W}, {"btc24": -2.6, "cluster": {"n": 5, "syms": ["BTC", "ETH", "DOT", "ADA", "DOGE"]}})
+    assert [(x["ico"], x["st"]) for x in m] == [("📅", "warn"), ("₿", "stop"), ("👥", "warn")] and "Не брати" in m[1]["title"] and "Разом 6 монет" in m[2]["title"], m
+    m = mk.signal_marks({"sig_id": "TD|LTCUSDT|SHORT|3", "direction": "SHORT", "symbol": "LTCUSDT", "created_ts": W}, {"btc24": -0.75, "btc_lv": 59550, "cluster": {"n": 1, "syms": ["XRP"]}})
+    assert [(x["ico"], x["st"]) for x in m][1:] == [("₿", "ok"), ("₿", "ok"), ("👥", "ok")] and "стелі 59 550" in m[2]["title"] and "Разом 2 монети" in m[3]["title"], m
+    m = mk.signal_marks({"sig_id": "TD|LTCUSDT|LONG|3", "direction": "LONG", "symbol": "LTCUSDT", "created_ts": W}, {"btc24": -1.25}); assert len(m) == 1      # «трохи проти» — без позначки (журнал CO)
+    print("signal_marks OK")
 
 
-test_btc_mark()
+test_signal_marks()

@@ -168,6 +168,7 @@ def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[floa
         cluster = None
     hyp = {"strategy": STRATEGY, "stop_tag": stop_tag, "cluster": cluster, "model": "TD_V1", "score": cand["score"], "threshold": thr if thr is not None else model().threshold, "h1_entry": cand["h1_entry"], "h1_sl": cand["h1_sl"],
            "warn": res.get("warn") or [], "k_bars": res["k"], "feats": {k: feats.get(k) for k in ("W_ahead", "W_behind", "H4_ahead", "H4_behind", "D_ahead", "D_behind", "pos72", "pos168", "fib_ret", "W_swept", "H4_swept", "D_swept", "touch_tot")}}
+    for _k, _v in (res.get("btc_ctx") or {}).items(): hyp[_k] = _v
     try:
         import office_marks as _mk
         _opp = _mk.opposite_open(db, cand["symbol"], cand["direction"], "TD")
@@ -214,6 +215,11 @@ def confirm_all(db: str, fetch: Callable, now: Optional[float] = None, m: Option
         if res["status"] == "WAIT": continue
         if res["status"] == "CONFIRMED":
             res["warn"] = _warn_for(cand, res, fetch, now)
+            try:                                                # біткоїн у момент сигналу — лише для рядків-підказок на картці (журнал CM, CO)
+                import office_marks as _mk
+                res["btc_ctx"] = _mk.btc_context(fetch, 1 if cand["direction"] == "LONG" else -1, now)
+            except Exception:  # noqa: BLE001
+                res["btc_ctx"] = {}
             sid = record_signal(db, cand, res, now, (m.threshold if m is not None else None))
             _execute(db, "UPDATE td_candidate SET status = 'CONFIRMED', note = ?, done_ts = ? WHERE cand_id = ?", (sid, now, cand["cand_id"])); n += 1
             print(f"[td] СИГНАЛ {sid} entry={res['entry']} sl={res['sl']:.6g} tp={res['tp']:.6g}", flush=True)

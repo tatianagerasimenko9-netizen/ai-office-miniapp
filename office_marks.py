@@ -199,11 +199,88 @@ def time_mark(sig_id: str, ts: float) -> Optional[tuple]:
     return None
 
 
+_BTC_DAYS: Dict[str, Any] = {"ts": 0.0, "rows": None}
+
+
+def btc_context(fetch, side: int, now: Optional[float] = None) -> Dict[str, Any]:
+    """У момент сигналу: {'btc24': BTC за добу, %; 'btc_lv': ціна сильної денної зони BTC ПОЗАДУ нас, якої він торкнувся за останні 4 год (LONG — підлога, SHORT — стеля)}.
+    Те саме визначення, що в signal_life_lab (журнал CJ/CM/CO). Лише для рядків-підказок на картці; ніколи не кидає і нічого не блокує."""
+    out: Dict[str, Any] = {}
+    try:
+        now = time.time() if now is None else now
+        h = fetch("BTCUSDT", "1h", 30, closed_only=True)
+        if not isinstance(h, list) or len(h) < 26: return out
+        c = [float(x["close"]) for x in h]
+        if c[-25] > 0: out["btc24"] = round(100.0 * (c[-1] / c[-25] - 1.0), 2)
+        import office_day_levels as ol
+        if not _BTC_DAYS["rows"] or now - _BTC_DAYS["ts"] > 6 * 3600:
+            d = fetch("BTCUSDT", "1d", 800, closed_only=True)
+            if isinstance(d, list) and len(d) >= 60: _BTC_DAYS.update({"ts": now, "rows": [{"t": ol._ts(r), "o": float(r["open"]), "h": float(r["high"]), "l": float(r["low"]), "c": float(r["close"])} for r in d]})
+        if _BTC_DAYS["rows"]:
+            lv = [z for z in ol.find_levels(_BTC_DAYS["rows"]) if z["touch"] >= 10 or z["w"] >= 3]
+            for i in range(len(h) - 4, len(h)):
+                pc, hi, lo = float(h[i - 1]["close"]), float(h[i]["high"]), float(h[i]["low"])
+                for z in lv:
+                    if side > 0 and pc > z["hi"] and lo <= z["hi"]: out["btc_lv"] = float(z["hi"])
+                    if side < 0 and pc < z["lo"] and hi >= z["lo"]: out["btc_lv"] = float(z["lo"])
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _pct(v: float) -> str:
+    return f"{float(v):+.1f}%".replace(".", ",").replace("-", "−")
+
+
+def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Усі рядки-підказки сигналу в одному місці (картка в Telegram, плитка й деталі в апці). Рішення власниці 29.11.2026: кожній підказці свій значок, колір — лише на головному.
+    Кожен пункт: {ico: 📅 / ₿ / 👥, st: ok / warn / stop, title, hist}. Числа — з історії (журнал BW, BY, CC, CD, CJ, CM, CO); усе це ГІПОТЕЗИ нашої автоматизації, лише показ.
+    Вимкнути нові рядки (біткоїн, пачка): SIGNAL_BTC_MARK=0."""
+    if not enabled(): return []
+    out: List[Dict[str, str]] = []; sid = str(row.get("sig_id", "")); d = str(row.get("direction", "")).upper()
+    try:
+        ts = row.get("created_ts") or row.get("confirm_ts")
+        tm = time_mark(sid, ts) if ts else None
+        if tm: out.append({"ico": "📅", "st": "ok" if tm[0] else "warn", "title": tm[1], "hist": tm[2]})
+    except Exception:  # noqa: BLE001
+        pass
+    if os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return out
+    try:
+        v = (hy or {}).get("btc24")
+        if v is not None and sid.startswith(("SW|", "TD|")):
+            rel = float(v) * (1 if d == "LONG" else -1); pct = _pct(v)
+            if sid.startswith("TD|"):
+                if rel < -2: out.append({"ico": "₿", "st": "stop", "title": f"Біткоїн проти нас ({pct} за добу). Не брати.", "hist": "На історії такі сигнали давали −$2,70."})
+                elif rel > 0: out.append({"ico": "₿", "st": "ok", "title": f"Біткоїн за нас ({pct} за добу).", "hist": "На історії такі давали +$1,80 на сигнал."})
+            else:
+                if rel > 0: out.append({"ico": "₿", "st": "ok", "title": f"Біткоїн за нас ({pct} за добу).", "hist": "На історії такі давали +$2,40 на сигнал." if rel > 2 else "На історії такі давали +$1,90 на сигнал."})
+                else: out.append({"ico": "₿", "st": "warn", "title": f"Біткоїн проти нас ({pct} за добу).", "hist": "На історії такі давали +$0,90: слабше, але в плюсі."})
+        lv = (hy or {}).get("btc_lv")
+        if lv is not None and sid.startswith("TD|"):
+            px = f"{float(lv):,.0f}".replace(",", " ")
+            out.append({"ico": "₿", "st": "ok", "title": f"Біткоїн відбився від своєї {'підлоги' if d == 'LONG' else 'стелі'} {px}.", "hist": "На історії такі давали +$2,00 на сигнал."})
+        if sid.startswith("TD|"):
+            cl = (hy or {}).get("cluster") or {}; n = int(cl.get("n") or 0) + 1; syms = set(cl.get("syms") or []) | {str(row.get("symbol", "")).replace("USDT", "")}
+            w = "монета" if n % 10 == 1 and n % 100 != 11 else ("монети" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "монет")
+            if n >= 4:
+                out.append({"ico": "👥", "st": "warn", "title": f"Разом {n} {w} — весь ринок смикнувся одразу.", "hist": "На історії такі давали −$2,60. Обережно."})
+            elif {"BTC", "ETH"} <= syms:
+                out.append({"ico": "👥", "st": "warn", "title": "Разом із біткоїном та ефіром — весь ринок смикнувся одразу.", "hist": "На історії такі давали −$3,60. Обережно."})
+            elif n >= 2:
+                out.append({"ico": "👥", "st": "ok", "title": f"Разом {n} {w} в один бік.", "hist": "На історії такі давали +$2,50 на сигнал."})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+ST_ICON = {"ok": "✅", "warn": "⚠️", "stop": "⛔"}
+
+
 def btc_mark(sig_id: str, hyp: Dict[str, Any], direction: str) -> Optional[tuple]:
     """СВІНГ: рядок «біткоїн за добу в наш бік / проти нас» (рішення власниці 29.11.2026; вигляд показано до ввімкнення). Лише підказка, сигнал не блокується.
     Історія (журнал CJ, G; 42 монети, 2020–2026, 11 888 сигналів): BTC за добу за нас +$1,94 на сигнал, за нас > 2% +$2,36, проти нас +$0,87 — різниця в усі 3 періоди. ГІПОТЕЗА (наша автоматизація).
     Повертає (сильний?, заголовок, довідка) або None. Вигляд ще погоджується з власницею → типово ВИМКНЕНО; увімкнути: SIGNAL_BTC_MARK=1."""
-    if not enabled() or os.getenv("SIGNAL_BTC_MARK", "0").strip().lower() not in ("1", "true", "yes", "on") or not str(sig_id).startswith("SW|"):
+    if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on") or not str(sig_id).startswith("SW|"):
         return None
     try:
         v = (hyp or {}).get("btc24")

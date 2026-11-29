@@ -55,6 +55,13 @@
     «BTC уперся попереду» те саме, але рівень ПОПЕРЕДУ (LONG — опір/стеля).
     Окремо в поєднанні з «BTC за добу проти нас > 2%» (червоний фільтр) і «проти нас 0–2%» (жовтий).
     «ПРАЦЮЄ» = краще за всі сигнали в кожному з років 2024, 2025, 2026 (n ≥ 50 у кожному).
+ДОПОВНЕННЯ 6 (29.11.2026, питання власниці: «що може врятувати депозит — перевір, прожени»). Записано ДО запуску.
+ M. ДЕПОЗИТ: усі три стратегії разом на спільному відрізку 2024–2026 (ІНТРАДЕЙ є лише там), ризик $10 на сигнал, депозит $4 000. Угоди впорядковані за часом ЗАКРИТТЯ.
+    Для кожного набору правил: $ на місяць · найглибша просадка ($ і % депозиту) · найгірший день · найгірший місяць · найдовша серія стопів поспіль · скільки угод відкрито одночасно (найбільше і зазвичай).
+    P0 усе як є · P1 ІНТРАДЕЙ без «червоних» (BTC за добу проти > 2%) · P2 = P1 і без великої пачки (4+ монет або BTC разом з ETH) · P3 = P2 + СВІНГ і ПРОБІЙ лише ср–пт ·
+    P4 = P2 + СВІНГ лише коли BTC за добу за нас · P5 = P2 + СВІНГ ср–пт І BTC за нас · P6 = P2 + СВІНГ: $10 коли BTC за нас, $5 коли проти ·
+    P7 = P3 + ІНТРАДЕЙ лише ввечері 16–24 Київ · P8 = P2 + не більше 6 відкритих угод одночасно (нові пропускаємо) · P9 = P3 + не більше 6 одночасно.
+    «РЯТУЄ ДЕПОЗИТ» = просадка менша за P0 щонайменше на третину, а $ на місяць не менші за P0.
 Використання: signal_life_lab.py rows OUT.csv SYM,...  |  signal_life_lab.py report DIR"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time
 from concurrent.futures import ThreadPoolExecutor
@@ -391,3 +398,36 @@ for strat, T in X.groupby("strat", sort=False):
             d = [x[x.P == p].u.mean() - T[T.P == p].u.mean() for p in PS]; ok = all((x.P == p).sum() >= 50 for p in PS)
             tag = "   <<< краще в усі 3 роки" if ok and all(v > 0 for v in d) else ("   <<< гірше в усі 3 роки" if ok and all(v < 0 for v in d) else "")
             print(f"  {nm:52s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) до цілі {winp(x)} · стоп {100*(x.out=='стоп').mean():.0f}% · ${x.u.mean():+.2f} [{per(x)}] · за місяць {x.u.sum()/months:+.0f} ${tag}")
+
+if X.strat.nunique() >= 2:
+    from zoneinfo import ZoneInfo
+    Z = X[X.year >= 2024].copy(); Z["close_ts"] = Z.ts + 60 * (Z.end + 1); kd = pd.to_datetime(Z.ts, unit="s", utc=True).dt.tz_convert(ZoneInfo("Europe/Kyiv")); Z["wd"] = kd.dt.dayofweek; Z["hr"] = kd.dt.hour
+    for c in ("cl_n", "cl_btc", "cl_eth"):
+        if c not in Z.columns: Z[c] = np.nan
+    td = Z.strat == "ІНТРАДЕЙ"; sw = Z.strat == "СВІНГ"; im = Z.strat == "ПРОБІЙ"; red = td & (Z.btc_p24 < -.02); pack = td & ((Z.cl_n >= 4) | ((Z.cl_btc == 1) & (Z.cl_eth == 1))); wf = Z.wd.isin([2, 3, 4]); bfor = Z.btc_p24 > 0
+    mths = (Z.ts.max() - Z.ts.min()) / 86400 / 30.4; DEP = 4000.0
+    def cap(keep, n):                                                                        # не більше n відкритих одночасно: нові сигнали пропускаємо
+        z = Z[keep].sort_values("ts"); open_ = []; ok = []
+        for t, c, i in zip(z.ts.to_numpy(), z.close_ts.to_numpy(), z.index):
+            open_ = [x for x in open_ if x > t]
+            if len(open_) < n: open_.append(c); ok.append(i)
+        m = pd.Series(False, index=Z.index); m.loc[ok] = True; return m
+    def show(nm, keep, w=None):
+        z = Z[keep].sort_values("close_ts"); v = z.u * (w[keep].loc[z.index] if w is not None else 1.0); eq = v.cumsum(); dd = (eq - eq.cummax()).min()
+        day = v.groupby(pd.to_datetime(z.close_ts, unit="s").dt.date).sum(); mon = v.groupby(pd.to_datetime(z.close_ts, unit="s").dt.to_period("M")).sum()
+        st = (z.out == "стоп").to_numpy(); best = cur = 0
+        for b in st: cur = cur + 1 if b else 0; best = max(best, cur)
+        ev = sorted([(t, 1) for t in z.ts] + [(t, -1) for t in z.close_ts]); c = 0; mx = 0; samples = []
+        for _, d in ev: c += d; mx = max(mx, c); samples.append(c)
+        print(f"  {nm:62s} сигналів {len(z)/mths:4.0f}/міс · {v.sum()/mths:+5.0f} $/міс · просадка {dd:+6.0f} $ ({100*dd/DEP:+.0f}% депозиту) · найгірший день {day.min():+5.0f} $ · найгірший місяць {mon.min():+5.0f} $ · місяців у плюсі {100*(mon>0).mean():.0f}% · стопів поспіль до {best} · відкрито одночасно: зазвичай {int(np.median(samples))}, найбільше {mx} (= ${10*mx} під ризиком)")
+        return v.sum() / mths, dd
+    print("\n################ M. ДЕПОЗИТ: СВІНГ + ПРОБІЙ + ІНТРАДЕЙ разом, 2024–2026, ризик $10 на сигнал, депозит $4 000")
+    allk = pd.Series(True, index=Z.index); k1 = ~red; k2 = k1 & ~pack; k3 = k2 & ~((sw | im) & ~wf); k4 = k2 & ~(sw & ~bfor); k5 = k2 & ~(sw & ~(wf & bfor)); k7 = k3 & ~(td & (Z.hr < 16))
+    w6 = pd.Series(1.0, index=Z.index); w6[sw & ~bfor] = 0.5
+    base = show("P0 усе як є", allk)
+    for nm, k, w in (("окремо: лише СВІНГ", sw, None), ("окремо: лише ІНТРАДЕЙ", td, None), ("окремо: лише ПРОБІЙ", im, None), ("P1 ІНТРАДЕЙ без «червоних»", k1, None), ("P2 = P1 і без великої пачки (4+ або BTC разом з ETH)", k2, None),
+                     ("P3 = P2 + СВІНГ і ПРОБІЙ лише ср–пт", k3, None), ("P4 = P2 + СВІНГ лише коли BTC за добу за нас", k4, None), ("P5 = P2 + СВІНГ ср–пт І BTC за нас", k5, None),
+                     ("P6 = P2 + СВІНГ: $10 коли BTC за нас, $5 коли проти", k2, w6), ("P7 = P3 + ІНТРАДЕЙ лише ввечері 16–24", k7, None), ("P8 = P2 + не більше 6 відкритих одночасно", cap(k2, 6), None),
+                     ("P9 = P3 + не більше 6 відкритих одночасно", cap(k3, 6), None), ("P10 = P3 + не більше 10 відкритих одночасно", cap(k3, 10), None), ("P11 = P0 + не більше 6 відкритих одночасно", cap(allk, 6), None)):
+        r = show(nm, k, w)
+        if nm.startswith("P") and r[1] > base[1] * 2 / 3 and r[0] >= base[0]: print("      <<< РЯТУЄ ДЕПОЗИТ: просадка менша щонайменше на третину, заробіток не менший")
