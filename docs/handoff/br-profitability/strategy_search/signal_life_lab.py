@@ -169,8 +169,19 @@ if sys.argv[1] == "rows":
         print(s, len(x), x.groupby("strat").size().to_dict(), f"{time.time() - t0:.0f}s", flush=True)
     sys.exit(0)
 
+if sys.argv[1] == "tdrows":
+    out = sys.argv[2]; G = pd.read_csv(sys.argv[3]); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); del b; rows = []
+    for s, g in G.groupby("sym"):
+        d = fetch(s); t1, o1, h1, l1, c1, v1, tb1 = (d[k].to_numpy(float) for k in ("t", "o", "h", "l", "c", "v", "tb"))
+        for q in g.sort_values("ts").itertuples():
+            r = life("ІНТРАДЕЙ", (q.ts, int(q.side), q.e, q.sl, q.tp, "модель"), 2880, 60, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, 0)
+            if r: rows.append((s,) + r[0])
+        print(s, len(g), flush=True)
+    pd.DataFrame(rows, columns=["sym"] + COLS).to_csv(out, index=False); sys.exit(0)
+
 DIR = sys.argv[2]; X = pd.concat([pd.read_csv(f"{DIR}/{f}") for f in sorted(os.listdir(DIR)) if ".csv" in f], ignore_index=True)
-X["P"] = np.where(X.year <= 2021, "P1", np.where(X.year <= 2023, "P2", "P3")); X["u"] = 10 * (X.R - FEE / X.rp); PS = ("P1", "P2", "P3")
+X["P"] = np.where(X.year <= 2021, "P1", np.where(X.year <= 2023, "P2", "P3")); X.loc[X.strat == "ІНТРАДЕЙ", "P"] = X.year.map({2024: "P1", 2025: "P2", 2026: "P3"})   # ІНТРАДЕЙ: модель навчена до 2023, тому періоди = роки 2024 | 2025 | 2026
+X["u"] = 10 * (X.R - FEE / X.rp); PS = ("P1", "P2", "P3")
 def per(x, col="u"): return " | ".join(f"{x[x.P == p][col].mean():+.2f} ({(x.P == p).sum()})" if (x.P == p).sum() >= 30 else f"— ({(x.P == p).sum()})" for p in PS)
 def winp(x): return f"{100 * (x.out == 'ціль').mean():.0f}%"
 for strat, T in X.groupby("strat", sort=False):
