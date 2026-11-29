@@ -50,6 +50,13 @@ def render_td(row, bars):
         fig.patches.append(Rectangle((0, 1 - u(.95)), 1, u(.95), transform=fig.transFigure, facecolor=bcol, edgecolor="none"))
         fig.text(.05, 1 - u(.42), nm, color=dcol, fontsize=31, fontweight="bold", va="center")
         fig.text(.95, 1 - u(.42), f"№{int(row['seq'])}", color=dcol, fontsize=23, fontweight="bold", va="center", ha="right")
+        try:                                                  # ⭐ TOP на смужці біля номера: темна плашка із золотим написом — видно і на жовтому, і на синьому (прохання власниці 29.11.2026)
+            import office_marks as _mk
+            if _mk.is_top(row, _hy):
+                fig.patches.append(FancyBboxPatch((.555, 1 - u(.62)), .2, u(.40), boxstyle="round,pad=0.004,rounding_size=0.02", transform=fig.transFigure, facecolor="#0B1524", edgecolor="#F6D878", linewidth=1.6))
+                fig.text(.655, 1 - u(.42), "★ TOP", color="#F6D878", fontsize=19, fontweight="bold", va="center", ha="center")
+        except Exception:  # noqa: BLE001
+            pass
         fig.text(.05, 1 - u(.77), sub, color=dcol, fontsize=12.5, va="center")
         fig.text(.05, 1 - u(1.42), sym, color=TXT, fontsize=29, fontweight="bold", va="center")
         fig.text(.95, 1 - u(1.42), "▲ LONG" if side > 0 else "▼ SHORT", color=GRN if side > 0 else RED, fontsize=26, fontweight="bold", va="center", ha="right")
