@@ -31,7 +31,7 @@ sig("SW|XLMUSDT|LONG|1", "XLMUSDT", "LONG", 0.118, 0.110)           # СВІНГ
 sig("TD|ETHUSDT|LONG|1", "ETHUSDT", "LONG", 1615.2, 1600.8)         # ІНТРАДЕЙ у мінусі → не згадуємо
 key = adv.step(db, fetch, now); assert key and key.startswith("FIX|"), key
 r = adv.recent(db, now); assert len(r) == 1; t = r[0]["text"]; print(t)
-assert t.splitlines()[0] == "⚠️ Зафіксуйте половину:" and "• ADA лонг — зараз +$18\n• SOL лонг — зараз +$14" in t and "LTC" not in t and "XLM" not in t and "ETH" not in t and "стелі" in t and "<" not in t
+assert t.splitlines()[0] == "⚠️ Зафіксуйте половину:" and "• ADA LONG — зараз +$18\n• SOL LONG — зараз +$14" in t and "LTC" not in t and "XLM" not in t and "ETH" not in t and "стелі" in t and "<" not in t
 adv._LAST_HOUR = 0; assert adv.step(db, fetch, now) is None                              # та сама подія вдруге не записується
 sent = []
 async def send(text, **kw): sent.append(text); return 77

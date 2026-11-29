@@ -191,8 +191,8 @@ def time_mark(sig_id: str, ts: float) -> Optional[tuple]:
                 hist = "На історії такі давали +$3,40 на сигнал." if strong else "На історії такі давали +$1,90 на сигнал, провали більші."
             return strong, (f"{name} — сильний день. Брати." if strong else f"{name} — слабкий день. Краще пропустити."), hist
         if sid.startswith("TD|"):
-            strong = k.hour >= 16
-            return strong, ("Вечірній сигнал (16:00–24:00) — сильний час. Брати." if strong else "Сигнал поза вечором — слабший час. Краще пропустити."), \
+            strong = k.hour >= 16; hm = f"{k.hour:02d}:{k.minute:02d}"
+            return strong, (f"Сигнал о {hm} — сильний час (з 16:00 до 24:00). Брати." if strong else f"Сигнал о {hm} — слабший час. Сильний час: з 16:00 до 24:00."), \
                 ("На історії вечірні давали +$2,40 на сигнал." if strong else "На історії такі давали +$0,20 на сигнал і більшість провалів.")
     except Exception:  # noqa: BLE001
         pass
@@ -274,6 +274,23 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
 
 
 ST_ICON = {"ok": "✅", "warn": "⚠️", "stop": "⛔"}
+
+
+def is_top(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[str, str]]] = None) -> bool:
+    """⭐ TOP = сигнал проходить найкращий перевірений набір правил (журнал CP, P5: +$352/міс при просадці 26% депозиту проти +$268 і 62% у «брати все»):
+    СВІНГ — середа–п'ятниця І біткоїн за добу за нас; ПРОБІЙ — середа–п'ятниця; ІНТРАДЕЙ — біткоїн за добу НЕ проти більш ніж на 2% і НЕ велика пачка (4+ монет або BTC разом з ETH).
+    Якщо даних про біткоїн на сигналі немає — не TOP (не вгадуємо). Лише позначка."""
+    try:
+        if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return False
+        sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
+        day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)
+        if sid.startswith("IM|"): return bool(day and day["st"] == "ok")
+        if (hy or {}).get("btc24") is None: return False
+        if sid.startswith("SW|"): return bool(day and day["st"] == "ok" and btc and btc[0]["st"] == "ok")
+        if sid.startswith("TD|"): return not any(m["st"] == "stop" for m in btc) and not (pack and pack["st"] == "warn")
+    except Exception:  # noqa: BLE001
+        pass
+    return False
 
 
 def btc_mark(sig_id: str, hyp: Dict[str, Any], direction: str) -> Optional[tuple]:

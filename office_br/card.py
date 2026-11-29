@@ -86,7 +86,7 @@ def warn_line(row: Dict[str, Any]) -> str | None:
 
 
 CALM_ATR_PCT = 0.023
-CALM_TEXT = "🟢 спокійна монета — такі сигнали на історії кращі"
+CALM_TEXT = "🪶 ✅ Спокійна монета — такі сигнали на історії кращі"
 
 
 def calm_line(row: Dict[str, Any]) -> str | None:
@@ -164,8 +164,8 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     plain = lambda x: re.sub(r"[\s\u00a0\u202f]", "", _n(x, sym)).replace(",", ".")
     tg = json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets") or []
     L = [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",
-         ("🟩 <b>ЛОНГ ▲</b>" if d == "LONG" else "🟥 <b>ШОРТ ▼</b>"),                      # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
-         f"🟡 вхід  <code>{plain(row['entry'])}</code> (ліміт)",
+         ("🟩 <b>LONG ▲</b>" if d == "LONG" else "🟥 <b>SHORT ▼</b>"),                      # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
+         f"🟡 Entry  <code>{plain(row['entry'])}</code> (ліміт)",
          f"🔴 Stop Loss  <code>{plain(row['sl'])}</code>"]
     if tg: L.append(f"🟢 Take Profit  <code>{plain(tg[0]['p'])}</code> (ліміт)")
     lv = r_levels(row)
@@ -173,6 +173,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     try:                                            # підказки: день/час, біткоїн, пачка — кожна зі своїм значком (щоб не зливались у три зелені кружки)
         import office_marks as _mk
         _ms = _mk.signal_marks(row, hy)
+        if _mk.is_top(row, hy, _ms): L.insert(1, "⭐⭐⭐ <b>TOP — БРАТИ</b> ⭐⭐⭐")          # найкращий набір правил (журнал CP, P5) — видима позначка, прохання власниці 29.11.2026
         if _ms: L.append("➖➖➖")
         for _m in _ms: L.append(f"{_m['ico']} {_mk.ST_ICON[_m['st']]} <b>{html.escape(_m['title'])}</b>\n<i>{html.escape(_m['hist'])}</i>")
     except Exception:  # noqa: BLE001
