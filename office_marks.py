@@ -202,8 +202,8 @@ def time_mark(sig_id: str, ts: float) -> Optional[tuple]:
 def btc_mark(sig_id: str, hyp: Dict[str, Any], direction: str) -> Optional[tuple]:
     """СВІНГ: рядок «біткоїн за добу в наш бік / проти нас» (рішення власниці 29.11.2026; вигляд показано до ввімкнення). Лише підказка, сигнал не блокується.
     Історія (журнал CJ, G; 42 монети, 2020–2026, 11 888 сигналів): BTC за добу за нас +$1,94 на сигнал, за нас > 2% +$2,36, проти нас +$0,87 — різниця в усі 3 періоди. ГІПОТЕЗА (наша автоматизація).
-    Повертає (сильний?, заголовок, довідка) або None. Вимкнути: SIGNAL_BTC_MARK=0."""
-    if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on") or not str(sig_id).startswith("SW|"):
+    Повертає (сильний?, заголовок, довідка) або None. Вигляд ще погоджується з власницею → типово ВИМКНЕНО; увімкнути: SIGNAL_BTC_MARK=1."""
+    if not enabled() or os.getenv("SIGNAL_BTC_MARK", "0").strip().lower() not in ("1", "true", "yes", "on") or not str(sig_id).startswith("SW|"):
         return None
     try:
         v = (hyp or {}).get("btc24")

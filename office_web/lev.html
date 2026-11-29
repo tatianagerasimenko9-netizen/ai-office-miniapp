@@ -239,7 +239,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     var act=L.filter(function(x){return x.kind==='open'}),won=L.filter(function(x){return x.kind!=='open'&&x.kind!=='sl'&&x.res>0}),stp=L.filter(function(x){return x.kind==='sl'}),oth=L.filter(function(x){return x.kind!=='open'&&x.kind!=='sl'&&!(x.res>0)});
     if(L.length&&!act.length&&SF==='all')h+='<h2>Активні · 0</h2><div class="card empty">Зараз відкритих сигналів немає.</div>';
     grp('Активні',act,true,'');grp('Закрились у плюс',won,SF!=='all','up');grp('Закрились по стопу',stp,SF!=='all','down');grp('Закрились за часом у мінус або скасовані',oth,SF!=='all','');
-    if(L.length)h+='<div class="card row"><span class="muted">Разом за 48 годин</span><b class="'+cls(sum)+'" style="font-size:18px">'+usd(sum)+'</b></div>';
+    if(L.length)h+='<div class="card row"><span class="muted">Разом: активні + закриті за 48 годин</span><b class="'+cls(sum)+'" style="font-size:18px">'+usd(sum)+'</b></div>';
     $('tab-signals').innerHTML=h;
   }
   function loadEv(){fetch('/api/lev/level_events',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&j.ok){EV=(j.crosses||[]).concat(j.events||[]);COINS=j.coins||[];if(!frozen)renderToday()}}).catch(function(){})}

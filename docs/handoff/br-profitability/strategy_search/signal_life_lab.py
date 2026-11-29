@@ -46,6 +46,15 @@
  K. ЗАФІКСУВАТИ І ДОБРАТИ НАЗАД. На +1R (або +2R) закриваємо частку f позиції; якщо потім ціна повертається до ціни входу — купуємо знову частку a за ціною входу (стоп і ціль ті самі; за докупівлю платимо комісію ще раз).
     K1 f=70%, без добору · K2 f=70%, добір 70% (знову повна позиція) · K3 f=70%, добір на повні $10 (разом 1,3 позиції) · K4 f=100%, добір 100% · K5 те саме що K2, але на +2R · K6 f=50%, добір 50%.
     Проти «як зараз». «КРАЩЕ» = більше $ на сигнал у кожному з трьох періодів.
+ДОПОВНЕННЯ 5 (29.11.2026, гіпотеза власниці: «сигнали ІНТРАДЕЙ, що прийшли одночасно з сигналом самого біткоїна, коли біткоїн стоїть на своїй підлозі/стелі, підсилюються біткоїном — це і є скальп від рівня»). Записано ДО запуску.
+ L. Лише ІНТРАДЕЙ. Ознаки В МОМЕНТ сигналу:
+    «пачка»        скільки сигналів ІНТРАДЕЙ у той самий бік прийшло за ±20 хв (1 / 2–3 / 4+);
+    «з біткоїном»  серед них є сигнал по BTC у той самий бік (±30 хв);
+    «BTC на рівні» за останні 4 год BTC торкнувся сильної денної зони Офісу ПОЗАДУ нас (LONG — підтримки зверху; SHORT — опору знизу);
+    «BTC на місцевій підлозі/стелі» за останні 4 год мінімум (максимум) години BTC був у межах 0,3% від ДВОХ і більше попередніх розворотів за 10 діб (розворот = найнижча/найвища година серед ±3);
+    «BTC уперся попереду» те саме, але рівень ПОПЕРЕДУ (LONG — опір/стеля).
+    Окремо в поєднанні з «BTC за добу проти нас > 2%» (червоний фільтр) і «проти нас 0–2%» (жовтий).
+    «ПРАЦЮЄ» = краще за всі сигнали в кожному з років 2024, 2025, 2026 (n ≥ 50 у кожному).
 Використання: signal_life_lab.py rows OUT.csv SYM,...  |  signal_life_lab.py report DIR"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time
 from concurrent.futures import ThreadPoolExecutor
@@ -221,6 +230,18 @@ def btc_events(b):
                 if k and (zi, k) not in done: done.add((zi, k)); T.append(th[i] + 3600); K.append(k)
     o = np.argsort(T); return np.array(T)[o], np.array(K)[o]
 
+
+def btc_local(b):
+    """Місцеві підлоги/стелі BTC: година, чий мінімум (максимум) у межах 0,3% від ≥ 2 попередніх розворотів за 240 год. (час закриття години, -1 підлога / +1 стеля)"""
+    gh = b.groupby(b.t // 3600 * 3600).agg(h=("h", "max"), l=("l", "min")).reset_index(); th, hh, lh = (gh[k].to_numpy(float) for k in ("t", "h", "l")); n = len(th); T = []; K = []
+    pl = np.array([i >= 3 and i + 3 < n and lh[i] == lh[i - 3:i + 4].min() for i in range(n)]); ph = np.array([i >= 3 and i + 3 < n and hh[i] == hh[i - 3:i + 4].max() for i in range(n)])
+    for i in range(250, n):
+        a = np.nonzero(pl[i - 240:i - 3])[0] + i - 240                                       # розворот відомий лише через 3 год після нього
+        if len(a) and (abs(lh[a] / lh[i] - 1) <= 0.003).sum() >= 2: T.append(th[i] + 3600); K.append(-1)
+        a = np.nonzero(ph[i - 240:i - 3])[0] + i - 240
+        if len(a) and (abs(hh[a] / hh[i] - 1) <= 0.003).sum() >= 2: T.append(th[i] + 3600); K.append(1)
+    return np.array(T), np.array(K)
+
 if sys.argv[1] == "rows":
     out = sys.argv[2]; syms = sys.argv[3].split(","); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); BTC_EV = btc_events(b); print("подій BTC біля рівня:", len(BTC_EV[0]), flush=True); del b; first_ = True
     for s in syms:
@@ -237,14 +258,19 @@ if sys.argv[1] == "rows":
     sys.exit(0)
 
 if sys.argv[1] == "tdrows":
-    out = sys.argv[2]; G = pd.read_csv(sys.argv[3]); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); BTC_EV = btc_events(b); del b; rows = []
+    out = sys.argv[2]; G = pd.read_csv(sys.argv[3]); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); BTC_EV = btc_events(b); LOC = btc_local(b); del b; rows = []
+    def near(ev, ts, kind):
+        a = int(np.searchsorted(ev[0], ts - 14400)); e = int(np.searchsorted(ev[0], ts, side="right")); return int((ev[1][a:e] == kind).any())
+    def extra(q):
+        w = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1200)]; wb = G[(G.side == q.side) & (abs(G.ts - q.ts) <= 1800) & (G.sym == "BTCUSDT")]; sd = int(q.side)
+        return (int(w.sym.nunique()), int(len(wb) > 0), near(BTC_EV, q.ts, -sd), near(LOC, q.ts, -sd), int(near(BTC_EV, q.ts, sd) or near(LOC, q.ts, sd)))
     for s, g in G.groupby("sym"):
         d = fetch(s); t1, o1, h1, l1, c1, v1, tb1 = (d[k].to_numpy(float) for k in ("t", "o", "h", "l", "c", "v", "tb"))
         for q in g.sort_values("ts").itertuples():
             r = life("ІНТРАДЕЙ", (q.ts, int(q.side), q.e, q.sl, q.tp, "модель"), 2880, 60, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, 0)
-            if r: rows.append((s,) + r[0])
+            if r: rows.append((s,) + r[0] + extra(q))
         print(s, len(g), flush=True)
-    pd.DataFrame(rows, columns=["sym"] + COLS).to_csv(out, index=False); sys.exit(0)
+    pd.DataFrame(rows, columns=["sym"] + COLS + ["cl_n", "cl_btc", "btc_lv", "btc_loc", "btc_ahead"]).to_csv(out, index=False); sys.exit(0)
 
 DIR = sys.argv[2]; X = pd.concat([pd.read_csv(f"{DIR}/{f}") for f in sorted(os.listdir(DIR)) if ".csv" in f], ignore_index=True)
 X["P"] = np.where(X.year <= 2021, "P1", np.where(X.year <= 2023, "P2", "P3")); X.loc[X.strat == "ІНТРАДЕЙ", "P"] = X.year.map({2024: "P1", 2025: "P2", 2026: "P3"})   # ІНТРАДЕЙ: модель навчена до 2023, тому періоди = роки 2024 | 2025 | 2026
@@ -349,3 +375,18 @@ for strat, T in X.groupby("strat", sort=False):
         hc = "hit1" if q == 1 else "hit2"; rc_ = "ret1" if q == 1 else "ret2"; hit = T[hc] == 1; ret = hit & (T[rc_] == 1)
         r = np.where(hit, f * q + (1 - f) * T.R, T.R) + np.where(ret, a * (T.R - fee), 0.0); v = pd.Series(10 * (r - fee), index=T.index); eq = v.cumsum(); dd = (eq - eq.cummax()).min(); d = [v[T.P == p].mean() - T.u[T.P == p].mean() for p in PS]
         print(f"  {nm:52s} ${v.mean():+.2f} на сигнал (як зараз {T.u.mean():+.2f}) · різниця по періодах {' | '.join(f'{x:+.2f}' for x in d)} · за місяць {v.sum()/months:+.0f} $ (зараз {T.u.sum()/months:+.0f}) · просадка {dd:+.0f} $ (зараз {base_dd:+.0f}) · угод у плюс {100*(v>0).mean():.0f}%" + ("   <<< КРАЩЕ в усі 3" if all(x > 0 for x in d) else ""))
+    if "cl_n" in T.columns and T.cl_n.notna().any():
+        print("== L. ІНТРАДЕЙ: сигнал разом із біткоїном, біткоїн на своїй підлозі/стелі (у момент сигналу)")
+        red = T.btc_p24 < -.02; yel = (T.btc_p24 <= 0) & ~red; grn = T.btc_p24 > 0; base = T.btc_lv.astype(bool) | T.btc_loc.astype(bool)
+        for nm, m in (("сигнал один (без пачки)", T.cl_n == 1), ("пачка 2–3 монети", (T.cl_n >= 2) & (T.cl_n <= 3)), ("пачка 4+ монет", T.cl_n >= 4), ("у пачці є сигнал BTC", T.cl_btc == 1), ("у пачці немає BTC", T.cl_btc == 0),
+                      ("BTC на денному рівні позаду нас (4 год)", T.btc_lv == 1), ("BTC на місцевій підлозі/стелі позаду нас (4 год)", T.btc_loc == 1), ("BTC на будь-якому рівні позаду нас", base), ("BTC НЕ на рівні", ~base),
+                      ("BTC уперся в рівень ПОПЕРЕДУ нас", T.btc_ahead == 1), ("BTC на рівні позаду + сигнал BTC у пачці", base & (T.cl_btc == 1)), ("BTC на рівні позаду + пачка 4+", base & (T.cl_n >= 4)),
+                      ("BTC на рівні позаду + сигнал BTC + пачка 4+", base & (T.cl_btc == 1) & (T.cl_n >= 4)), ("BTC на рівні позаду і попереду вільно", base & (T.btc_ahead == 0)),
+                      ("ЧЕРВОНІ (BTC за добу проти > 2%) — усі", red), ("ЧЕРВОНІ + BTC на рівні позаду", red & base), ("ЧЕРВОНІ + BTC на рівні + сигнал BTC", red & base & (T.cl_btc == 1)), ("ЧЕРВОНІ + BTC НЕ на рівні", red & ~base),
+                      ("ЖОВТІ (BTC проти 0–2%) — усі", yel), ("ЖОВТІ + BTC на рівні позаду", yel & base), ("ЖОВТІ + BTC на рівні + сигнал BTC", yel & base & (T.cl_btc == 1)), ("ЖОВТІ + BTC на рівні + пачка 4+", yel & base & (T.cl_n >= 4)), ("ЖОВТІ + BTC НЕ на рівні", yel & ~base),
+                      ("ЗЕЛЕНІ (BTC за добу за нас) — усі", grn), ("ЗЕЛЕНІ + BTC на рівні позаду", grn & base), ("ЗЕЛЕНІ + BTC НЕ на рівні", grn & ~base)):
+            x = T[m]
+            if len(x) < 30: print(f"  {nm:52s} n={len(x)} — замало"); continue
+            d = [x[x.P == p].u.mean() - T[T.P == p].u.mean() for p in PS]; ok = all((x.P == p).sum() >= 50 for p in PS)
+            tag = "   <<< краще в усі 3 роки" if ok and all(v > 0 for v in d) else ("   <<< гірше в усі 3 роки" if ok and all(v < 0 for v in d) else "")
+            print(f"  {nm:52s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) до цілі {winp(x)} · стоп {100*(x.out=='стоп').mean():.0f}% · ${x.u.mean():+.2f} [{per(x)}] · за місяць {x.u.sum()/months:+.0f} ${tag}")

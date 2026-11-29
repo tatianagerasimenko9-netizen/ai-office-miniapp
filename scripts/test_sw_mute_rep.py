@@ -25,7 +25,9 @@ print("ok sw mute repeat + hot")
 
 
 def test_btc_mark():
-    import office_marks as mk
+    import os, office_marks as mk
+    assert mk.btc_mark("SW|X|LONG|1", {"btc24": 2.31}, "LONG") is None                 # типово вимкнено
+    os.environ["SIGNAL_BTC_MARK"] = "1"
     assert mk.btc_mark("SW|X|LONG|1", {"btc24": 2.31}, "LONG") == (True, "Біткоїн за добу в наш бік (+2,3%).", "На історії такі угоди: +$2,40.")
     assert mk.btc_mark("SW|X|SHORT|1", {"btc24": -0.8}, "SHORT")[2] == "На історії такі угоди: +$1,90."
     w = mk.btc_mark("SW|X|LONG|1", {"btc24": -1.1}, "LONG"); assert w[0] is False and "проти нас (−1,1%)" in w[1] and "в плюсі" in w[2]

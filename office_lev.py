@@ -234,7 +234,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         except Exception: return None
     ST = {"NEW": "щойно прийшов", "SENT": "відкрито", "SL": "стоп", "TP1": "ціль", "TP3": "ціль", "TIMEOUT": "закрито за часом", "EXPIRED_UNSENT": "не надіслано", "CANCEL": "скасовано"}
     signals = []
-    for d in sorted((d for d in rows if d["created_ts"] >= now - 48 * 3600), key=lambda d: -d["created_ts"])[:40]:
+    for d in sorted((d for d in rows if d["created_ts"] >= now - 48 * 3600 or d["status"] == "SENT"), key=lambda d: (d["status"] != "SENT", -d["created_ts"]))[:90]:   # усі АКТИВНІ незалежно від віку (СВІНГ живе до 10 діб) + закриті за 48 год
         same = open_same[d["direction"]] - (1 if d["status"] == "SENT" and "ENTRY" in d["ev"] else 0); mins = int((now - d["created_ts"]) / 60)
         signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": "лонг" if d["direction"] == "LONG" else "шорт",
                         "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])), "tp": _px(d["tp"]) if d["tp"] else "—", "tp_usd": (_usd(R * abs(d["tp"] - float(d["entry"])) / abs(float(d["entry"]) - float(d["sl"]))) if d["tp"] else ""),
