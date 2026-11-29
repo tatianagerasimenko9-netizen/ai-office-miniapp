@@ -22,3 +22,15 @@ assert _fetchall(db, "SELECT symbol FROM sw_shadow WHERE kind = 'SW_HOT'", ()) =
 os.environ["SW_MUTE_HOT"] = "0"; assert swing.record(db, "ADAUSDT", 1, ["breakout"], bar + 14400, 1.0, 0.01, now, hot=True)   # вимкнено -> надсилається
 assert swing.record(db, "DOTUSDT", -1, ["rsi2"], bar, 5.0, 0.1, now) and swing.HOT_ATR == 8.0                    # звичайний -> надсилається
 print("ok sw mute repeat + hot")
+
+
+def test_btc_mark():
+    import office_marks as mk
+    assert mk.btc_mark("SW|X|LONG|1", {"btc24": 2.31}, "LONG") == (True, "Біткоїн за добу в наш бік (+2,3%).", "На історії такі угоди: +$2,40.")
+    assert mk.btc_mark("SW|X|SHORT|1", {"btc24": -0.8}, "SHORT")[2] == "На історії такі угоди: +$1,90."
+    w = mk.btc_mark("SW|X|LONG|1", {"btc24": -1.1}, "LONG"); assert w[0] is False and "проти нас (−1,1%)" in w[1] and "в плюсі" in w[2]
+    assert mk.btc_mark("TD|X|LONG|1", {"btc24": 2}, "LONG") is None and mk.btc_mark("SW|X|LONG|1", {}, "LONG") is None
+    print("btc_mark OK")
+
+
+test_btc_mark()

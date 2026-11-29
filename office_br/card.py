@@ -173,6 +173,8 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
         import office_marks as _mk
         _tm = _mk.time_mark(row.get("sig_id", ""), row.get("created_ts") or row.get("confirm_ts") or 0) if (row.get("created_ts") or row.get("confirm_ts")) else None
         if _tm: L.append(f"{'🟢' if _tm[0] else '🟡'} <b>{html.escape(_tm[1])}</b>\n<i>{html.escape(_tm[2])}</i>")
+        _bm = _mk.btc_mark(row.get("sig_id", ""), hy, row.get("direction", ""))
+        if _bm: L.append(f"{'🟢' if _bm[0] else '🟡'} {html.escape(_bm[1])} <i>{html.escape(_bm[2])}</i>")
     except Exception:  # noqa: BLE001
         pass
     if calm_line(row): L.append(calm_line(row))

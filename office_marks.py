@@ -197,3 +197,20 @@ def time_mark(sig_id: str, ts: float) -> Optional[tuple]:
     except Exception:  # noqa: BLE001
         pass
     return None
+
+
+def btc_mark(sig_id: str, hyp: Dict[str, Any], direction: str) -> Optional[tuple]:
+    """СВІНГ: рядок «біткоїн за добу в наш бік / проти нас» (рішення власниці 29.11.2026; вигляд показано до ввімкнення). Лише підказка, сигнал не блокується.
+    Історія (журнал CJ, G; 42 монети, 2020–2026, 11 888 сигналів): BTC за добу за нас +$1,94 на сигнал, за нас > 2% +$2,36, проти нас +$0,87 — різниця в усі 3 періоди. ГІПОТЕЗА (наша автоматизація).
+    Повертає (сильний?, заголовок, довідка) або None. Вимкнути: SIGNAL_BTC_MARK=0."""
+    if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on") or not str(sig_id).startswith("SW|"):
+        return None
+    try:
+        v = (hyp or {}).get("btc24")
+        if v is None: return None
+        rel = float(v) * (1 if str(direction).upper() == "LONG" else -1); pct = f"{float(v):+.1f}%".replace(".", ",").replace("-", "−")
+        if rel > 0:
+            return True, f"Біткоїн за добу в наш бік ({pct}).", ("На історії такі угоди: +$2,40." if rel > 2 else "На історії такі угоди: +$1,90.")
+        return False, f"Біткоїн за добу проти нас ({pct}).", "На історії такі угоди: +$0,90 — слабше, але в плюсі."
+    except Exception:  # noqa: BLE001
+        return None
