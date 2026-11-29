@@ -173,7 +173,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     try:                                            # підказки: день/час, біткоїн, пачка — кожна зі своїм значком (щоб не зливались у три зелені кружки)
         import office_marks as _mk
         _ms = _mk.signal_marks(row, hy)
-        if _mk.is_top(row, hy, _ms): L.insert(1, "⭐⭐⭐ <b>TOP — БРАТИ</b> ⭐⭐⭐")          # найкращий набір правил (журнал CP, P5) — видима позначка, прохання власниці 29.11.2026
+        if _mk.is_top(row, hy, _ms): L.insert(0, "⭐⭐⭐ <b>TOP — БРАТИ</b> ⭐⭐⭐")          # найкращий набір правил (журнал CP, P5) — видима позначка, прохання власниці 29.11.2026
         if _ms: L.append("➖➖➖")
         for _m in _ms: L.append(f"{_m['ico']} {_mk.ST_ICON[_m['st']]} <b>{html.escape(_m['title'])}</b>\n<i>{html.escape(_m['hist'])}</i>")
     except Exception:  # noqa: BLE001
