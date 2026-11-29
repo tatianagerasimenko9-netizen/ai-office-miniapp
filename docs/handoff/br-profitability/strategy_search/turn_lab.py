@@ -29,6 +29,13 @@
   2) Перебір поєднань 1, 2 і 3 ознак «так/ні» на НАВЧАННІ (n ≥ 400); 20 найкращих за $ (ціль 5R) показуємо на ПЕРЕВІРЦІ.
   3) Модель (градієнтний бустинг) на всіх ознаках, навчена на НАВЧАННІ; найкращі 10% / 5% / 2% / 1% кандидатів за її оцінкою — на ПЕРЕВІРЦІ; які ознаки для неї найважливіші.
   «ЗНАХІДКА» = плюс у всіх 4 клітинках ПЕРЕВІРКИ при n ≥ 100 у кожній. Інакше — НЕ ПІДТВЕРДЖЕНО.
+ДОПОВНЕННЯ (29.11.2026, після першого запуску; записано ДО другого). Перший запуск: модель давала +$8…10 на угоду на інших монетах у 2020–2023 і ≈ 0 у 2024–2026.
+Власниця: «закономірність не зникла, а змінилась — знайди, як вона виглядає тепер». Режим report2 (ті самі рядки, нічого не перераховуємо):
+  W) КРОК УПЕРЕД: для кожного року Y = 2022…2026 модель вчиться на монетах групи A за два ПОПЕРЕДНІ роки (Y−2, Y−1) і перевіряється на році Y — окремо на A і на B. Найкращі 5% і 2% за оцінкою.
+     Якщо закономірність «змінюється, але є» — модель, навчена на свіжих роках, має давати плюс і в 2024, 2025, 2026. «ПРАЦЮЄ» = плюс у 2024, 2025 і 2026 в обох групах.
+  X) ЩО ЗМІНИЛОСЬ: частка сильних рухів і $ по головних ознаках окремо для 2020–2023 і 2024–2026.
+  Y) НОВИЙ ПОШУК ПОЄДНАНЬ лише на свіжому ринку: шукаємо на 2024 році (усі монети, n ≥ 300), показуємо на 2025 і 2026 окремо для A і B (4 клітинки, n ≥ 60). «ЗНАХІДКА» = плюс у всіх 4.
+  Z) Те саме W, але окремо LONG і SHORT, і при комісії 0,04% (лімітний вхід) — для довідки.
 Використання: turn_lab.py rows OUT.csv SYM,SYM,...   |   turn_lab.py report DIR_WITH_CSV S42"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time, math
 from concurrent.futures import ThreadPoolExecutor
@@ -179,6 +186,7 @@ if sys.argv[1] == "rows":
 
 # ---------------- report ----------------
 DIR, S42 = sys.argv[2], set(sys.argv[3].split(","))
+R2 = sys.argv[1] == "report2"
 X = pd.concat([pd.read_csv(f"{DIR}/{f}") for f in sorted(os.listdir(DIR)) if f.endswith(".csv") or f.endswith(".csv.gz")], ignore_index=True)
 X["g"] = np.where(X.sym.isin(S42), "A", "B"); X["P"] = np.where(X.year <= 2021, "P1", np.where(X.year <= 2023, "P2", "P3"))
 for K in (3, 5, 10): X[f"u{K}"] = 10 * (np.where(X.mfe >= K, K, np.where(X.stopped > 0, -1.0, X.exr)) - FEE / X.rp)
@@ -255,6 +263,50 @@ for mu, nn, cmb in res[:20]:
 print(f"  ЗНАХІДОК серед 20 найкращих: {found}")
 print("  контроль чесності — 20 поєднань із середини списку (мають бути близько нуля чи в мінусі):")
 mid = len(res) // 2; print("   " + " · ".join(f"{u5[np.logical_and.reduce([M[:, j] for j in c]) & ~tr].mean():+.2f}" for _, _, c in res[mid:mid + 20]))
+
+if sys.argv[1] == "report2":
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    FE = [c for c in COLS[9:] if c != "bigR"] + ["side", "rp"]; X["u5m"] = X.u5 + 10 * (FEE - 0.0004) / X.rp
+    print("\n=== W) КРОК УПЕРЕД: модель вчиться на двох попередніх роках (група A), перевірка на наступному році ===")
+    keep = []
+    for Y in range(2022, 2027):
+        trn = X[(X.g == "A") & (X.year >= Y - 2) & (X.year < Y)]; tst = X[X.year == Y].copy()
+        if len(trn) < int(os.environ.get("TURN_MIN", 50000)) or len(tst) < int(os.environ.get("TURN_MIN", 50000)) // 5: continue
+        m = HistGradientBoostingRegressor(max_depth=5, learning_rate=0.05, max_iter=300, min_samples_leaf=800, l2_regularization=5.0, random_state=7).fit(trn[FE], trn.u5.clip(-15, 120))
+        pt = m.predict(trn[FE]); tst["pred"] = m.predict(tst[FE]); tst["q98"] = tst.pred >= np.quantile(pt, .98); tst["q95"] = tst.pred >= np.quantile(pt, .95); keep.append(tst)
+        for q in ("q95", "q98"):
+            x = tst[tst[q]]; print(f"  {Y} · найкращі {'5%' if q == 'q95' else '2%'}: " + " · ".join(f"{g}: {z.u5.mean():+.2f} $/угоду (n={len(z)}, сильних {100*z.big.mean():.1f}%, LONG {z[z.side>0].u5.mean():+.2f} / SHORT {z[z.side<0].u5.mean():+.2f}, при комісії 0,04%: {z.u5m.mean():+.2f})" for g, z in x.groupby("g")) + f" · усі кандидати року: {tst.u5.mean():+.2f}")
+    K = pd.concat(keep)
+    for q in ("q95", "q98"):
+        ok = all(len(K[K[q] & (K.year == y) & (K.g == g)]) >= 100 and K[K[q] & (K.year == y) & (K.g == g)].u5.mean() > 0 for y in (2024, 2025, 2026) for g in "AB")
+        print(f"  підсумок {'5%' if q == 'q95' else '2%'}: " + ("ПРАЦЮЄ (плюс у 2024, 2025, 2026 в обох групах)" if ok else "НЕ ПІДТВЕРДЖЕНО"))
+    print("\n=== X) ЩО ЗМІНИЛОСЬ: 2020–2023 проти 2024–2026 (сильних % · $ ціль 5R) ===")
+    OLD = X[X.year <= 2023]; NEW = X[X.year >= 2024]
+    print(f"  усі: {100*OLD.big.mean():.1f}% · {OLD.u5.mean():+.2f}  →  {100*NEW.big.mean():.1f}% · {NEW.u5.mean():+.2f}; середній стоп {100*OLD.rp.mean():.2f}% → {100*NEW.rp.mean():.2f}%; досягли 5R {100*(OLD.mfe>=5).mean():.1f}% → {100*(NEW.mfe>=5).mean():.1f}%")
+    for nm, fo in F.items():
+        a = OLD[fo.loc[OLD.index]]; b = NEW[fo.loc[NEW.index]]
+        if len(a) >= 400 and len(b) >= 400: print(f"  {nm:40s} {100*a.big.mean():5.1f}% · {a.u5.mean():+.2f} (n={len(a)})  →  {100*b.big.mean():5.1f}% · {b.u5.mean():+.2f} (n={len(b)})   зміна $ {b.u5.mean()-a.u5.mean():+.2f}")
+    print("\n=== Y) НОВИЙ ПОШУК ПОЄДНАНЬ на 2024 році (усі монети), показ на 2025 і 2026 ===")
+    tr4 = (X.year == 2024).to_numpy(); M4 = M[tr4]; u4 = u5[tr4]; res = []
+    for r in (1, 2, 3):
+        for cmb in itertools.combinations(range(len(names)), r):
+            m = M4[:, cmb[0]]
+            for j in cmb[1:]: m = m & M4[:, j]
+            nn = int(m.sum())
+            if nn >= 300: res.append((float(u4[m].mean()), nn, cmb))
+    res.sort(reverse=True); print(f"  перебрано {len(res)}; у плюсі на 2024: {sum(1 for a in res if a[0] > 0)}"); found = 0; CE = [("A", 2025), ("B", 2025), ("A", 2026), ("B", 2026)]
+    for mu, nn, cmb in res[:25]:
+        m = M[:, cmb[0]].copy()
+        for j in cmb[1:]: m &= M[:, j]
+        x = X[m]; cs = []; ok = True
+        for g, y in CE:
+            z = x[(x.g == g) & (x.year == y)].u5
+            if len(z) < 60: cs.append(f"— ({len(z)})"); ok = False
+            else: cs.append(f"{z.mean():+.2f} ({len(z)})"); ok &= z.mean() > 0
+        found += ok; print(f"  {' + '.join(names[j] for j in cmb):76s} 2024: {mu:+.2f} (n={nn}) | A·2025 | B·2025 | A·2026 | B·2026: " + " | ".join(cs) + ("   <<< ЗНАХІДКА" if ok else ""))
+    print(f"  ЗНАХІДОК серед 25 найкращих: {found}")
+    mid = len(res) // 2; print("  контроль (25 із середини списку, 2025–2026): " + " · ".join(f"{u5[np.logical_and.reduce([M[:, j] for j in c]) & (X.year >= 2025).to_numpy()].mean():+.2f}" for _, _, c in res[mid:mid + 25]))
+    sys.exit(0)
 
 print("\n=== 3) МОДЕЛЬ на всіх ознаках (навчена на A, 2020–2023) ===")
 from sklearn.ensemble import HistGradientBoostingRegressor
