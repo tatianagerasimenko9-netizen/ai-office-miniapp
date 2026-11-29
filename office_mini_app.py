@@ -1484,7 +1484,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(503, {"ok": False, "error": "lev_disabled"})
             from office_td import swing as _sw
             coins = [s for s in _sw.SYMBOLS if s in _sw.SYMBOLS[:12] + _sw.EXTRA_CRYPTO]
-            return self._send_json(200, {"ok": True, "events": _lvl.events(_db_target_for_identity()), "coins": coins})
+            return self._send_json(200, {"ok": True, "events": _lvl.events(_db_target_for_identity()), "crosses": _lvl.crosses(_db_target_for_identity()), "coins": coins})
         if u.path in ("/api/lev/state", "/api/lev/zvirka"):
             import office_lev as _lev
             if not _lev.enabled():

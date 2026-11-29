@@ -208,6 +208,7 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
     try:                                                   # події рівнів раз на добу (нагадування; без сигналів)
         import office_day_levels as _ol
         _ol.daily(db, fetch, now)
+        _ol.hourly(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[levels] {type(exc).__name__}: {exc}", flush=True)
     k = int(now // PER)

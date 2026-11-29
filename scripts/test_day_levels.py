@@ -53,3 +53,26 @@ _r2 = ol.local_levels(_b, 100.0, "1h", [])
 assert _r2["text"].startswith("Ціна в повітрі") and all(not x["hold"] for x in _r2["lines"]), _r2
 assert ol._raz(5, "раз", "рази", "разів") == "5 разів" and ol._raz(3, "раз", "рази", "разів") == "3 рази" and ol.local_levels(_b[:20], 100.0, "1h", [])["lines"] == []
 print("ok local levels")
+
+# перетин рівня наживо (щогодини)
+import tempfile as _tf
+_days = [{"t": 86400.0 * i, "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0} for i in range(400)]
+for _i in range(300, 330): _days[_i].update(l=90.0, c=95.0, o=96.0, h=101.0)                    # місяць тому — мінімум 90: сильна зона
+_lv = [z for z in ol.find_levels(_days) if z["touch"] >= 10 or z["w"] >= 3]; assert _lv, "немає сильних рівнів у тесті"
+_z = max(_lv, key=lambda z: z["touch"]); _t0 = 400 * 86400.0
+_h1 = [[_t0 + 3600 * i, _z["lo"] + 1, _z["lo"] + 1.2, _z["lo"] + 0.8, _z["lo"] + 1] for i in range(40)]; _h1[-1] = [_h1[-1][0], _z["lo"] + 1, _z["lo"] + 1.1, _z["lo"] - 3.2, _z["lo"] - 3]
+_e = ol.hour_cross(_days, _h1); assert _e and _e["kind"] == "DOWN" and abs(_e["level"] - _z["lo"]) < 1e-9 and _e["speed"] >= 4, _e
+_txt = ol.cross_text(dict(_e, symbol="BTCUSDT")); assert _txt.startswith("📍 BTC · рівень зламано вниз") and "Година закрилась нижче" in _txt and "ривком" in _txt, _txt
+_h2 = [r[:] for r in _h1]; _h2[-1] = [_h2[-1][0], _z["lo"] + 1, _z["lo"] + 1.1, _z["lo"] - 0.5, _z["lo"] + 0.5]; assert ol.hour_cross(_days, _h2) is None     # прокол без закриття — не подія
+_db = os.path.join(_tf.mkdtemp(), "c.db"); _now = _h1[-1][0] + 3600 + 120
+_rows = lambda bars: [{"ts": __import__("datetime").datetime.fromtimestamp(b[0] if isinstance(b, list) else b["t"], __import__("datetime").timezone.utc).isoformat(), "open": (b[1] if isinstance(b, list) else b["o"]), "high": (b[2] if isinstance(b, list) else b["h"]), "low": (b[3] if isinstance(b, list) else b["l"]), "close": (b[4] if isinstance(b, list) else b["c"])} for b in bars]
+_fetch = lambda sym, tf, n, closed_only=True: _rows(_days) if tf == "1d" else _rows(_h1)
+ol._CACHE.clear(); ol._LAST_HOUR = 0; assert ol.hourly(_db, _fetch, _now, symbols=("BTCUSDT", "SOLUSDT")) == 2
+ol._LAST_HOUR = 0; assert ol.hourly(_db, _fetch, _now + 5, symbols=("BTCUSDT",)) == 1 and len(ol.crosses(_db, now=_now)) == 2          # повтор не дублює запис
+_cr = ol.crosses(_db, now=_now); assert _cr[0]["live"] and "година закрилась нижче" in _cr[0]["text"] and _cr[0]["hint"], _cr[0]
+_sent = []
+async def _snd(text, **kw): _sent.append((text, kw.get("symbol"))); return 5
+os.environ.pop("LEVEL_CROSS_TG", None); assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and not _sent        # без згоди — мовчить
+os.environ["LEVEL_CROSS_TG"] = "1"; assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 1 and _sent[0][1] == "BTCUSDT"   # SOL не в списку -> лише BTC
+assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and len(_sent) == 1
+print("ok level cross"); print(_sent[0][0])

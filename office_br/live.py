@@ -431,6 +431,7 @@ async def monitor(db: str, send: Callable, fetch: Callable, send_image: Callable
                 try:                    # зведення «рівні за добу» (нагадування, одне повідомлення на добу)
                     import office_day_levels as _ol
                     await _ol.deliver(db, send, send_image=send_image)
+                    await _ol.deliver_cross(db, send)
                 except Exception as exc:
                     print(f"[levels] deliver: {type(exc).__name__}: {exc}", flush=True)
                 if send_image is not None:           # Табло відкритих угод раз на добу о 09:00 за Києвом (BOARD=0 вимикає)
