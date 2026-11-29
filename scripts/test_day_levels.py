@@ -62,17 +62,23 @@ _lv = [z for z in ol.find_levels(_days) if z["touch"] >= 10 or z["w"] >= 3]; ass
 _z = max(_lv, key=lambda z: z["touch"]); _t0 = 400 * 86400.0
 _h1 = [[_t0 + 3600 * i, _z["lo"] + 1, _z["lo"] + 1.2, _z["lo"] + 0.8, _z["lo"] + 1] for i in range(40)]; _h1[-1] = [_h1[-1][0], _z["lo"] + 1, _z["lo"] + 1.1, _z["lo"] - 3.2, _z["lo"] - 3]
 _e = ol.hour_cross(_days, _h1); assert _e and _e["kind"] == "DOWN" and abs(_e["level"] - _z["lo"]) < 1e-9 and _e["speed"] >= 4, _e
-_txt = ol.cross_text(dict(_e, symbol="BTCUSDT")); assert _txt.startswith("📍 BTC · рівень зламано вниз") and "Година закрилась нижче" in _txt and "ривком" in _txt, _txt
+_txt = ol.cross_text(dict(_e, symbol="BTCUSDT")); assert _txt.startswith("📍 РІВЕНЬ · BTC · пробито ривком вниз") and "Година закрилась нижче" in _txt and "6 з 10" in _txt and "не сигнал" in _txt, _txt
 _h2 = [r[:] for r in _h1]; _h2[-1] = [_h2[-1][0], _z["lo"] + 1, _z["lo"] + 1.1, _z["lo"] - 0.5, _z["lo"] + 0.5]; assert ol.hour_cross(_days, _h2) is None     # прокол без закриття — не подія
 _db = os.path.join(_tf.mkdtemp(), "c.db"); _now = _h1[-1][0] + 3600 + 120
 _rows = lambda bars: [{"ts": __import__("datetime").datetime.fromtimestamp(b[0] if isinstance(b, list) else b["t"], __import__("datetime").timezone.utc).isoformat(), "open": (b[1] if isinstance(b, list) else b["o"]), "high": (b[2] if isinstance(b, list) else b["h"]), "low": (b[3] if isinstance(b, list) else b["l"]), "close": (b[4] if isinstance(b, list) else b["c"])} for b in bars]
 _fetch = lambda sym, tf, n, closed_only=True: _rows(_days) if tf == "1d" else _rows(_h1)
-ol._CACHE.clear(); ol._LAST_HOUR = 0; assert ol.hourly(_db, _fetch, _now, symbols=("BTCUSDT", "SOLUSDT")) == 2
+ol._CACHE.clear(); ol._LAST_HOUR = 0; ol._CR_READY = False; assert ol.hourly(_db, _fetch, _now, symbols=("BTCUSDT", "SOLUSDT")) == 2
 ol._LAST_HOUR = 0; assert ol.hourly(_db, _fetch, _now + 5, symbols=("BTCUSDT",)) == 1 and len(ol.crosses(_db, now=_now)) == 2          # повтор не дублює запис
 _cr = ol.crosses(_db, now=_now); assert _cr[0]["live"] and "година закрилась нижче" in _cr[0]["text"] and _cr[0]["hint"], _cr[0]
 _sent = []
 async def _snd(text, **kw): _sent.append((text, kw.get("symbol"))); return 5
 os.environ.pop("LEVEL_CROSS_TG", None); assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and not _sent        # без згоди — мовчить
-os.environ["LEVEL_CROSS_TG"] = "1"; assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 1 and _sent[0][1] == "BTCUSDT"   # SOL не в списку -> лише BTC
+assert _cr[0]["fast"] and _cr[0]["badge"] == "⚡ ривком"
+os.environ["LEVEL_CROSS_TG"] = "1"; os.environ["LEVEL_CROSS_COINS"] = "BTCUSDT"; assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 1 and _sent[0][1] == "BTCUSDT"   # SOL не в списку -> лише BTC
 assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and len(_sent) == 1
+from office_bridge import _execute as _exq
+_exq(_db, "INSERT INTO lev_cross(id, ts, symbol, kind, level, target, pct, close, speed, created_ts, touch) VALUES (?,?,?,?,?,?,?,?,?,?,?)", ("slow", _now - 60, "BTCUSDT", "UP", 50.0, 55.0, 10.0, 50.5, 1.2, _now, 45))
+_exq(_db, "INSERT INTO lev_cross(id, ts, symbol, kind, level, target, pct, close, speed, created_ts, touch) VALUES (?,?,?,?,?,?,?,?,?,?,?)", ("young", _now - 60, "BTCUSDT", "UP", 60.0, 65.0, 8.0, 60.5, 6.0, _now, 12))
+assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and len(_sent) == 1                      # спокійний пробій і молодий рівень у Telegram не йдуть
+_c2 = ol.crosses(_db, now=_now); assert any(x["badge"] == "спокійно" and "5 з 10" in x["hint"] for x in _c2) and not any("60" in x["text"].split("вище")[-1][:6] and x["symbol"] == "BTCUSDT" and "12 дн" in x["hint"] for x in _c2)
 print("ok level cross"); print(_sent[0][0])

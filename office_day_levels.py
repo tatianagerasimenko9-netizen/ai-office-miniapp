@@ -300,7 +300,7 @@ def events(db: str, days_back: int = 7, now: Optional[float] = None) -> List[Dic
     now = time.time() if now is None else now; _execute(db, DDL_EV, ()); since = _dt(now - days_back * 86400).strftime("%Y-%m-%d"); out = []
     for day, sym, kind, level, target, pct, low, close in _fetchall(db, "SELECT day, symbol, kind, level, target, pct, low, close FROM lev_level_event WHERE symbol != '-' AND day >= ? ORDER BY day DESC, symbol", (since,)):
         r = {"day": day, "symbol": sym, "kind": kind, "level": level, "target": target, "pct": pct, "low": low, "close": close}
-        out.append({"day": f"{day[8:10]}.{day[5:7]}", "sym": sym.replace("USDT", ""), "symbol": sym, "kind": kind, "text": _ev_line(r)})
+        out.append({"day": f"{day[8:10]}.{day[5:7]}", "sym": sym.replace("USDT", ""), "symbol": sym, "kind": kind, "text": _ev_line(r), "badge": "день закрився", "hint": "Закриття дня за рівнем сильніше за годинне: на історії біткоїна 2 з 3 доходять до цілі."})
     return out
 
 
@@ -311,6 +311,19 @@ def events(db: str, days_back: int = 7, now: Optional[float] = None) -> List[Dic
 DDL_CR = """CREATE TABLE IF NOT EXISTS lev_cross (id TEXT PRIMARY KEY, ts DOUBLE PRECISION NOT NULL, symbol TEXT NOT NULL, kind TEXT NOT NULL, level DOUBLE PRECISION NOT NULL,
     target DOUBLE PRECISION, pct DOUBLE PRECISION, close DOUBLE PRECISION, speed DOUBLE PRECISION, created_ts DOUBLE PRECISION NOT NULL, sent INTEGER NOT NULL DEFAULT 0)"""
 _LAST_HOUR = 0
+_CR_READY = False
+CROSS_MIN_DAYS = 30      # журнал CE: рівень, на який спирались 30+ днів, — 50 зі 100 доходять до цілі (молодші — 32, тому їх не показуємо)
+CROSS_FAST = 4.0         # «ривком»: рух за 6 год ≥ 4 ATR; разом зі старим рівнем — 60 зі 100
+
+
+def _cr_init(db: str) -> None:
+    global _CR_READY
+    if _CR_READY: return
+    from office_bridge import _execute
+    _execute(db, DDL_CR, ())
+    try: _execute(db, "ALTER TABLE lev_cross ADD COLUMN touch INTEGER", ())
+    except Exception: pass  # noqa: BLE001 — колонка вже є
+    _CR_READY = True
 
 
 def hour_cross(days: List[Dict[str, float]], h1: List[List[float]]) -> Optional[Dict[str, Any]]:
@@ -330,18 +343,21 @@ def hour_cross(days: List[Dict[str, float]], h1: List[List[float]]) -> Optional[
     return best
 
 
-def _speed_word(sp: Optional[float]) -> str:
-    if sp is None: return ""
-    return "Рух ривком — такі пробої на історії частіше справжні (2 з 3)." if sp >= 4 else ("Рух повільний — такі на історії частіше повертаються (більше половини)." if sp < 2 else "Рух середній — на історії приблизно половина таких повертається.")
+def _fast(sp: Optional[float]) -> bool:
+    return sp is not None and sp >= CROSS_FAST
+
+
+def _chance(sp: Optional[float]) -> str:
+    return "На історії 6 з 10 таких доходять до цілі." if _fast(sp) else "На історії 5 з 10 таких доходять до цілі, решта повертаються."
 
 
 def cross_text(r: Dict[str, Any]) -> str:
-    """Коротке сповіщення (Telegram). Вигляд погоджується з власницею перед увімкненням."""
+    """Сповіщення в Telegram — лише «старий рівень пробито ривком» (журнал CE). Це НЕ сигнал: сигнал «ПРОБІЙ» зі входом і стопом приходить окремою карткою."""
     s = r["symbol"].replace("USDT", ""); dn = r["kind"] == "DOWN"; p = lambda v: str(abs(v)).replace(".", ",")
-    out = [f"📍 {s} · рівень зламано {'вниз' if dn else 'вгору'}", f"Година закрилась {'нижче' if dn else 'вище'} {_px(r['level'])}."]
+    out = [f"📍 РІВЕНЬ · {s} · пробито ривком {'вниз' if dn else 'вгору'}", f"Година закрилась {'нижче' if dn else 'вище'} {_px(r['level'])}." + (f" На цей рівень спирались {int(r['touch'])} дн." if r.get("touch") else "")]
     out.append(f"Далі — {_px(r['target'])} ({'−' if dn else '+'}{p(r['pct'])}%)." if r.get("target") else "Далі сильного рівня не бачу.")
-    w = _speed_word(r.get("speed"))
-    if w: out.append(("🟢 " if (r.get("speed") or 0) >= 4 else "🟡 ") + w)
+    out.append("🟢 " + _chance(r.get("speed")))
+    out.append("Це сповіщення, не сигнал. Якщо буде вхід — прийде картка «ПРОБІЙ».")
     return "\n".join(out)
 
 
@@ -354,7 +370,7 @@ def hourly(db: str, fetch: Optional[Callable] = None, now: Optional[float] = Non
     _LAST_HOUR = k; n = 0
     try:
         from office_bridge import _execute
-        _execute(db, DDL_CR, ())
+        _cr_init(db)
         if fetch is None:
             from office_market_data import fetch_candles_futures as fetch
         if symbols is None:
@@ -372,10 +388,10 @@ def hourly(db: str, fetch: Optional[Callable] = None, now: Optional[float] = Non
                 h1 = [[_ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows]
                 if h1[-1][0] + 3600 != k * 3600: continue                                      # лише щойно закрита година
                 ev = hour_cross(c[1], h1)
-                if not ev: continue
+                if not ev or ev["touch"] < CROSS_MIN_DAYS: continue                           # молоді рівні — шум (2 з 3 повертаються)
                 eid = f"{sym}|{ev['kind']}|{ev['level']:.8g}|{_dt(now).strftime('%Y-%m-%d')}"
-                _execute(db, "INSERT INTO lev_cross(id, ts, symbol, kind, level, target, pct, close, speed, created_ts) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-                         (eid, ev["ts"], sym, ev["kind"], ev["level"], ev["target"], ev["pct"], ev["close"], ev["speed"], now)); n += 1
+                _execute(db, "INSERT INTO lev_cross(id, ts, symbol, kind, level, target, pct, close, speed, created_ts, touch) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                         (eid, ev["ts"], sym, ev["kind"], ev["level"], ev["target"], ev["pct"], ev["close"], ev["speed"], now, int(ev["touch"]))); n += 1
                 print(f"[levels] перетин {sym} {ev['kind']} {ev['level']:.6g} швидкість {ev['speed']}", flush=True)
             except Exception as exc:  # noqa: BLE001
                 print(f"[levels] hourly {sym}: {type(exc).__name__}: {exc}", flush=True)
@@ -385,35 +401,35 @@ def hourly(db: str, fetch: Optional[Callable] = None, now: Optional[float] = Non
 
 
 def crosses(db: str, days_back: int = 3, now: Optional[float] = None) -> List[Dict[str, Any]]:
-    """Для апки: перетини рівнів за останні дні, свіжі зверху (київський час)."""
-    from office_bridge import _execute, _fetchall
-    now = time.time() if now is None else now; _execute(db, DDL_CR, ()); out = []
+    """Для апки: перетини старих рівнів за останні дні, свіжі зверху (київський час). fast = пробито ривком."""
+    from office_bridge import _fetchall
+    now = time.time() if now is None else now; _cr_init(db); out = []
     try:
         from zoneinfo import ZoneInfo
         tz = ZoneInfo("Europe/Kyiv")
     except Exception:  # noqa: BLE001
         tz = timezone.utc
-    for ts, sym, kind, level, target, pct, close, speed in _fetchall(db, "SELECT ts, symbol, kind, level, target, pct, close, speed FROM lev_cross WHERE ts >= ? ORDER BY ts DESC LIMIT 60", (now - days_back * 86400,)):
-        r = {"symbol": sym, "kind": kind, "level": level, "target": target, "pct": pct, "speed": speed}; d = datetime.fromtimestamp(float(ts), tz); s = sym.replace("USDT", ""); dn = kind == "DOWN"
+    for ts, sym, kind, level, target, pct, close, speed, touch in _fetchall(db, "SELECT ts, symbol, kind, level, target, pct, close, speed, touch FROM lev_cross WHERE ts >= ? ORDER BY ts DESC LIMIT 60", (now - days_back * 86400,)):
+        if touch is not None and int(touch) < CROSS_MIN_DAYS: continue
+        d = datetime.fromtimestamp(float(ts), tz); s = sym.replace("USDT", ""); dn = kind == "DOWN"; fast = _fast(speed)
         txt = f"{s} — година закрилась {'нижче' if dn else 'вище'} {_px(level)}" + (f" → далі {_px(target)} ({'−' if dn else '+'}{str(abs(pct)).replace('.', ',')}%)" if target else "")
-        out.append({"day": d.strftime("%d.%m %H:%M"), "sym": s, "symbol": sym, "kind": kind, "text": txt, "hint": _speed_word(speed), "live": True, "ts": float(ts)})
+        out.append({"day": d.strftime("%d.%m %H:%M"), "sym": s, "symbol": sym, "kind": kind, "text": txt, "fast": fast, "badge": "⚡ ривком" if fast else "спокійно",
+                    "hint": _chance(speed) + (f" Рівень тримався {int(touch)} дн." if touch else ""), "live": True, "ts": float(ts)})
     return out
 
 
 async def deliver_cross(db: str, send: Callable, now: Optional[float] = None) -> int:
-    """Worker: сповіщення про перетин рівня. Лише після згоди власниці (LEVEL_CROSS_TG=1). Монети: LEVEL_CROSS_COINS (за замовчуванням BTC, ETH) + ті, де є відкрита угода. Старші за 2 год не надсилаємо."""
+    """Worker: сповіщення лише про «старий рівень (30+ днів) пробито ривком» — журнал CE: 6 з 10 доходять до цілі, ≈ 3 події на тиждень на 42 монетах.
+    Лише після згоди власниці (LEVEL_CROSS_TG=1). Монети: LEVEL_CROSS_COINS (за замовчуванням ALL). Старші за 2 год не надсилаємо."""
     import os
     if not alerts_enabled() or os.getenv("LEVEL_CROSS_TG", "0").strip().lower() not in ("1", "true", "yes", "on"): return 0
     from office_bridge import _execute, _fetchall
-    now = time.time() if now is None else now; _execute(db, DDL_CR, ()); n = 0
-    coins = {x.strip().upper() for x in os.getenv("LEVEL_CROSS_COINS", "BTCUSDT,ETHUSDT").split(",") if x.strip()}
-    allc = "ALL" in coins
-    try: coins |= {r[0] for r in _fetchall(db, "SELECT DISTINCT symbol FROM br_test_signal WHERE status = 'SENT' AND (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%')", ())}
-    except Exception: pass  # noqa: BLE001
-    for eid, ts, sym, kind, level, target, pct, speed in _fetchall(db, "SELECT id, ts, symbol, kind, level, target, pct, speed FROM lev_cross WHERE sent = 0 ORDER BY ts", ()):
-        if now - float(ts) > 7200 or not (allc or sym in coins):
+    now = time.time() if now is None else now; _cr_init(db); n = 0
+    coins = {x.strip().upper() for x in os.getenv("LEVEL_CROSS_COINS", "ALL").split(",") if x.strip()}; allc = "ALL" in coins
+    for eid, ts, sym, kind, level, target, pct, speed, touch in _fetchall(db, "SELECT id, ts, symbol, kind, level, target, pct, speed, touch FROM lev_cross WHERE sent = 0 ORDER BY ts", ()):
+        if now - float(ts) > 7200 or not (allc or sym in coins) or not _fast(speed) or (touch is not None and int(touch) < CROSS_MIN_DAYS):
             _execute(db, "UPDATE lev_cross SET sent = 2 WHERE id = ?", (eid,)); continue
-        mid = await send(cross_text({"symbol": sym, "kind": kind, "level": level, "target": target, "pct": pct, "speed": speed}), symbol=sym, direction="")
+        mid = await send(cross_text({"symbol": sym, "kind": kind, "level": level, "target": target, "pct": pct, "speed": speed, "touch": touch}), symbol=sym, direction="")
         if mid: _execute(db, "UPDATE lev_cross SET sent = 1 WHERE id = ?", (eid,)); n += 1
     return n
 
