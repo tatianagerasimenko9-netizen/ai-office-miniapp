@@ -268,7 +268,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
       cs.createPriceLine({price:g.e,color:'#F2C75C',lineWidth:2,lineStyle:2,axisLabelVisible:true,title:'Entry'});cs.createPriceLine({price:g.s,color:'#F46E5F',lineWidth:2,lineStyle:0,axisLabelVisible:true,title:'Stop Loss −$'+((S&&S.risk)||10)});
       var rk=Math.abs(g.e-g.s),sd=x.dir==='LONG'?1:-1,R$=(S&&S.risk)||10,tpR=g.p!=null?Math.abs(g.p-g.e)/rk:99;
       if(g.p!=null)cs.createPriceLine({price:g.p,color:'#5FD39A',lineWidth:2,lineStyle:0,axisLabelVisible:true,title:'Take Profit +$'+Math.round(tpR*R$)});
-      for(var kk=1;kk<=5&&kk<tpR-0.05;kk++)cs.createPriceLine({price:g.e+sd*kk*rk,color:'rgba(95,211,154,0.75)',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:'+$'+(kk*R$)});
+      for(var kk=1;kk<=5&&kk<tpR-0.05;kk++)cs.createPriceLine({price:g.e+sd*kk*rk,color:'#2C5A4A',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:'+$'+(kk*R$)});
       var near=function(t){var k=B[0].time;for(var i=0;i<B.length;i++){if(B[i].time<=t)k=B[i].time;else break}return k},mk=[],long=x.dir==='LONG';
       if(tin>=B[0].time)mk.push({time:near(tin),position:long?'belowBar':'aboveBar',color:'#F2C75C',shape:long?'arrowUp':'arrowDown',text:(long?'LONG':'SHORT')});
       if(g.out&&tout>=B[0].time){var k=g.out.k;mk.push({time:near(tout),position:long?'aboveBar':'belowBar',color:k==='sl'?'#F46E5F':(k==='tp'?'#5FD39A':'#A7AAB2'),shape:'circle',text:(k==='sl'?'Stop Loss':(k==='tp'?'Take Profit':'час'))+(x.res!=null?' '+usd(x.res):'')})}
