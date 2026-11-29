@@ -53,10 +53,11 @@ def render_td(row, bars):
         try:                                                  # ⭐ TOP на смужці біля номера: темна плашка із золотим написом — видно і на жовтому, і на синьому (прохання власниці 29.11.2026)
             import office_marks as _mk
             _vd = _mk.verdict(row, _hy)
-            if _vd:
-                _txt, _col = {"top": ("★ TOP", "#F6D878"), "stop": ("✕ НЕ БРАТИ", "#FF7A6B"), "skip": ("ПРОПУСТИТИ", "#C9CED8")}[_vd[0]]; _w = .2 if _vd[0] == "top" else .27
-                fig.patches.append(FancyBboxPatch((.765 - _w, 1 - u(.62)), _w - .01, u(.40), boxstyle="round,pad=0.004,rounding_size=0.02", transform=fig.transFigure, facecolor="#0B1524", edgecolor=_col, linewidth=1.6))
-                fig.text(.76 - _w / 2, 1 - u(.42), _txt, color=_col, fontsize=19 if _vd[0] == "top" else 14, fontweight="bold", va="center", ha="center")
+            if _vd:                                           # суцільна кольорова плашка з білим написом: зелена TOP, сіра «пропустити», червона «не брати» (стиль B — біла плашка з кольоровим написом: TOP_STYLE=B)
+                _txt, _col = {"top": ("★ TOP", "#12A150"), "stop": ("✕ НЕ БРАТИ", "#E5484D"), "skip": ("ПРОПУСТИТИ", "#5B6472")}[_vd[0]]; _w = .21 if _vd[0] == "top" else .28
+                _B = os.getenv("TOP_STYLE", "A").upper() == "B"
+                fig.patches.append(FancyBboxPatch((.765 - _w, 1 - u(.64)), _w - .01, u(.44), boxstyle="round,pad=0.004,rounding_size=0.03", transform=fig.transFigure, facecolor="#FFFFFF" if _B else _col, edgecolor="#FFFFFF", linewidth=2.2))
+                fig.text(.76 - _w / 2, 1 - u(.42), _txt, color=_col if _B else "#FFFFFF", fontsize=20 if _vd[0] == "top" else 14.5, fontweight="bold", va="center", ha="center")
         except Exception:  # noqa: BLE001
             pass
         fig.text(.05, 1 - u(.77), sub, color=dcol, fontsize=12.5, va="center")
