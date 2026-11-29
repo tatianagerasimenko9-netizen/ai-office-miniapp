@@ -73,12 +73,12 @@ _cr = ol.crosses(_db, now=_now); assert _cr[0]["live"] and "година зак�
 _sent = []
 async def _snd(text, **kw): _sent.append((text, kw.get("symbol"))); return 5
 os.environ.pop("LEVEL_CROSS_TG", None); assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and not _sent        # без згоди — мовчить
-assert _cr[0]["fast"] and _cr[0]["badge"] == "⚡ ривком"
+assert _cr[0]["fast"] and _cr[0]["badge"] == "⚡ ривком" and _cr[0]["bk"] == "f"
 os.environ["LEVEL_CROSS_TG"] = "1"; os.environ["LEVEL_CROSS_COINS"] = "BTCUSDT"; assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 1 and _sent[0][1] == "BTCUSDT"   # SOL не в списку -> лише BTC
 assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and len(_sent) == 1
 from office_bridge import _execute as _exq
 _exq(_db, "INSERT INTO lev_cross(id, ts, symbol, kind, level, target, pct, close, speed, created_ts, touch) VALUES (?,?,?,?,?,?,?,?,?,?,?)", ("slow", _now - 60, "BTCUSDT", "UP", 50.0, 55.0, 10.0, 50.5, 1.2, _now, 45))
 _exq(_db, "INSERT INTO lev_cross(id, ts, symbol, kind, level, target, pct, close, speed, created_ts, touch) VALUES (?,?,?,?,?,?,?,?,?,?,?)", ("young", _now - 60, "BTCUSDT", "UP", 60.0, 65.0, 8.0, 60.5, 6.0, _now, 12))
 assert asyncio.run(ol.deliver_cross(_db, _snd, now=_now)) == 0 and len(_sent) == 1                      # спокійний пробій і молодий рівень у Telegram не йдуть
-_c2 = ol.crosses(_db, now=_now); assert any(x["badge"] == "спокійно" and "5 з 10" in x["hint"] for x in _c2) and not any("60" in x["text"].split("вище")[-1][:6] and x["symbol"] == "BTCUSDT" and "12 дн" in x["hint"] for x in _c2)
+_c2 = ol.crosses(_db, now=_now); assert any(x["badge"] == "🌊 спокійно" and "5 з 10" in x["hint"] for x in _c2) and not any("60" in x["text"].split("вище")[-1][:6] and x["symbol"] == "BTCUSDT" and "12 дн" in x["hint"] for x in _c2)
 print("ok level cross"); print(_sent[0][0])

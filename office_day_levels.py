@@ -300,7 +300,7 @@ def events(db: str, days_back: int = 7, now: Optional[float] = None) -> List[Dic
     now = time.time() if now is None else now; _execute(db, DDL_EV, ()); since = _dt(now - days_back * 86400).strftime("%Y-%m-%d"); out = []
     for day, sym, kind, level, target, pct, low, close in _fetchall(db, "SELECT day, symbol, kind, level, target, pct, low, close FROM lev_level_event WHERE symbol != '-' AND day >= ? ORDER BY day DESC, symbol", (since,)):
         r = {"day": day, "symbol": sym, "kind": kind, "level": level, "target": target, "pct": pct, "low": low, "close": close}
-        out.append({"day": f"{day[8:10]}.{day[5:7]}", "sym": sym.replace("USDT", ""), "symbol": sym, "kind": kind, "text": _ev_line(r), "badge": "день закрився", "hint": "Закриття дня за рівнем сильніше за годинне: на історії біткоїна 2 з 3 доходять до цілі."})
+        out.append({"day": f"{day[8:10]}.{day[5:7]}", "sym": sym.replace("USDT", ""), "symbol": sym, "kind": kind, "text": _ev_line(r), "badge": "📅 день закрився", "bk": "d", "hint": "Закриття дня за рівнем сильніше за годинне: на історії біткоїна 2 з 3 доходять до цілі."})
     return out
 
 
@@ -413,7 +413,7 @@ def crosses(db: str, days_back: int = 3, now: Optional[float] = None) -> List[Di
         if touch is not None and int(touch) < CROSS_MIN_DAYS: continue
         d = datetime.fromtimestamp(float(ts), tz); s = sym.replace("USDT", ""); dn = kind == "DOWN"; fast = _fast(speed)
         txt = f"{s} — година закрилась {'нижче' if dn else 'вище'} {_px(level)}" + (f" → далі {_px(target)} ({'−' if dn else '+'}{str(abs(pct)).replace('.', ',')}%)" if target else "")
-        out.append({"day": d.strftime("%d.%m %H:%M"), "sym": s, "symbol": sym, "kind": kind, "text": txt, "fast": fast, "badge": "⚡ ривком" if fast else "спокійно",
+        out.append({"day": d.strftime("%d.%m %H:%M"), "sym": s, "symbol": sym, "kind": kind, "text": txt, "fast": fast, "bk": "f" if fast else "c", "badge": "⚡ ривком" if fast else "🌊 спокійно",
                     "hint": _chance(speed) + (f" Рівень тримався {int(touch)} дн." if touch else ""), "live": True, "ts": float(ts)})
     return out
 
