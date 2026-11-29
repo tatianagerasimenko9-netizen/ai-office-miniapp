@@ -127,6 +127,8 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
 .ctl{display:flex;justify-content:space-between;gap:8px;margin:10px 0 0;flex-wrap:wrap}.ctg{display:flex;gap:6px}.ctl button{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px;min-height:38px;padding:0 12px;font-size:12px;font-weight:700}.ctl button.on{background:var(--gold);color:#17140E;border-color:var(--gold)}
 .sheet.full{max-height:100dvh;height:100dvh;border-radius:0;max-width:none;padding-top:calc(10px + env(safe-area-inset-top))}.sheet.full .chart{height:calc(100dvh - 250px);touch-action:none}.sheet.full h3{font-size:18px;margin:0 0 6px}
 .ev .et small{display:block;color:var(--muted);font-size:11.5px;line-height:1.4;margin-top:2px;font-weight:500}
+.topbar{position:sticky;top:-10px;z-index:5;background:#0F1929;margin:-10px -16px 4px;padding:10px 12px 6px;display:flex}.back{border:1px solid var(--line);background:transparent;color:var(--gold);border-radius:10px;min-height:38px;padding:0 14px;font-size:13px;font-weight:700}
+.sgrp{background:var(--panel);border-radius:14px;margin:10px 0;padding:0 12px}.sgrp summary{display:flex;justify-content:space-between;align-items:center;min-height:52px;font-weight:700;font-size:14px;list-style:none;cursor:pointer}.sgrp summary::-webkit-details-marker{display:none}.sgrp summary span::before{content:'▸ ';color:var(--gold)}.sgrp[open] summary span::before{content:'▾ '}.sgrp .stiles{padding-bottom:12px}.sgrp.down{border-left:3px solid var(--down)}.sgrp.up{border-left:3px solid var(--up)}
 </style>
 </head>
 <body>
@@ -227,12 +229,15 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     h+='<div class="seg"><button class="'+(SK==='ALL'?'on':'')+'" data-sk="ALL">УСІ<small>'+A.length+'</small></button><button class="'+(SK==='TD'?'on':'')+'" data-sk="TD">ІНТРАДЕЙ<small>'+K.TD.length+'</small></button><button class="'+(SK==='SW'?'on':'')+'" data-sk="SW">СВІНГ<small>'+K.SW.length+'</small></button><button class="'+(SK==='BN'?'on':'')+'" data-sk="BN">ВІДСКОК<small>'+K.BN.length+'</small></button><button class="'+(SK==='IM'?'on':'')+'" data-sk="IM">ПРОБІЙ<small>'+K.IM.length+'</small></button></div>';
     var SFF={all:function(){return true},open:function(x){return x.kind==='open'},plus:function(x){return x.kind!=='open'&&x.res>0},minus:function(x){return x.kind!=='open'&&x.res<0}};
     var B=K[SK];h+=sel('data-sfs="1"',[['all','Усі сигнали · '+B.length],['open','Зараз відкриті · '+B.filter(SFF.open).length],['plus','Закриті в плюс · '+B.filter(SFF.plus).length],['minus','Закриті в мінус · '+B.filter(SFF.minus).length]],SF);
-    var L=B.filter(SFF[SF]),day='',sum=0,open=false;if(!L.length)h+='<div class="card empty">За 48 годин таких сигналів немає.</div>';
-    L.forEach(function(x){var d=x.at.slice(0,5);if(d!==day){if(open)h+='</div>';day=d;h+='<div class="day">'+esc(d)+'</div><div class="stiles">';open=true}
-      var v=sres(x),c=cls(v),ic=x.kind==='tp'?'✓ ':'',me=dec()[x.sig_id];if(v!=null)sum+=v;
+    var L=B.filter(SFF[SF]),sum=0;if(!L.length)h+='<div class="card empty">За 48 годин таких сигналів немає.</div>';
+    var tile=function(x){var v=sres(x),c=cls(v),ic=x.kind==='tp'?'✓ ':'',me=dec()[x.sig_id];if(v!=null)sum+=v;
       var sk=x.strat==='СВІНГ'?'sw':(x.strat==='ВІДСКОК'?'bn':(x.strat==='ПРОБІЙ'?'im':'td'));
-      h+='<button class="stile '+sk+' '+(x.kind==='open'?'live ':'')+c+'" data-sigid="'+esc(x.sig_id)+'"><span class="st">'+esc(x.strat)+(x.day?'<i class="dd '+(x.day.strong?'g':'y')+'"></i>':'')+'</span><span class="n">'+esc(x.sym)+'</span><span class="d '+(x.dir==='LONG'?'lg':'sh')+'">'+(x.dir==='LONG'?'▲ ЛОНГ':'▼ ШОРТ')+'</span><span class="v '+c+'">'+(v==null?'—':ic+usd(v))+'</span><span class="t">'+(x.kind==='open'?'<i class="pulse"></i>'+(function(){var t=find(x.sig_id);return t&&t.price?'<b class="px">'+esc(t.price)+'</b>':'йде зараз'})():(x.kind==='tp'?'тейк':(x.kind==='sl'?'стоп':esc(x.status))))+(me==='took'?' · взяла':'')+'</span></button>'});
-    if(open)h+='</div>';
+      return '<button class="stile '+sk+' '+(x.kind==='open'?'live ':'')+c+'" data-sigid="'+esc(x.sig_id)+'"><span class="st">'+esc(x.strat)+(x.day?'<i class="dd '+(x.day.strong?'g':'y')+'"></i>':'')+'</span><span class="n">'+esc(x.sym)+'</span><span class="d '+(x.dir==='LONG'?'lg':'sh')+'">'+(x.dir==='LONG'?'▲ ЛОНГ':'▼ ШОРТ')+'</span><span class="v '+c+'">'+(v==null?'—':ic+usd(v))+'</span><span class="t">'+(x.kind==='open'?'<i class="pulse"></i>'+(function(){var t=find(x.sig_id);return t&&t.price?'<b class="px">'+esc(t.price)+'</b>':'йде зараз'})():(x.kind==='tp'?'тейк':(x.kind==='sl'?'стоп':esc(x.status))))+(me==='took'?' · взяла':'')+'</span></button>'};
+    var grp=function(title,arr,opened,cl){if(!arr.length)return;var t=0;arr.forEach(function(x){var v=sres(x);if(v!=null)t+=v});var body='<div class="stiles">'+arr.map(tile).join('')+'</div>';
+      h+=opened?'<h2>'+title+' · '+arr.length+'</h2>'+body:'<details class="sgrp '+cl+'"><summary><span>'+title+' · '+arr.length+'</span><b class="'+cls(t)+'">'+usd(t)+'</b></summary>'+body+'</details>'};
+    var act=L.filter(function(x){return x.kind==='open'}),won=L.filter(function(x){return x.kind!=='open'&&x.kind!=='sl'&&x.res>0}),stp=L.filter(function(x){return x.kind==='sl'}),oth=L.filter(function(x){return x.kind!=='open'&&x.kind!=='sl'&&!(x.res>0)});
+    if(L.length&&!act.length&&SF==='all')h+='<h2>Активні · 0</h2><div class="card empty">Зараз відкритих сигналів немає.</div>';
+    grp('Активні',act,true,'');grp('Закрились у плюс',won,SF!=='all','up');grp('Закрились по стопу',stp,SF!=='all','down');grp('Закрились за часом у мінус або скасовані',oth,SF!=='all','');
     if(L.length)h+='<div class="card row"><span class="muted">Разом за 48 годин</span><b class="'+cls(sum)+'" style="font-size:18px">'+usd(sum)+'</b></div>';
     $('tab-signals').innerHTML=h;
   }
@@ -294,7 +299,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     h+='<div class="two"><button class="btn'+(d==='took'?'':' ghost')+'" data-dec="took" data-id="'+esc(x.sig_id)+'">Взяла</button><button class="btn'+(d==='skip'?'':' ghost')+'" data-dec="skip" data-id="'+esc(x.sig_id)+'">Пропустила</button></div><div class="tiny muted" style="margin-top:8px;text-align:center">Рішення за вами. Позначка зберігається лише на цьому телефоні.</div>';
     show(h);
   }
-  function show(h){$('sheet').innerHTML=h;$('shade').classList.add('on');$('sheet').scrollTop=0}
+  function show(h){h='<div class="topbar"><button class="back" data-close="1">‹ Назад</button></div>'+h;$('sheet').innerHTML=h;$('shade').classList.add('on');$('sheet').scrollTop=0}
   function hide(){$('shade').classList.remove('on');$('sheet').classList.remove('full');FS=false;frozen=false;render()}
 
   function renderZvirka(){
@@ -334,7 +339,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     else if(d.trade){openTrade(d.trade)}
     else if(d.sigid){openSignal(d.sigid)}
     else if(d.dec){setDec(d.id,d.dec);openSignal(d.id)}
-    else if(d.close){hide()}
+    else if(d.close){if(FS){FS=false;openLevels()}else hide()}
   });
   if('serviceWorker' in navigator){navigator.serviceWorker.register('/lev/sw.js',{scope:'/lev/'}).catch(function(){})}
   load();setInterval(load,15000);loadLv(LVS);loadEv();setInterval(loadEv,300000);setInterval(function(){if($('shade').classList.contains('on')&&$('lwc'))loadLv(LVS,updChart);else if(!frozen)loadLv(LVS)},10000);
