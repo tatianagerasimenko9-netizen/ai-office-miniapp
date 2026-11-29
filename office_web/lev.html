@@ -230,6 +230,28 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
   function paint(root){if(!root||!root.querySelectorAll)return;var box=root.querySelectorAll('.dayc,.note,.card,.sheet p,.sheet li,.sheet h3');for(var b=0;b<box.length;b++){var w=document.createTreeWalker(box[b],NodeFilter.SHOW_TEXT,null),n,arr=[];while((n=w.nextNode())){var pe=n.parentNode;if(pe&&pe.className&&/^c(sw|im|td|bn)$/.test(pe.className))continue;if(pe&&pe.closest&&pe.closest('.stile,.seg,button,select'))continue;if(/СВІНГ|ПРОБ[ІО]|ІНТРАДЕ|ВІДСКОК/.test(n.nodeValue))arr.push(n)}
       arr.forEach(function(t){var hx=esc(t.nodeValue);STC.forEach(function(r){hx=hx.replace(r[0],function(m){return '<span class="'+r[1]+'">'+m+'</span>'})});var sp=document.createElement('span');sp.innerHTML=hx;t.parentNode.replaceChild(sp,t)})}}
   try{var _pt=0;new MutationObserver(function(){clearTimeout(_pt);_pt=setTimeout(function(){paint(document.body)},60)}).observe(document.body,{childList:true,subtree:true})}catch(e){}
+  var SCH=null;
+  function sigChart(x){var el=$('sgc'),g=x.g;if(!el||!g||!window.LightweightCharts)return;if(SCH){try{SCH.remove()}catch(e){}SCH=null}
+    fetch('/api/lev/levels?sym='+encodeURIComponent(g.sym)+'&tf='+g.tf,{cache:'no-store'}).then(function(r){return r.json()}).then(function(L){
+      var el=$('sgc');if(!el||!L||!(L.bars||[]).length){if(el)el.outerHTML='<div class="note"><span class="small muted">Графік зараз недоступний — немає свічок.</span></div>';return}
+      var off=-new Date().getTimezoneOffset()*60,B=L.bars.map(function(b){return {time:b[0]+off,open:b[1],high:b[2],low:b[3],close:b[4]}}),p=g.e,prec=p>=1000?0:(p>=10?2:(p>=1?3:(p>=0.01?5:7)));
+      var sec=B.length>1?B[1].time-B[0].time:900,tin=g.t_in+off,tout=g.out?g.out.t+off:B[B.length-1].time+sec;
+      SCH=LightweightCharts.createChart(el,{width:el.clientWidth,height:el.clientHeight,layout:{background:{color:'#0B1220'},textColor:'#A7AAB2',fontSize:11},grid:{vertLines:{color:'#152033'},horzLines:{color:'#152033'}},
+        rightPriceScale:{borderColor:'#22314A',scaleMargins:{top:0.08,bottom:0.08}},timeScale:{borderColor:'#22314A',timeVisible:true,secondsVisible:false,rightOffset:6},crosshair:{mode:0},localization:{locale:'uk-UA'},
+        handleScroll:{vertTouchDrag:false,horzTouchDrag:true,mouseWheel:true,pressedMouseMove:true},handleScale:{pinch:true,axisPressedMouseMove:true,mouseWheel:true}});
+      var pf={type:'price',precision:prec,minMove:Math.pow(10,-prec)};
+      var zone=function(v,col){if(v==null)return;var d=B.filter(function(b){return b.time>=tin-sec&&b.time<=tout}).map(function(b){return {time:b.time,value:v}});if(d.length<1)return;
+        var z=SCH.addBaselineSeries({baseValue:{type:'price',price:g.e},topFillColor1:col,topFillColor2:col,bottomFillColor1:col,bottomFillColor2:col,topLineColor:'rgba(0,0,0,0)',bottomLineColor:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceFormat:pf});z.setData(d)};
+      zone(g.p,'rgba(95,211,154,0.22)');zone(g.s,'rgba(244,110,95,0.24)');
+      var cs=SCH.addCandlestickSeries({upColor:'#5FD39A',downColor:'#F4A08F',borderUpColor:'#5FD39A',borderDownColor:'#F4A08F',wickUpColor:'#5FD39A',wickDownColor:'#F4A08F',priceFormat:pf,lastValueVisible:true,priceLineVisible:true,priceLineColor:'#E9CD8C'});cs.setData(B);
+      cs.createPriceLine({price:g.e,color:'#F2C75C',lineWidth:2,lineStyle:2,axisLabelVisible:true,title:'Entry'});cs.createPriceLine({price:g.s,color:'#F46E5F',lineWidth:2,lineStyle:0,axisLabelVisible:true,title:'Stop Loss'});
+      if(g.p!=null)cs.createPriceLine({price:g.p,color:'#5FD39A',lineWidth:2,lineStyle:0,axisLabelVisible:true,title:'Take Profit'});
+      var near=function(t){var k=B[0].time;for(var i=0;i<B.length;i++){if(B[i].time<=t)k=B[i].time;else break}return k},mk=[],long=x.dir==='LONG';
+      if(tin>=B[0].time)mk.push({time:near(tin),position:long?'belowBar':'aboveBar',color:'#F2C75C',shape:long?'arrowUp':'arrowDown',text:(long?'LONG':'SHORT')});
+      if(g.out&&tout>=B[0].time){var k=g.out.k;mk.push({time:near(tout),position:long?'aboveBar':'belowBar',color:k==='sl'?'#F46E5F':(k==='tp'?'#5FD39A':'#A7AAB2'),shape:'circle',text:(k==='sl'?'Stop Loss':(k==='tp'?'Take Profit':'час'))+(x.res!=null?' '+usd(x.res):'')})}
+      mk.sort(function(a,b){return a.time-b.time});try{cs.setMarkers(mk)}catch(e){}
+      try{SCH.timeScale().setVisibleRange({from:Math.max(B[0].time,tin-60*sec),to:Math.min(B[B.length-1].time,tout+12*sec)})}catch(e){SCH.timeScale().fitContent()}
+    }).catch(function(){})}
   var PAT={'ІНТРАДЕЙ':[2,13,'2 години'],'ПРОБІЙ':[4,31,'4 години'],'СВІНГ':[24,96,'першу добу']};
   function marks(x){var m=(x.marks||[]).slice(),p=PAT[x.strat];if(x.kind==='open'&&p){var t=find(x.sig_id);if(t&&t.now<0){
       if(x.age_h<=p[0])m.push({ico:'⏳',sti:'',st:'ok',title:'У мінусі — це нормально. Нічого не робіть.',hist:'Для стратегії '+x.strat+' мінус у '+p[2]+' був у половини угод, які потім дійшли до плюса.'});
@@ -303,6 +325,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     var x=null;S.signals.forEach(function(q){if(q.sig_id===id)x=q});if(!x)return;frozen=true;
     var h='<div class="grab"></div><div class="row"><div><div class="tiny muted">'+esc(x.strat)+(x.seq?' №'+x.seq:'')+' · '+esc(x.at)+'</div><h3>'+esc(x.sym)+' · '+esc(x.dir_ua)+'</h3></div><span class="tag '+(x.status==='стоп'?'sl':(x.status==='ціль'?'tp':(x.open?'open':'')))+'">'+esc(x.status)+'</span></div>';
     h+='<div class="three"><div><div class="tiny muted">Entry</div><b>'+esc(x.entry)+'</b></div><div><div class="tiny muted">Stop Loss · −$'+S.risk+'</div><b class="down">'+esc(x.sl)+'</b></div><div><div class="tiny muted">Take Profit · '+esc(x.tp_usd)+'</div><b class="up">'+esc(x.tp)+'</b></div></div>';
+    if(x.g&&x.g.sym)h+='<div class="chart" id="sgc" style="margin-top:10px"></div><div class="tiny muted" style="margin:4px 2px 0">Живий графік: жовта лінія — Entry, зелена зона — до Take Profit, червона — до Stop Loss. Можна рухати і збільшувати двома пальцями.</div>';
     h+='<div class="row" style="justify-content:flex-start;margin-top:4px"><b style="font-size:16px;line-height:1.3">'+esc((function(){var m=marks(x);var v0=m.filter(function(q){return q.ico==='🚫'})[0];if(v0)return (v0.st==='stop'?'⛔ ':'⚠️ ')+v0.title;if(m.some(function(q){return q.st==='stop'}))return '⛔ Не беріть цей сигнал';if(m.some(function(q){return q.st==='top'}))return '⭐ TOP — брати';if(m.some(function(q){return q.st==='warn'})&&/застережень немає/.test(x.lev.title))return 'Сигнал із застереженнями — дивіться нижче';return x.lev.title})())+'</b></div>';
     marks(x).forEach(function(q){if(q.ico==='🚫')return;h+='<div class="note '+(q.st==='ok'?'':(q.st==='stop'?'stop':(q.st==='top'?'top':'warn')))+'">'+q.ico+' '+q.sti+' <b>'+esc(q.title)+'</b><br><span class="small muted">'+esc(q.hist)+'</span></div>'});
     if(x.strat==='СВІНГ')h+='<div class="note"><span class="small muted">Take Profit — стеля: до нього доходять 3 зі 100. Головний заробіток дають угоди, що закрились за часом у плюсі.</span></div>';
@@ -312,7 +335,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     h+='<details><summary>На що я дивився</summary>';x.lev.facts.forEach(function(f){h+='<div class="kv"><span>'+esc(f[0])+'</span><span>'+esc(f[1])+'</span></div>'});h+='</details>';
     var d=dec()[x.sig_id];
     h+='<div class="two"><button class="btn'+(d==='took'?'':' ghost')+'" data-dec="took" data-id="'+esc(x.sig_id)+'">Взяла</button><button class="btn'+(d==='skip'?'':' ghost')+'" data-dec="skip" data-id="'+esc(x.sig_id)+'">Пропустила</button></div><div class="tiny muted" style="margin-top:8px;text-align:center">Рішення за вами. Позначка зберігається лише на цьому телефоні.</div>';
-    show(h);
+    show(h);setTimeout(function(){sigChart(x)},60);
   }
   function show(h){h='<div class="topbar"><button class="back" data-close="1">‹ Назад</button></div>'+h;$('sheet').innerHTML=h;$('shade').classList.add('on');$('sheet').scrollTop=0}
   function hide(){$('shade').classList.remove('on');$('sheet').classList.remove('full');FS=false;frozen=false;render()}
