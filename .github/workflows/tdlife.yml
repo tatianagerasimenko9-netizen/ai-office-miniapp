@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -26,6 +27,13 @@ jobs:
           echo "TRAIN=$TRAIN" >> $GITHUB_ENV
           for S in ${TRAIN//,/ }; do python3 scripts/fetch_binance_klines.py candles $S 15m:2022-01-01:2026-11-22 | tr '\n' ' '; echo; done
           test -s candles/BTCUSDT/15m.csv || { echo 'FETCH FAILED'; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/rows
+          merge-multiple: true
+          pattern: life-*
+          run-id: 46260536859
+          github-token: ${{ github.token }}
       - name: Run
         shell: bash
         run: |
@@ -34,12 +42,14 @@ jobs:
           python3 td_signals.py ../../../../candles "$TRAIN" /tmp/td_sig.csv | tail -2
           mkdir -p /tmp/rows
           python3 signal_life_lab.py tdrows /tmp/rows/td.csv /tmp/td_sig.csv
-          python3 signal_life_lab.py report /tmp/rows | tee $D/tdlife_out.txt
+          mkdir -p /tmp/td && cp /tmp/rows/td.csv /tmp/td/
+          python3 signal_life_lab.py report /tmp/td | tee $D/tdlife_out.txt
+          python3 signal_life_lab.py report /tmp/rows | sed -n '/################ M\./,$p' | tee $D/deposit_out.txt
       - name: Save
         shell: bash
         run: |
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
-          git add docs/handoff/br-profitability/tdlife_out.txt
+          git add docs/handoff/br-profitability/tdlife_out.txt docs/handoff/br-profitability/deposit_out.txt
           git commit -m "tdlife: життя сигналу ІНТРАДЕЙ (автоматично)"
           for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
 # rerun 2
@@ -48,3 +58,4 @@ jobs:
 # rerun 5
 # rerun 6
 # rerun 7
+# rerun 8
