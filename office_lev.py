@@ -148,6 +148,47 @@ def _verdict(d: Dict[str, Any], same_n: int, same_if_stop: float, R: float, is_o
     return {"title": title, "text": text, "after": after, "facts": facts, "cautions": cautions, "calm": calm}
 
 
+def _tz():
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo("Europe/Kyiv")
+    except Exception:
+        from datetime import timezone as _t, timedelta as _d
+        return _t(_d(hours=2))
+
+
+def geo(d: Dict[str, Any]) -> Dict[str, Any]:
+    """Числа для живого графіка позиції в апці (Entry / Stop Loss / Take Profit і коли увійшли та вийшли). Лише показ."""
+    try:
+        ev = d.get("ev") or {}; tin = (ev.get("ENTRY") or (d["created_ts"], 0))[0]; out = None
+        for k in ("SL", "TP1", "TP3", "TIMEOUT"):
+            if k in ev: out = {"t": float(ev[k][0]), "k": "sl" if k == "SL" else ("tp" if k.startswith("TP") else "time"), "px": float(ev[k][1]) if ev[k][1] else None}; break
+        sid = str(d["sig_id"])
+        return {"sym": d["symbol"], "e": float(d["entry"]), "s": float(d["sl"]), "p": float(d["tp"]) if d.get("tp") else None, "t_in": float(tin), "out": out, "tf": "4h" if sid.startswith("SW|") else ("15m" if sid.startswith("TD|") else "1h")}
+    except Exception: return {}
+
+
+def archive(db: str, now: Optional[float] = None, days: int = 30) -> Dict[str, Any]:
+    """Архів закритих угод (прохання власниці 29.11.2026): усе, що закрилось по Stop Loss, Take Profit або за часом за останні `days` днів, найновіше зверху, з числами для графіка. Лише показ."""
+    now = time.time() if now is None else now; R = risk_usd(); days = max(1, min(int(days), 180)); out = []
+    ST = {"SL": "Stop Loss", "TP1": "Take Profit", "TP3": "Take Profit", "TIMEOUT": "закрито за часом"}
+    try:
+        import office_marks as _mk
+    except Exception: _mk = None
+    for d in _rows(db, now - days * 86400):
+        if d["status"] not in ST or "ENTRY" not in d["ev"]: continue
+        g = geo(d); res = _res(d, R); tout = (g.get("out") or {}).get("t") or d["created_ts"]; vd = None
+        try: vd = _mk.verdict(d, _hyp(d)) if _mk else None
+        except Exception: vd = None
+        hrs = max(0.0, (float(tout) - float(g.get("t_in") or d["created_ts"])) / 3600.0)
+        out.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])),
+                    "tp": _px(d["tp"]) if d["tp"] else "—", "status": ST[d["status"]], "kind": "sl" if d["status"] == "SL" else ("tp" if d["status"].startswith("TP") else "time"), "res": res,
+                    "at": _dm(d["created_ts"]), "closed": _dm(tout), "day": datetime.fromtimestamp(float(tout), _tz()).strftime("%d.%m"), "t_close": float(tout),
+                    "dur": (f"{hrs:.0f} год" if hrs < 48 else f"{hrs / 24:.0f} дн.") if hrs >= 1 else f"{hrs * 60:.0f} хв", "g": g, "verdict": ({"k": vd[0], "text": vd[1]} if vd else None)})
+    out.sort(key=lambda x: -x["t_close"])
+    return {"ok": True, "days": days, "risk": R, "rows": out[:1500], "n": len(out)}
+
+
 def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional[float] = None, now: Optional[float] = None) -> Dict[str, Any]:
     now = time.time() if now is None else now; R = risk_usd()
     if prices is None:
@@ -225,15 +266,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         if any(sy == d["symbol"] and dr != d["direction"] and t0 - 86400 <= ts <= t0 for sy, dr, ts in sl_ev):
             return "По цій монеті щойно був стоп у інший бік. Це не привід пропускати: такі сигнали на історії не гірші за звичайні."
         return None
-    def _geo(d: Dict[str, Any]) -> Dict[str, Any]:
-        """Числа для живого графіка позиції в апці (Entry / Stop Loss / Take Profit і коли увійшли та вийшли). Лише показ."""
-        try:
-            ev = d.get("ev") or {}; tin = (ev.get("ENTRY") or (d["created_ts"], 0))[0]; out = None
-            for k in ("SL", "TP1", "TP3", "TIMEOUT"):
-                if k in ev: out = {"t": float(ev[k][0]), "k": "sl" if k == "SL" else ("tp" if k.startswith("TP") else "time"), "px": float(ev[k][1]) if ev[k][1] else None}; break
-            sid = str(d["sig_id"])
-            return {"sym": d["symbol"], "e": float(d["entry"]), "s": float(d["sl"]), "p": float(d["tp"]) if d.get("tp") else None, "t_in": float(tin), "out": out, "tf": "4h" if sid.startswith("SW|") else ("15m" if sid.startswith("TD|") else "1h")}
-        except Exception: return {}
+    _geo = geo
     def _marks(d: Dict[str, Any]) -> List[Dict[str, str]]:
         """Підказки сигналу (день/час, біткоїн, пачка) — ті самі, що на картці в Telegram: office_marks.signal_marks. Лише показ."""
         try:

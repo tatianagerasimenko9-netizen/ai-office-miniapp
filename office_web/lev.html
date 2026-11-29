@@ -117,11 +117,11 @@ p.lead{font-size:15px;line-height:1.6}.verd{background:rgba(233,205,140,.12);bor
 .note.warn{box-shadow:inset 3px 0 0 var(--warn)}.note.stop{box-shadow:inset 3px 0 0 var(--down);background:var(--downbg)}
 details{margin-top:10px}summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--gold);letter-spacing:.04em;padding:6px 0;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:' ▾'}details[open] summary:after{content:' ▴'}
 p{margin:0}
-nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);background:rgba(11,21,36,.97);max-width:560px;margin:0 auto;padding-bottom:env(safe-area-inset-bottom);z-index:10}
+nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:rgba(11,21,36,.97);max-width:560px;margin:0 auto;padding-bottom:env(safe-area-inset-bottom);z-index:10}
 nav button{min-height:58px;background:none;border:0;border-top:2px solid transparent;font-size:11px;font-weight:600;color:var(--muted)}
 nav button.on{color:var(--gold);border-top-color:var(--gold)}
 .stile .mk{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;font-size:9px;font-weight:700;margin:-2px 4px 3px}.stile .mk i{font-style:normal;padding:2px 5px;border-radius:7px;background:var(--deep);color:#cfd5df;white-space:nowrap}.stile.top{border-color:#F6D878;box-shadow:0 0 0 1.5px #F6D878,0 0 16px rgba(246,216,120,.45)}.stile .mk i.top{background:linear-gradient(100deg,#B8923F,#F6E3A6 50%,#D8B66A);color:#17140E}.note.top{box-shadow:inset 3px 0 0 #F6D878;background:rgba(246,216,120,.10)}.stile .mk i.stop{background:rgba(244,160,143,.22);color:#F4A08F}.stile .mk i.warn{color:#F2C75C}.stile .mk i.ok{color:#5FD39A}
-.csw{color:#5AA2FF;font-weight:800}.cim{color:#A590FF;font-weight:800}.ctd{color:#FFD500;font-weight:800}.cbn{color:#E9CD8C;font-weight:800}.sumtop .row{display:flex;justify-content:space-between;align-items:center;padding:3px 0}.sumtop{margin:12px 0 6px}.dayc{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0 4px}.dayc b{font-size:18px;font-weight:800}.dayc p{margin:6px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}.dayc.g{border-color:rgba(95,211,154,.5)}
+.csw{color:#5AA2FF;font-weight:800}.cim{color:#A590FF;font-weight:800}.ctd{color:#FFD500;font-weight:800}.cbn{color:#E9CD8C;font-weight:800}.arow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 13px;margin:7px 0;color:var(--text);font-size:14px}.arow .a1{grid-column:1}.arow .a1 i{font-style:normal;font-weight:800;font-size:12px}.arow .a1 em{font-style:normal;font-size:11px;font-weight:800;padding:1px 6px;border-radius:7px;background:var(--deep);color:#F2C75C}.arow .a1 em.top{background:#12A150;color:#fff}.arow .a1 em.stop{color:#F4A08F}.arow .a2{grid-column:1;font-size:12px}.arow .a3{grid-column:2;grid-row:1/3;align-self:center;font-size:18px}.sumtop .row{display:flex;justify-content:space-between;align-items:center;padding:3px 0}.sumtop{margin:12px 0 6px}.dayc{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0 4px}.dayc b{font-size:18px;font-weight:800}.dayc p{margin:6px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}.dayc.g{border-color:rgba(95,211,154,.5)}
 .wk{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:12px 0 4px}.wk span{background:var(--deep);border-radius:9px;padding:7px 0;text-align:center;font-size:11px;font-weight:700;color:var(--muted)}.wk em{display:block;font-style:normal;font-size:10px;font-weight:700;margin-top:4px;color:#8f96a3}.wk .g em{color:#5FD39A}.wk .g{color:#fff}.wk .on{outline:2px solid var(--gold)}
 .rule{display:flex;gap:12px;background:var(--deep);border-radius:14px;padding:12px;margin:8px 0}.rule .rn{flex:0 0 30px;height:30px;border-radius:9px;background:var(--gold);color:#17140E;font-weight:800;display:flex;align-items:center;justify-content:center}.rule b{font-size:15px}.rule .d{display:block;font-size:13px;line-height:1.5;color:var(--muted);margin-top:3px}
 .dd{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:5px;vertical-align:middle;background:#E9CD8C}.dd.g{background:#5FD39A}
@@ -149,11 +149,12 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
   <div class="tiny muted">Наша перевірка: 664 монети, 2020–2026.</div>
 </main>
 <main id="tab-zvirka" class="hide"></main>
+<main id="tab-archive" class="hide"></main>
 
 <div id="shade" class="shade"><div class="sheet" id="sheet"></div></div>
 
 <nav>
-  <button data-tab="today" class="on">Сьогодні</button><button data-tab="signals">Сигнали</button><button data-tab="invest">Інвестиції</button><button data-tab="zvirka">Звірка</button>
+  <button data-tab="today" class="on">Сьогодні</button><button data-tab="signals">Сигнали</button><button data-tab="archive">Архів</button><button data-tab="invest">Інвестиції</button><button data-tab="zvirka">Звірка</button>
 </nav>
 
 <script src="/lev/lw.js"></script>
@@ -230,9 +231,29 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
   function paint(root){if(!root||!root.querySelectorAll)return;var box=root.querySelectorAll('.dayc,.note,.card,.sheet p,.sheet li,.sheet h3');for(var b=0;b<box.length;b++){var w=document.createTreeWalker(box[b],NodeFilter.SHOW_TEXT,null),n,arr=[];while((n=w.nextNode())){var pe=n.parentNode;if(pe&&pe.className&&/^c(sw|im|td|bn)$/.test(pe.className))continue;if(pe&&pe.closest&&pe.closest('.stile,.seg,button,select'))continue;if(/СВІНГ|ПРОБ[ІО]|ІНТРАДЕ|ВІДСКОК/.test(n.nodeValue))arr.push(n)}
       arr.forEach(function(t){var hx=esc(t.nodeValue);STC.forEach(function(r){hx=hx.replace(r[0],function(m){return '<span class="'+r[1]+'">'+m+'</span>'})});var sp=document.createElement('span');sp.innerHTML=hx;t.parentNode.replaceChild(sp,t)})}}
   try{var _pt=0;new MutationObserver(function(){clearTimeout(_pt);_pt=setTimeout(function(){paint(document.body)},60)}).observe(document.body,{childList:true,subtree:true})}catch(e){}
+  var AR=null,AK='ALL',AD=30;
+  function loadA(){if(!AR)$('tab-archive').innerHTML='<div class="card empty">Завантаження…</div>';fetch('/api/lev/archive?days='+AD,{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&j.ok){AR=j;renderArchive()}}).catch(function(){$('tab-archive').innerHTML='<div class="card empty">Архів зараз недоступний.</div>'})}
+  function renderArchive(){if(!AR)return;var A=AR.rows,K={ALL:A,TD:A.filter(function(x){return x.strat==='ІНТРАДЕЙ'}),SW:A.filter(function(x){return x.strat==='СВІНГ'}),BN:A.filter(function(x){return x.strat==='ВІДСКОК'}),IM:A.filter(function(x){return x.strat==='ПРОБІЙ'})},h='';
+    h+='<div class="seg">'+[['ALL','УСІ'],['TD','ІНТРАДЕЙ'],['SW','СВІНГ'],['BN','ВІДСКОК'],['IM','ПРОБІЙ']].map(function(q){return '<button class="'+(AK===q[0]?'on':'')+'" data-ak="'+q[0]+'">'+q[1]+'<small>'+K[q[0]].length+'</small></button>'}).join('')+'</div>';
+    h+='<div class="seg" style="margin-top:8px">'+[[7,'7 днів'],[30,'30 днів'],[90,'90 днів']].map(function(q){return '<button class="'+(AD===q[0]?'on':'')+'" data-ad="'+q[0]+'">'+q[1]+'</button>'}).join('')+'</div>';
+    var L=K[AK],sum=0,pl=0,mn=0;L.forEach(function(x){if(x.res!=null){sum+=x.res;if(x.res>0)pl++;else if(x.res<0)mn++}});
+    h+='<div class="card sumtop"><div class="row"><span class="muted">Разом за '+AD+' днів</span><b class="'+cls(sum)+'" style="font-size:24px">'+usd(sum)+'</b></div><div class="row small"><span class="muted">Закрито угод</span><b>'+L.length+'</b></div><div class="row small"><span class="muted">У плюс · у мінус</span><b><span class="up">'+pl+'</span> · <span class="down">'+mn+'</span></b></div></div>';
+    if(!L.length)h+='<div class="card empty">За цей час закритих угод немає.</div>';
+    var day='';L.slice(0,400).forEach(function(x){if(x.day!==day){day=x.day;var ds=0;L.forEach(function(q){if(q.day===day&&q.res!=null)ds+=q.res});h+='<h2 style="display:flex;justify-content:space-between"><span>'+esc(day)+'</span><span class="'+cls(ds)+'">'+usd(ds)+'</span></h2>'}
+      var sk=x.strat==='СВІНГ'?'csw':(x.strat==='ВІДСКОК'?'cbn':(x.strat==='ПРОБІЙ'?'cim':'ctd')),v=x.verdict;
+      h+='<button class="arow" data-arch="'+esc(x.sig_id)+'"><span class="a1"><b class="'+sk+'">'+esc(x.strat)+'</b> <b>'+esc(x.sym)+'</b> <i class="'+(x.dir==='LONG'?'up':'down')+'">'+(x.dir==='LONG'?'▲ LONG':'▼ SHORT')+'</i>'+(v?' <em class="'+v.k+'">'+(v.k==='top'?'⭐ TOP':(v.k==='stop'?'⛔':'пропуск'))+'</em>':'')+'</span><span class="a2 muted">'+esc(x.status)+' · тривала '+esc(x.dur)+' · '+esc(x.closed)+'</span><b class="a3 '+cls(x.res)+'">'+(x.res==null?'—':usd(x.res))+'</b></button>'});
+    if(L.length>400)h+='<div class="card empty">Показано 400 останніх із '+L.length+'.</div>';
+    $('tab-archive').innerHTML=h}
+  function openArch(id){var x=null;(AR?AR.rows:[]).forEach(function(q){if(q.sig_id===id)x=q});if(!x)return;frozen=true;x.arch=true;
+    var h='<div class="grab"></div><div class="row"><div><div class="tiny muted">'+esc(x.strat)+(x.seq?' №'+x.seq:'')+' · відкрито '+esc(x.at)+' · закрито '+esc(x.closed)+'</div><h3>'+esc(x.sym)+' · '+esc(x.dir)+'</h3></div><span class="tag '+(x.kind==='sl'?'sl':(x.kind==='tp'?'tp':''))+'">'+esc(x.status)+'</span></div>';
+    h+='<div class="three"><div><div class="tiny muted">Entry</div><b>'+esc(x.entry)+'</b></div><div><div class="tiny muted">Stop Loss</div><b class="down">'+esc(x.sl)+'</b></div><div><div class="tiny muted">Take Profit</div><b class="up">'+esc(x.tp)+'</b></div></div>';
+    h+='<div class="card sumtop"><div class="row"><span class="muted">Результат</span><b class="'+cls(x.res)+'" style="font-size:24px">'+(x.res==null?'—':usd(x.res))+'</b></div><div class="row small"><span class="muted">Скільки тривала</span><b>'+esc(x.dur)+'</b></div>'+(x.verdict?'<div class="row small"><span class="muted">Що радив Офіс</span><b>'+esc(x.verdict.k==='top'?'⭐ TOP — брати':x.verdict.text)+'</b></div>':'')+'</div>';
+    if(x.g&&x.g.sym)h+='<div class="chart" id="sgc" style="margin-top:10px"></div><div class="tiny muted" style="margin:4px 2px 0">Графік угоди: стрілка — вхід, кружок — вихід. Можна рухати і збільшувати двома пальцями.</div>';
+    show(h);setTimeout(function(){sigChart(x)},60)}
   var SCH=null;
   function sigChart(x){var el=$('sgc'),g=x.g;if(!el||!g||!window.LightweightCharts)return;if(SCH){try{SCH.remove()}catch(e){}SCH=null}
-    fetch('/api/lev/levels?sym='+encodeURIComponent(g.sym)+'&tf='+g.tf,{cache:'no-store'}).then(function(r){return r.json()}).then(function(L){
+    var TFS={'15m':900,'1h':3600,'4h':14400},url=x.arch?('/api/lev/bars?sym='+encodeURIComponent(g.sym)+'&tf='+g.tf+'&end='+Math.round(((g.out&&g.out.t)||g.t_in)+90*(TFS[g.tf]||900))):('/api/lev/levels?sym='+encodeURIComponent(g.sym)+'&tf='+g.tf);
+    fetch(url,{cache:'no-store'}).then(function(r){return r.json()}).then(function(L){
       var el=$('sgc');if(!el||!L||!(L.bars||[]).length){if(el)el.outerHTML='<div class="note"><span class="small muted">Графік зараз недоступний — немає свічок.</span></div>';return}
       var off=-new Date().getTimezoneOffset()*60,B=L.bars.map(function(b){return {time:b[0]+off,open:b[1],high:b[2],low:b[3],close:b[4]}}),p=g.e,prec=p>=1000?0:(p>=10?2:(p>=1?3:(p>=0.01?5:7)));
       var sec=B.length>1?B[1].time-B[0].time:900,tin=g.t_in+off,tout=g.out?g.out.t+off:B[B.length-1].time+sec;
@@ -361,8 +382,11 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
   document.addEventListener('change',function(e){var t=e.target;if(t.dataset.lvs){loadLv(t.value,openLevels);openLevels()}else if(t.dataset.sfs){SF=t.value;renderSignals()}else if(t.dataset.fs){F=t.value;renderToday()}});
   document.addEventListener('click',function(e){
     if(e.target.id==='shade'){hide();return}
-    var el=e.target.closest('[data-tab],[data-sk],[data-rules],[data-ct],[data-zoom],[data-full],[data-lv],[data-ltf],[data-lvsym],[data-evall],[data-filter],[data-g],[data-trade],[data-calm],[data-sigid],[data-close],[data-dec]');if(!el)return;var d=el.dataset;
-    if(d.tab){['today','signals','invest','zvirka'].forEach(function(t){$('tab-'+t).classList.toggle('hide',t!==d.tab)});document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b===el)});if(d.tab==='zvirka')loadZ();window.scrollTo(0,0)}
+    var el=e.target.closest('[data-tab],[data-ak],[data-ad],[data-arch],[data-sk],[data-rules],[data-ct],[data-zoom],[data-full],[data-lv],[data-ltf],[data-lvsym],[data-evall],[data-filter],[data-g],[data-trade],[data-calm],[data-sigid],[data-close],[data-dec]');if(!el)return;var d=el.dataset;
+    if(d.tab){['today','signals','invest','zvirka','archive'].forEach(function(t){$('tab-'+t).classList.toggle('hide',t!==d.tab)});document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b===el)});if(d.tab==='zvirka')loadZ();if(d.tab==='archive')loadA();window.scrollTo(0,0)}
+    else if(d.ak){AK=d.ak;renderArchive()}
+    else if(d.ad){AD=parseInt(d.ad,10);AR=null;loadA()}
+    else if(d.arch){openArch(d.arch)}
     else if(d.f){F=d.f;renderToday()}
     else if(d.ltf){LTF=d.ltf;loadLv(LVS,openLevels)}
     else if(d.lvsym){loadLv(d.lvsym,openLevels);openLevels()}

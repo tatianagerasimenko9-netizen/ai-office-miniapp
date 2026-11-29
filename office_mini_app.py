@@ -1485,6 +1485,28 @@ class Handler(BaseHTTPRequestHandler):
             from office_td import swing as _sw
             coins = [s for s in _sw.SYMBOLS if s in _sw.SYMBOLS[:12] + _sw.EXTRA_CRYPTO]
             return self._send_json(200, {"ok": True, "events": _lvl.events(_db_target_for_identity()), "crosses": _lvl.crosses(_db_target_for_identity()), "coins": coins})
+        if u.path == "/api/lev/archive":
+            import office_lev as _lev
+            if not _lev.enabled():
+                return self._send_json(503, {"ok": False, "error": "lev_disabled"})
+            try: _days = int(parse_qs(u.query).get("days", ["30"])[0])
+            except ValueError: _days = 30
+            return self._send_json(200, _lev.archive(_db_target_for_identity(), days=_days))
+        if u.path == "/api/lev/bars":                       # історичні свічки для графіка закритої угоди в архіві (лише читання)
+            import office_lev as _lev
+            import re as _re
+            if not _lev.enabled():
+                return self._send_json(503, {"ok": False, "error": "lev_disabled"})
+            q = parse_qs(u.query); sym = (q.get("sym", [""])[0] or "").upper(); tf = q.get("tf", ["15m"])[0]
+            if not _re.fullmatch(r"[A-Z0-9]{2,20}USDT", sym) or tf not in ("15m", "1h", "4h"):
+                return self._send_json(400, {"ok": False, "error": "bad_request"})
+            try: end = float(q.get("end", ["0"])[0])
+            except ValueError: end = 0.0
+            from office_market_data import fetch_candles_history
+            import office_day_levels as _lvl
+            rows = fetch_candles_history(sym, tf, 500, int(end * 1000) if end > 0 else None)
+            bars = [[_lvl._ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows] if isinstance(rows, list) else []
+            return self._send_json(200, {"ok": bool(bars), "sym": sym.replace("USDT", ""), "tf": tf, "bars": bars})
         if u.path in ("/api/lev/state", "/api/lev/zvirka"):
             import office_lev as _lev
             if not _lev.enabled():
