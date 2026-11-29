@@ -1,0 +1,33 @@
+name: btcfilter
+on:
+  push:
+    branches: [claude/eager-pascal-t9e1ac]
+    paths:
+      - .github/workflows/btcfilter.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/eager-pascal-t9e1ac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pandas
+      - name: Run
+        shell: bash
+        run: |
+          D=docs/handoff/br-profitability
+          python3 $D/strategy_search/btc_filter_lab.py $D/data | tee $D/btcfilter_out.txt
+      - name: Save
+        shell: bash
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add docs/handoff/br-profitability/btcfilter_out.txt
+          git commit -m "btcfilter: фільтр біткоїна для B&R і ВІДСКОКУ (автоматично)"
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep 7; done
