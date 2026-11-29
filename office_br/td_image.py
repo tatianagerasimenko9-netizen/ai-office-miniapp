@@ -68,9 +68,9 @@ def render_td(row, bars):
         ax.tick_params(left=False, bottom=False, labelleft=False, labelbottom=False)
         Hp = fig.get_figheight() * fig.dpi
         ypos = lambda p: ax.transData.transform((0, min(max(p, ybot), ytop)))[1] / Hp
-        fig.text(.845, ypos(sl), "СТОП", color=RED, fontsize=11, fontweight="bold", va="center")
-        fig.text(.845, ypos(ent), "ВХІД", color=YEL, fontsize=11, fontweight="bold", va="center")
-        fig.text(.845, ypos(tp), "ЦІЛЬ", color=GRN, fontsize=11, fontweight="bold", va="center")
+        fig.text(.845, ypos(sl), "STOP", color=RED, fontsize=11, fontweight="bold", va="center")
+        fig.text(.845, ypos(ent), "ENTRY", color=YEL, fontsize=11, fontweight="bold", va="center")
+        fig.text(.845, ypos(tp), "TAKE", color=GRN, fontsize=11, fontweight="bold", va="center")
         y = 1 - 1.7 - 4.1 - .18                              # поточна позиція (дюйми від верху)
         def box(y0, h, face="#122433", edge="none", lw=0):
             fig.patches.append(FancyBboxPatch((.04, 1 - u(y0 + h)), .92, u(h), boxstyle="round,pad=0.002,rounding_size=0.012", transform=fig.transFigure, facecolor=face, edgecolor=edge, linewidth=lw))
@@ -80,7 +80,7 @@ def render_td(row, bars):
         fig.text(.93, 1 - u(y + .39), f"${usd_fmt(td_size(row))}", color=TXT, fontsize=29, fontweight="bold", va="center", ha="right")
         y += .78 + .16
         cw = .92 / 3 - .01
-        for k_, (lab, col, val, l1, l2) in enumerate((("ВХІД", YEL, fmt(ent), "лімітом", ""), ("СТОП", RED, fmt(sl), f"−{pct(sl)}%", "−$10"), ("ЦІЛЬ", GRN, fmt(tp), f"+{pct(tp)}%", f"+${usd_tp:.0f} · лімітом"))):
+        for k_, (lab, col, val, l1, l2) in enumerate((("ENTRY", YEL, fmt(ent), "лімітом", ""), ("STOP LOSS", RED, fmt(sl), f"−{pct(sl)}%", "−$10"), ("TAKE PROFIT", GRN, fmt(tp), f"+{pct(tp)}%", f"+${usd_tp:.0f} · лімітом"))):
             x0 = .04 + k_ * (cw + .015)
             fig.patches.append(Rectangle((x0, 1 - u(y + 1.62)), cw, u(1.62), transform=fig.transFigure, facecolor="#122433", edgecolor="none"))
             fig.patches.append(Rectangle((x0, 1 - u(y + .1)), cw, u(.1), transform=fig.transFigure, facecolor=col, edgecolor="none"))

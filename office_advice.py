@@ -65,7 +65,7 @@ def pick(rows: List[Dict[str, Any]], prices: Dict[str, float], k: int) -> List[D
 
 def fix_text(items: List[Dict[str, Any]], k: int, level: float) -> str:
     """Вигляд погоджено власницею 29.11.2026: дія → угоди → що з рештою → причина."""
-    rows = "\n".join(f"• {x['sym']} {'лонг' if x['dir'] == 'LONG' else 'шорт'} — зараз +${x['usd']:.0f}" for x in items[:12])       # кожна угода окремим рядком (прохання власниці: «хоп-хоп-хоп і зробила»)
+    rows = "\n".join(f"• {x['sym']} {x['dir']} — зараз +${x['usd']:.0f}" for x in items[:12])       # кожна угода окремим рядком (прохання власниці: «хоп-хоп-хоп і зробила»)
     return ("⚠️ Зафіксуйте половину:\n\n" + rows + "\n\nДругу половину тримайте.\nStop Loss і Take Profit не міняйте.\n\n"
             f"Причина: біткоїн дійшов до {'стелі' if k > 0 else 'підлоги'} {_px(level)}.")           # без розмітки: текстові повідомлення Офісу йдуть без parse_mode
 
