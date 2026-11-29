@@ -35,7 +35,7 @@ assert lv._pl(1, *lv.UG) == "1 угода" and lv._pl(3, *lv.SH) == "3 шорт�
 assert s["lev"] == "Є угоди біля стопа — подивіться першими."            # 5 шортів із 7 — менше ніж 80%, тож про «одну ставку» в заголовку не кажемо
 S = {x["sig_id"]: x for x in s["signals"]}
 v = S["TD|ETHUSDT|LONG|4"]["lev"]; assert v["title"].startswith("Є застереження") and "частіше правий перший" in v["text"] and "СВІНГ уже тримає SHORT" in v["text"] and "Разом із ним зараз відкрито 2 лонги в один бік" in v["after"], v
-assert S["TD|ETHUSDT|SHORT|5"]["status"] == "стоп" and S["TD|BTCUSDT|LONG|6"]["status"] == "ціль" and "SW|BTCUSDT|SHORT|1" not in S            # СВІНГ BTC старший за 48 год — лише у відкритих
+assert S["TD|ETHUSDT|SHORT|5"]["status"] == "стоп" and S["TD|BTCUSDT|LONG|6"]["status"] == "ціль" and S["SW|BTCUSDT|SHORT|1"]["open"]            # активний СВІНГ BTC старший за 48 год теж у списку сигналів (прохання власниці 29.11.2026: «усі активні»)
 c = lv._verdict({"sig_id": "SW|BTCUSDT|SHORT|1", "direction": "SHORT", "entry": 63000.0, "sl": 66000.0, "hyp_json": json.dumps({"atr": 1000.0})}, 4, -40.0, 10.0)
 assert c["title"] == "Чистий сигнал на спокійній монеті" and c["calm"] and "буде 5 шортів в один бік" in c["after"] and "−$50" in c["after"], c
 s2 = lv.state(db, {}, None, now); assert s2["stale"] is True and s2["sums"]["unknown"] == 7 and s2["sums"]["now"] == 0

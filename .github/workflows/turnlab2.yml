@@ -1,0 +1,44 @@
+name: turnlab2
+on:
+  push:
+    branches: [claude/eager-pascal-t9e1ac]
+    paths:
+      - .github/workflows/turnlab2.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+env:
+  S42: BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,BNBUSDT,LTCUSDT,DOTUSDT,ATOMUSDT,TRXUSDT,NEARUSDT,OPUSDT,FILUSDT,ETCUSDT,UNIUSDT,AAVEUSDT,MKRUSDT,SANDUSDT,MANAUSDT,AXSUSDT,GALAUSDT,RUNEUSDT,LDOUSDT,CRVUSDT,SNXUSDT,ICPUSDT,XLMUSDT,BCHUSDT,ALGOUSDT,VETUSDT,GRTUSDT,APEUSDT,IMXUSDT,INJUSDT,APTUSDT,EOSUSDT,HBARUSDT,THETAUSDT,DYDXUSDT
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/eager-pascal-t9e1ac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pandas scikit-learn
+      - uses: actions/download-artifact@v4
+        with:
+          path: rows
+          merge-multiple: true
+          pattern: turn-*
+          run-id: 46258838647
+          github-token: ${{ github.token }}
+      - name: Report
+        shell: bash
+        run: |
+          D=docs/handoff/br-profitability
+          ls -la rows
+          python3 $D/strategy_search/turn_lab.py report2 rows "$S42" | sed -n '/=== W)/,$p' | tee $D/turnlab2_out.txt
+      - name: Save
+        shell: bash
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add docs/handoff/br-profitability/turnlab2_out.txt
+          git commit -m "turnlab2: точка розвороту — як закономірність виглядає тепер (автоматично)"
+          for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done

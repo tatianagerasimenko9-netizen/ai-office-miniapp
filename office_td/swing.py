@@ -88,7 +88,7 @@ def _open_symbol(db: str, sym: str) -> bool:
     return bool(_fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id LIKE 'SW|%' AND symbol = ? AND status IN ('NEW', 'SENT') LIMIT 1", (sym,)))
 
 
-def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False) -> Optional[str]:
+def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False, btc24: Optional[float] = None) -> Optional[str]:
     from office_bridge import _execute, _fetchone
     direction = "LONG" if side > 0 else "SHORT"; sid = f"SW|{sym}|{direction}|{int(bar_open)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
@@ -99,6 +99,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
     why = f"Тренд {'вгору' if side > 0 else 'вниз'}: ціна {trend} 200-середньої (4 год). Сигнал: {names}."
     hyp = {"strategy": "SW_TEST", "rules": why_keys, "why": why, "hold": "до 10 діб", "tf_s": PER, "stop_atr": STOP_ATR, "tp_r": TP_R, "atr": atr, "model": "SWING_H4_TREND"}
     if sym in CAUTION: hyp["caution"] = [CAUTION[sym]]
+    if btc24 is not None: hyp["btc24"] = round(float(btc24), 2)                               # BTC за добу до сигналу, % (журнал CJ, розділ G) — лише для рядка-підказки на картці
     try:
         import office_marks as _mk
         _opp = _mk.opposite_open(db, sym, direction, "SW")
@@ -145,7 +146,15 @@ def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
 def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple = SYMBOLS) -> int:
     """Один прохід після закриття 4-годинного бару. Повертає кількість нових сигналів, -1 — дані недоступні (повтор у цю ж годину)."""
     from office_br import store
-    store.init(db); now = time.time() if now is None else now; n = 0; seen = 0
+    store.init(db); now = time.time() if now is None else now; n = 0; seen = 0; btc24: list = []
+    def _btc24() -> Optional[float]:
+        if not btc24:
+            try:
+                r = fetch("BTCUSDT", "1h", 30, closed_only=True); c = [float(x["close"]) for x in r]
+                btc24.append(100.0 * (c[-1] / c[-25] - 1.0) if len(c) >= 25 and c[-25] > 0 else None)
+            except Exception:  # noqa: BLE001
+                btc24.append(None)
+        return btc24[0]
     for sym in symbols:
         try:
             rows = fetch(sym, "1h", H1_BARS, closed_only=True)
@@ -177,7 +186,7 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
             sides = {s for s, _ in sg}
             if len(sides) != 1 or _open_symbol(db, sym): continue                          # одна позиція на монету; суперечливі сигнали пропускаємо
             side = sides.pop(); m200 = float(np.mean(b["c"][-200:])); hot = side * (close - m200) / atr > HOT_ATR
-            sid = record(db, sym, side, [k for _, k in sg], bar_open, close, atr, now, hot=hot)
+            sid = record(db, sym, side, [k for _, k in sg], bar_open, close, atr, now, hot=hot, btc24=(None if sym == "BTCUSDT" else _btc24()))
             if sid: n += 1; print(f"[sw] СИГНАЛ {sid} entry={close:.6g} atr={atr:.6g} правила={[k for _, k in sg]}", flush=True)
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
