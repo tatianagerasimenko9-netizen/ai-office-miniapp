@@ -34,6 +34,14 @@
       «СТІНА ПОЗАДУ»   — BTC дійшов до зони проти нашої угоди (ми в LONG, BTC впав до підтримки; ми в SHORT — виріс до опору).
     Момент рішення — закриття тієї години. Беремо першу таку подію за угоду. Порівнюємо: ТРИМАТИ / ЗАКРИТИ ЗАРАЗ / ДОКУПИТИ за поточною ціною (стоп і ціль — ті самі ціни).
     Окремо: угода в цей момент у плюсі чи в мінусі. «ПРАЦЮЄ» — різниця одного знака в усіх трьох періодах (n ≥ 100 у кожному).
+ДОПОВНЕННЯ 3 (29.11.2026, питання власниці: «заходити не на $10 одразу, а $5 + докупити $5 — який прибуток і втрата; чи завжди дають докупити; якщо ціна повертається — фіксувати частину?»). Записано ДО запуску.
+ I. ВАРІАНТИ ВХОДУ (ризик у $ — відстань до того самого стопа; стоп і ціль — ті самі ЦІНИ). Для кожного: $ на сигнал, середній ризик, $ на місяць, найглибша просадка, найгірший місяць, на $1 ризику.
+    V0 як зараз $10 · V1 лише $5 · V2 $5 + $5 через 4 год (1 год для ПРОБОЮ/ІНТРАДЕЮ) завжди · V3 $5 + $5 якщо 3 з 3 · V4 $5 + $5 якщо ≥ 2 з 3 ·
+    V5 $5 + $5 лімітом на відкаті −0,25R · V6 … на відкаті −0,5R · V7 $5 + $5 коли ціна пройшла +0,5R · V8 … +1R · V9 $10 + $5 якщо 3 з 3.
+    Для докупівель: як часто вдається докупити (частка сигналів) і результат самої докупівлі.
+ J. ФІКСАЦІЯ ЧАСТИНИ: як часто угода, що була в плюсі +0,5R / +1R / +2R / +3R, потім ПОВЕРТАЄТЬСЯ до ціни входу; варіанти: половину закрити на +1R / +2R / +3R, решту до цілі;
+    половину на +1R і стоп решти в нуль. Проти «як зараз».
+ «КРАЩЕ» = більше $ на сигнал, ніж V0, у кожному з трьох періодів; окремо показуємо, що дає меншу просадку на $1 прибутку.
 Використання: signal_life_lab.py rows OUT.csv SYM,...  |  signal_life_lab.py report DIR"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time
 from concurrent.futures import ThreadPoolExecutor
@@ -167,6 +175,16 @@ def life(strat, sig, hold, W, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, busy_un
         if not (r2 / abs(e2) >= 0.0015 and TP > e2): return np.nan
         hh = H[W:W + hold]; ll = L[W:W + hold]; a = first(ll, ll <= SL); b = first(hh, hh >= TP)
         x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - e2) / r2 if b < 10 ** 9 else (C[min(n - 1, W + hold - 1)] - e2) / r2); return 10 * (x - FEE * abs(e2) / r2)
+    def add_px(q):                                                                           # докупівля за ціною E + q·risk, коли ціна вперше туди дійшла (до кінця угоди); $ на $10 ризику
+        m = first(rl, rl <= q) if q < 0 else first(rh, rh >= q)
+        if m >= end: return np.nan
+        e2 = E + q * risk; r2 = e2 - SL
+        if not (r2 / abs(e2) >= 0.0015 and TP > e2): return np.nan
+        hh = H[m + 1:m + 1 + hold]; ll = L[m + 1:m + 1 + hold]; a = first(ll, ll <= SL); b = first(hh, hh >= TP)
+        x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - e2) / r2 if b < 10 ** 9 else (C[min(n - 1, m + hold)] - e2) / r2); return 10 * (x - FEE * abs(e2) / r2)
+    adds = [add_px(q) for q in (-0.25, -0.5, 0.5, 1.0)]; hits = []; rets = []
+    for q in (0.5, 1.0, 2.0, 3.0):
+        m = first(rh, rh >= q); h_ = m < end; hits.append(int(h_)); rets.append(int(h_ and (L[m + 1:end + 1] <= E).any()))
     late = late_at(W); evk = 0; evr = np.nan; evl = np.nan
     if BTC_EV is not None:
         q = int(np.searchsorted(BTC_EV[0], t1[j0] + 60))
@@ -177,11 +195,11 @@ def life(strat, sig, hold, W, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, busy_un
     vp = v1[j0 - 240:j0].mean() / vpre if vpre > 0 else np.nan; bp = tb1[j0 - 240:j0].sum() / max(v1[j0 - 240:j0].sum(), 1e-12); bp = bp if sd > 0 else 1 - bp
     y = pd.Timestamp(ts, unit="s").year
     return (strat, arm, sd, int(ts), y, rp, out, R, end, float(rh[-1]), float(rl[-1]), float(rl[:t_i + 1].min()) if out == "ціль" else np.nan, last_below, race[0.25], race[0.5], *cps, cross, vw, bs, btc(0, w), btc(0, end), rngw,
-            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS], late, cpw, btc(-240, 0), btc(-1440, 0), bp, vp, evk, evr, evl), ts + 60 * (end + 1)
+            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS], late, cpw, btc(-240, 0), btc(-1440, 0), bp, vp, evk, evr, evl, *adds, *hits, *rets), ts + 60 * (end + 1)
 
 
 COLS = ["strat", "arm", "side", "ts", "year", "rp", "out", "R", "end", "mfe", "mae", "mae_win", "last_below", "race25", "race50", "cp1", "cp4", "cp12", "cp24", "cp48", "cross", "volw", "buyw", "btcw", "btc_all", "rngw",
-        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48", "late", "cpw", "btc_p4", "btc_p24", "buy_pre", "vol_pre", "evk", "evr", "evl"]
+        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48", "late", "cpw", "btc_p4", "btc_p24", "buy_pre", "vol_pre", "evk", "evr", "evl", "add_m25", "add_m50", "add_p50", "add_p100", "hit05", "hit1", "hit2", "hit3", "ret05", "ret1", "ret2", "ret3"]
 BTC_EV = None
 
 
@@ -295,3 +313,25 @@ for strat, T in X.groupby("strat", sort=False):
         x = x.assign(d=10 * (x.R - x.evr)); d = [x[x.P == p].d.mean() for p in PS]; tag = "   <<< ТРИМАТИ краще в усі 3" if all(v > 0 for v in d) else ("   <<< ЗАКРИТИ краще в усі 3" if all(v < 0 for v in d) else "")
         la = x[x.evl.notna()]; dl = [la[la.P == p].evl.mean() for p in PS]; tag2 = "   <<< ДОКУПИТИ в плюсі в усі 3" if all(v > 0 for v in dl) and all((la.P == p).sum() >= 100 for p in PS) else ""
         print(f"  {nm:50s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) · зараз {x.evr.mean():+.2f}R · до цілі {winp(x)} · стоп {100*(x.out=='стоп').mean():.0f}% · ТРИМАТИ − ЗАКРИТИ = ${x.d.mean():+.2f} [{per(x, 'd')}]{tag} · ДОКУПИТИ ${la.evl.mean():+.2f} [{per(la, 'evl')}]{tag2}")
+    print("== I. ВАРІАНТИ ВХОДУ: $5 + докупівля $5 (стоп і ціль — ті самі ціни)")
+    T = T.sort_values("ts").reset_index(drop=True); mon = pd.to_datetime(T.ts, unit="s").dt.to_period("M"); h = lambda c: T[c].fillna(0.0) / 2; hr = lambda c: T[c].notna() * 5.0
+    k3 = (T.k == 3) & T.late.notna(); k2 = (T.k >= 2) & T.late.notna()
+    VAR = [("V0 як зараз: $10 одразу", T.u, 10.0 + 0 * T.u), ("V1 лише $5 одразу", T.u / 2, 5.0 + 0 * T.u), ("V2 $5 + $5 через кілька годин завжди", T.u / 2 + h("late"), 5 + hr("late")),
+           ("V3 $5 + $5 якщо 3 з 3", T.u / 2 + (T.late.where(k3)).fillna(0) / 2, 5 + k3 * 5.0), ("V4 $5 + $5 якщо 2–3 з 3", T.u / 2 + (T.late.where(k2)).fillna(0) / 2, 5 + k2 * 5.0),
+           ("V5 $5 + $5 на відкаті −0,25R", T.u / 2 + h("add_m25"), 5 + hr("add_m25")), ("V6 $5 + $5 на відкаті −0,5R", T.u / 2 + h("add_m50"), 5 + hr("add_m50")),
+           ("V7 $5 + $5 після +0,5R у наш бік", T.u / 2 + h("add_p50"), 5 + hr("add_p50")), ("V8 $5 + $5 після +1R у наш бік", T.u / 2 + h("add_p100"), 5 + hr("add_p100")),
+           ("V9 $10 + $5 якщо 3 з 3", T.u + (T.late.where(k3)).fillna(0) / 2, 10 + k3 * 5.0)]
+    for nm, v, rk in VAR:
+        eq = v.cumsum(); dd = (eq - eq.cummax()).min(); bm = v.groupby(mon).sum(); d = [v[T.P == p].mean() - T.u[T.P == p].mean() for p in PS]
+        print(f"  {nm:38s} ${v.mean():+.2f} на сигнал · ризик у середньому ${rk.mean():.2f} · на $1 ризику {v.mean()/rk.mean():+.3f} · за місяць {v.sum()/months:+.0f} $ · найглибша просадка {dd:+.0f} $ · найгірший місяць {bm.min():+.0f} $ · місяців у плюсі {100*(bm>0).mean():.0f}% · прибуток/просадка {v.sum()/max(-dd,1):.1f}" + ("   <<< більше за V0 в усі 3" if all(x > 0 for x in d) and nm[:2] != "V0" else ""))
+    for nm, c in (("через кілька годин (будь-яка)", "late"), ("на відкаті −0,25R", "add_m25"), ("на відкаті −0,5R", "add_m50"), ("після +0,5R", "add_p50"), ("після +1R", "add_p100")):
+        x = T[T[c].notna()]; print(f"  докупівля {nm:30s} вдається у {100*len(x)/len(T):.0f}% сигналів · на $5 ризику: ${x[c].mean()/2:+.2f} [{' | '.join(f'{x[x.P==p][c].mean()/2:+.2f}' for p in PS)}] · у плюс {100*(x[c]>0).mean():.0f}% · у стоп {100*(x[c]<-9).mean():.0f}%")
+    print("== J. ЦІНА ПОВЕРТАЄТЬСЯ? ФІКСАЦІЯ ЧАСТИНИ")
+    for q, hc, rc_ in ((0.5, "hit05", "ret05"), (1, "hit1", "ret1"), (2, "hit2", "ret2"), (3, "hit3", "ret3")):
+        x = T[T[hc] == 1]
+        if len(x): print(f"  була в плюсі +{q}R (+${10*q:.0f}): {100*len(x)/len(T):.0f}% угод · з них потім ПОВЕРНУЛИСЬ до ціни входу {100*x[rc_].mean():.0f}% · закінчили стопом {100*(x.out=='стоп').mean():.0f}% · дійшли до цілі {100*(x.out=='ціль').mean():.0f}% · у середньому закінчили ${x.u.mean():+.2f}")
+    fee = FEE / T.rp
+    for nm, v in (("половину закрити на +1R, решту до цілі", np.where(T.hit1 == 1, 0.5 * 1 + 0.5 * T.R, T.R)), ("половину на +2R, решту до цілі", np.where(T.hit2 == 1, 0.5 * 2 + 0.5 * T.R, T.R)), ("половину на +3R, решту до цілі", np.where(T.hit3 == 1, 0.5 * 3 + 0.5 * T.R, T.R)),
+                  ("половину на +0,5R, решту до цілі", np.where(T.hit05 == 1, 0.5 * 0.5 + 0.5 * T.R, T.R)), ("половину на +1R і стоп решти в нуль", np.where(T.hit1 == 1, 0.5 * 1 + 0.5 * T.be1, T.R)), ("усе закрити на +1R", np.where(T.hit1 == 1, 1.0, T.R)), ("усе закрити на +2R", np.where(T.hit2 == 1, 2.0, T.R))):
+        v = pd.Series(10 * (v - fee), index=T.index); eq = v.cumsum(); dd = (eq - eq.cummax()).min(); d = [v[T.P == p].mean() - T.u[T.P == p].mean() for p in PS]
+        print(f"  {nm:38s} ${v.mean():+.2f} на сигнал (як зараз {T.u.mean():+.2f}) · різниця по періодах {' | '.join(f'{x:+.2f}' for x in d)} · у плюс закрито {100*(v>0).mean():.0f}% угод (зараз {100*(T.u>0).mean():.0f}%) · просадка {dd:+.0f} $ (зараз {((T.u.cumsum()-T.u.cumsum().cummax()).min()):+.0f}) · за місяць {v.sum()/months:+.0f} $" + ("   <<< КРАЩЕ в усі 3" if all(x > 0 for x in d) else ""))
