@@ -77,7 +77,7 @@ def test_deliver_swing_and_td_caption():
             assert asyncio.run(live.deliver(db, send, send_image=send_image, fetch=fetch2)) == 1
         assert got["tf"] == "4h" and "<code>" in got["cap"] and store.rows(db, "WHERE sig_id LIKE 'SW|%'")[0]["status"] == "SENT"
     row = dict(seq=47, symbol="ETHUSDT", direction="SHORT", entry=2062.61, sl=2080.14, targets_json=json.dumps([{"p": 2008.26}]), hyp_json=json.dumps({"cluster": {"n": 2, "syms": ["BTC", "SOL"]}}), sig_id="TD|ETHUSDT|SHORT|1")
-    cap, pm = card.build_caption(row); assert pm == "HTML" and cap.startswith("🟨 <b>ІНТРАДЕЙ №47</b>") and "🟡 Entry  <code>2062.61</code>" in cap and "тримати до 48 год" in cap and "➕ Разом із цим: BTC, SOL" in cap and "👥 ⚠️ <b>Разом із біткоїном та ефіром" in cap and "🟥 <b>SHORT ▼</b>" in cap, cap
+    cap, pm = card.build_caption(row); assert pm == "HTML" and cap.startswith("⚠️ <b>ПРОПУСТИТИ") and "🟨 <b>ІНТРАДЕЙ №47</b>" in cap and "🟡 Entry  <code>2062.61</code>" in cap and "тримати до 48 год" in cap and "➕ Разом із цим: BTC, SOL" in cap and "👥 ⚠️ <b>Разом із біткоїном та ефіром" in cap and "🟥 <b>SHORT ▼</b>" in cap, cap
     cap2, pm2 = card.build_caption({**row, "sig_id": "BR|x", "level": 1, "seq": 5, "targets_json": json.dumps([{"p": 2000, "src": "TP"}])}); assert pm2 is None
     print("ok deliver swing + td caption")
 

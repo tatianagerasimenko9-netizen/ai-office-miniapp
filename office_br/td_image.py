@@ -52,9 +52,11 @@ def render_td(row, bars):
         fig.text(.95, 1 - u(.42), f"№{int(row['seq'])}", color=dcol, fontsize=23, fontweight="bold", va="center", ha="right")
         try:                                                  # ⭐ TOP на смужці біля номера: темна плашка із золотим написом — видно і на жовтому, і на синьому (прохання власниці 29.11.2026)
             import office_marks as _mk
-            if _mk.is_top(row, _hy):
-                fig.patches.append(FancyBboxPatch((.555, 1 - u(.62)), .2, u(.40), boxstyle="round,pad=0.004,rounding_size=0.02", transform=fig.transFigure, facecolor="#0B1524", edgecolor="#F6D878", linewidth=1.6))
-                fig.text(.655, 1 - u(.42), "★ TOP", color="#F6D878", fontsize=19, fontweight="bold", va="center", ha="center")
+            _vd = _mk.verdict(row, _hy)
+            if _vd:
+                _txt, _col = {"top": ("★ TOP", "#F6D878"), "stop": ("✕ НЕ БРАТИ", "#FF7A6B"), "skip": ("ПРОПУСТИТИ", "#C9CED8")}[_vd[0]]; _w = .2 if _vd[0] == "top" else .27
+                fig.patches.append(FancyBboxPatch((.765 - _w, 1 - u(.62)), _w - .01, u(.40), boxstyle="round,pad=0.004,rounding_size=0.02", transform=fig.transFigure, facecolor="#0B1524", edgecolor=_col, linewidth=1.6))
+                fig.text(.76 - _w / 2, 1 - u(.42), _txt, color=_col, fontsize=19 if _vd[0] == "top" else 14, fontweight="bold", va="center", ha="center")
         except Exception:  # noqa: BLE001
             pass
         fig.text(.05, 1 - u(.77), sub, color=dcol, fontsize=12.5, va="center")

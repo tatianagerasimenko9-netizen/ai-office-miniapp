@@ -308,3 +308,28 @@ def btc_mark(sig_id: str, hyp: Dict[str, Any], direction: str) -> Optional[tuple
         return False, f"Біткоїн за добу проти нас ({pct}).", "На історії такі угоди: +$0,90 — слабше, але в плюсі."
     except Exception:  # noqa: BLE001
         return None
+
+
+
+def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[str, str]]] = None) -> Optional[tuple]:
+    """Один верхній рядок на кожній картці, щоб нічого не тримати в голові (прохання власниці 29.11.2026): ('top' | 'stop' | 'skip', текст із причиною) або None, якщо даних замало.
+    Той самий найкращий набір правил, що в is_top (журнал CP, P5). Сигнал усе одно надсилається й записується — це лише підказка."""
+    try:
+        if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return None
+        sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
+        if not sid.startswith(("SW|", "TD|", "IM|")): return None
+        if is_top(row, hy, ms): return "top", "TOP — БРАТИ"
+        day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)
+        if sid.startswith("TD|"):
+            if any(m["st"] == "stop" for m in btc): return "stop", "НЕ БРАТИ — біткоїн за добу проти нас більш ніж на 2%"
+            if pack and pack["st"] == "warn": return "skip", "ПРОПУСТИТИ — прийшло багато монет одразу, весь ринок смикнувся"
+            return None
+        name = "СВІНГ" if sid.startswith("SW|") else "ПРОБІЙ"
+        if day and day["st"] != "ok": return "skip", f"ПРОПУСТИТИ — {name} беремо лише в середу, четвер і п'ятницю"
+        if sid.startswith("SW|") and btc and btc[0]["st"] != "ok": return "skip", "ПРОПУСТИТИ — біткоїн за добу проти нас"
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+VERDICT_ICON = {"top": "⭐⭐⭐", "stop": "⛔", "skip": "⚠️"}
