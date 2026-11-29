@@ -1,0 +1,212 @@
+"""READ-ONLY. «ЖИТТЯ СИГНАЛУ»: що робить ціна ПІСЛЯ нашого сигналу, хвилина за хвилиною, і чим угоди, що дійшли до цілі, відрізняються від тих, що вибило стопом
+(29.11.2026, завдання власниці: «ціна не йде одразу, топчеться, йде проти — що відбувається; яка точка неповернення; у чому помилка, коли вибило стоп»).
+Записано ДО запуску. Числа — ГІПОТЕЗА (наша автоматизація). Нічого не вмикає.
+СИГНАЛИ — за живими правилами Офісу, відтворені на історії з хвилинних свічок Binance, 42 наші монети, 2020–2026:
+  СВІНГ  (office_td/swing.signals: H4, пробій 20 свічок / RSI2 / Боллінджер за трендом MA200; стоп 3 ATR; ціль 6R; до 10 діб; одна угода на монету)
+  ПРОБІЙ (office_td/impulse.detect: H1, рівень 240 год, ривок ≥ 4 ATR за 6 год; стоп за 3 барами; ціль 2R; до 3 діб)
+Результат рахується по ХВИЛИНКАХ; у спірній хвилині стоп першим. Ризик $10, комісія 0,10%. Періоди: P1 2020–21, P2 2022–23, P3 2024–26.
+ЩО МІРЯЄМО
+ A. ОДРАЗУ ПІСЛЯ ВХОДУ: що було раніше — +0,25R чи −0,25R (і ±0,5R); наскільки глибоко ціна ходила ПРОТИ у тих угодах, що потім дійшли до цілі («струс»);
+    через скільки годин виграшна угода востаннє була нижче ціни входу («точка неповернення»).
+ B. СТАН НА КОНТРОЛЬНИХ ТОЧКАХ (1, 4, 12, 24, 48 год після входу; угода ще жива): де зараз ціна (нижче −0,5R / −0,5…0 / 0…+0,5 / +0,5…+1 / вище +1R) →
+    скільки з таких доходять до цілі і що вигідніше: ТРИМАТИ чи ЗАКРИТИ ЗАРАЗ.
+ C. ПОВЕДІНКА в перші години (СВІНГ — 4 год, ПРОБІЙ — 1 год): скільки разів ціна перетнула ціну входу («топчеться»); об'єм проти середнього за добу до сигналу;
+    хто тисне (частка ринкових угод у наш бік); що зробив BTC; розмах у R.
+ D. ЧОМУ ВИБИЛО СТОП: (1) угода жодного разу не була в плюсі ≥ 0,25R; (2) була в плюсі ≥ 1R і розвернулась; (3) після стопа ціна за час угоди все одно дійшла до цілі («вибили і пішли»);
+    (4) BTC за час угоди пішов проти більш ніж на 2%.
+ E. ПРАВИЛА, які з цього випливають, проти «як зараз»:
+    E1 вхід із підтвердженням: входимо лише коли ціна пройшла +0,25R (або +0,5R) у наш бік протягом 24 год; стоп і ціль — ті самі ЦІНИ;
+    E2 повторний вхід після стопа: якщо протягом 3 діб хвилинка закрилась назад за ціною входу — входимо знову, стоп за крайньою точкою після стопа (−0,05R), ціль — та сама ціна;
+    E3 стоп у нуль після +1R (і після +2R);
+    E4 вихід за часом: якщо через N годин (4/12/24/48) угода в мінусі — закрити.
+ «ПРАЦЮЄ» = краще за «як зараз» у КОЖНОМУ з трьох періодів (у кожному ≥ 100 угод).
+Використання: signal_life_lab.py rows OUT.csv SYM,...  |  signal_life_lab.py report DIR"""
+import io, os, sys, zipfile, urllib.request, urllib.error, time
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np, pandas as pd
+FEE = 0.001; CPS = (60, 240, 720, 1440, 2880)
+
+
+def fetch(sym):
+    def get(ym):
+        url = f"https://data.binance.vision/data/futures/um/monthly/klines/{sym}/1m/{sym}-1m-{ym}.zip"
+        for a in range(5):
+            try: raw = urllib.request.urlopen(url, timeout=120).read(); break
+            except urllib.error.HTTPError as e:
+                if e.code == 404: return None
+                time.sleep(3 * (a + 1))
+            except Exception: time.sleep(3 * (a + 1))
+        else: return None
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            x = pd.read_csv(io.BytesIO(z.read(z.namelist()[0])), header=None, usecols=[0, 1, 2, 3, 4, 5, 9], names=["t", "o", "h", "l", "c", "v", "tb"], dtype=str)
+        x = x[x.t.str.isdigit()].astype(float); x["t"] = np.where(x.t > 1e11, x.t // 1000, x.t)
+        return x
+    yms = [f"{y}-{m:02d}" for y in range(2020, 2027) for m in range(1, 13) if (y, m) <= (2026, 10)]
+    with ThreadPoolExecutor(8) as ex: parts = [p for p in ex.map(get, yms) if p is not None]
+    return pd.concat(parts).drop_duplicates("t").sort_values("t").reset_index(drop=True) if parts else None
+
+
+def agg(d, sec, need):
+    g = d.groupby(d.t // sec * sec).agg(n=("c", "size"), h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index()
+    return g[g.n >= need].reset_index(drop=True)
+
+
+def atr(h, l, c):
+    pc = np.r_[c[0], c[:-1]]; return pd.Series(np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))).rolling(14).mean().to_numpy()
+
+
+def rsi(c, n):
+    d = np.diff(c, prepend=c[0]); up = pd.Series(np.where(d > 0, d, 0)).ewm(alpha=1 / n, adjust=False).mean(); dn = pd.Series(np.where(d < 0, -d, 0)).ewm(alpha=1 / n, adjust=False).mean()
+    return (100 - 100 / (1 + up / dn.replace(0, np.nan))).to_numpy()
+
+
+def ev(s):
+    s = np.nan_to_num(s.astype(float)) > 0; return s & ~np.r_[False, s[:-1]]
+
+
+def sw_signals(g):
+    t, h, l, c = (g[k].to_numpy(float) for k in ("t", "h", "l", "c")); S = pd.Series
+    m200 = S(c).rolling(200).mean().to_numpy(); up, dn = c > m200, c < m200
+    hi20 = S(h).rolling(20).max().shift(1).to_numpy(); lo20 = S(l).rolling(20).min().shift(1).to_numpy(); r2 = rsi(c, 2); mb = S(c).rolling(20).mean().to_numpy(); sb = S(c).rolling(20).std().to_numpy()
+    rules = {"пробій": (ev(c > hi20) & up, ev(c < lo20) & dn), "повернення": (ev((r2 < 10) & up) | ev((c < mb - 2 * sb) & up), ev((r2 > 90) & dn) | ev((c > mb + 2 * sb) & dn))}
+    A = atr(h, l, c); out = []
+    for i in range(230, len(c)):
+        if not A[i] > 0: continue
+        for arm, (L_, S_) in rules.items():
+            sd = 1 if L_[i] else (-1 if S_[i] else 0)
+            if sd: out.append((t[i] + 14400, sd, c[i], c[i] - sd * 3 * A[i], c[i] + sd * 18 * A[i], arm)); break
+    return out
+
+
+def im_signals(g):
+    t, h, l, c = (g[k].to_numpy(float) for k in ("t", "h", "l", "c")); n = len(c); A = atr(h, l, c); out = []
+    for side in (1, -1):
+        H, L, C = (h, l, c) if side > 0 else (-l, -h, -c)
+        lvl = pd.Series(H).rolling(240).max().shift(1).to_numpy(); brk = (C > lvl) & (lvl == lvl); last = -10 ** 9; set_i = 0
+        for i in range(300, n):
+            if lvl[i] != lvl[i - 1]: set_i = i - 1
+            if not brk[i]: continue
+            ok = (i - last > 24) and (i - set_i >= 12) and A[i] > 0 and (C[i] - C[i - 6]) / A[i] >= 4.0; last = i
+            if not ok: continue
+            e = c[i]; slT = L[i - 2:i + 1].min() - 0.1 * A[i]; sl = slT if side > 0 else -slT; rp = abs(e - sl) / e
+            if 0.003 <= rp <= 0.05: out.append((t[i] + 3600, side, e, sl, e + side * 2 * abs(e - sl), "пробій"))
+    return sorted(out)
+
+
+def life(strat, sig, hold, W, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, busy_until):
+    ts, sd, e, sl, tp, arm = sig
+    if ts < busy_until: return None
+    j0 = int(np.searchsorted(t1, ts));
+    if j0 < 1500 or j0 + hold + 4400 >= len(c1) or abs(t1[j0] - ts) > 600: return None
+    n = hold + 4320 + hold; n = min(n, len(c1) - j0)
+    H, L, C = (h1[j0:j0 + n], l1[j0:j0 + n], c1[j0:j0 + n]) if sd > 0 else (-l1[j0:j0 + n], -h1[j0:j0 + n], -c1[j0:j0 + n]); E = e * sd; SL = sl * sd; TP = tp * sd; risk = E - SL; rp = risk / e
+    if risk <= 0: return None
+    st = np.nonzero(L[:hold] <= SL)[0]; tg = np.nonzero(H[:hold] >= TP)[0]; s_i = int(st[0]) if len(st) else 10 ** 9; t_i = int(tg[0]) if len(tg) else 10 ** 9
+    if s_i <= t_i and s_i < 10 ** 9: out, end, R = "стоп", s_i, -1.0
+    elif t_i < 10 ** 9: out, end, R = "ціль", t_i, (TP - E) / risk
+    else: out, end, R = "час", hold - 1, (C[hold - 1] - E) / risk
+    rh = (np.maximum.accumulate(H[:end + 1]) - E) / risk; rl = (np.minimum.accumulate(L[:end + 1]) - E) / risk; rc = (C[:end + 1] - E) / risk
+    def first(arr, cond):
+        k = np.nonzero(cond)[0]; return int(k[0]) if len(k) else 10 ** 9
+    race = {}
+    for q in (0.25, 0.5):
+        a = first(rh, rh >= q); b = first(rl, rl <= -q); race[q] = 1 if a < b else (-1 if b < 10 ** 9 else 0)
+    below = np.nonzero(rc < 0)[0]; last_below = int(below[-1]) if len(below) else 0
+    cps = []
+    for m in CPS: cps.append(float(rc[m]) if m < end else np.nan)
+    w = min(W, end + 1); cw = rc[:w]; sg = np.sign(cw); sg = sg[sg != 0]; cross = int((sg[1:] != sg[:-1]).sum()) if len(sg) > 1 else 0
+    vpre = v1[j0 - 1440:j0].mean(); vw = v1[j0:j0 + w].mean() / vpre if vpre > 0 else np.nan; bs = tb1[j0:j0 + w].sum() / max(v1[j0:j0 + w].sum(), 1e-12); bs = bs if sd > 0 else 1 - bs
+    def btc(a, b):
+        ia = int(np.searchsorted(btc_t, t1[j0] + 60 * a)); ib = int(np.searchsorted(btc_t, t1[j0] + 60 * b)); ib = min(ib, len(btc_c) - 1); ia = min(ia, ib)
+        return sd * (btc_c[ib] - btc_c[ia]) / btc_c[ia]
+    rngw = float(rh[w - 1] - rl[w - 1])
+    # E1 підтвердження
+    e1 = {}
+    for q in (0.25, 0.5):
+        k = first(rh, rh >= q); val = np.nan
+        if k < min(1440, 10 ** 9) and k <= end:
+            e2 = E + q * risk; r2 = e2 - SL; hh = H[k + 1:k + 1 + hold]; ll = L[k + 1:k + 1 + hold]; a = first(ll, ll <= SL); b = first(hh, hh >= TP)
+            x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - e2) / r2 if b < 10 ** 9 else (C[min(n - 1, k + hold)] - e2) / r2); val = 10 * (x - FEE * e / r2)
+        e1[q] = val
+    # E2 повторний вхід після стопа
+    e2u = np.nan; went = np.nan
+    if out == "стоп":
+        went = int((H[s_i:hold] >= TP).any()) if s_i < hold else 0
+        seg = C[s_i + 1:s_i + 1 + 4320]; k = first(seg, seg > E)
+        if k < 10 ** 9:
+            q = s_i + 1 + k; en = C[q]; sl2 = L[s_i:q + 1].min() - 0.05 * risk; r2 = en - sl2
+            if r2 / abs(en) >= 0.0015 and TP - en >= r2:
+                hh = H[q + 1:q + 1 + hold]; ll = L[q + 1:q + 1 + hold]; a = first(ll, ll <= sl2); b = first(hh, hh >= TP)
+                x = -1.0 if (a <= b and a < 10 ** 9) else ((TP - en) / r2 if b < 10 ** 9 else (C[min(n - 1, q + hold)] - en) / r2); e2u = 10 * (x - FEE * abs(en) / r2)
+    # E3 стоп у нуль
+    be = {}
+    for q in (1.0, 2.0):
+        k = first(rh, rh >= q)
+        if k >= end or k == 10 ** 9: be[q] = R
+        else:
+            z = np.nonzero(L[k + 1:end + 1] <= E)[0]; be[q] = 0.0 if len(z) else R
+    # E4 вихід за часом
+    tx = {m: (float(rc[m]) if (m < end and rc[m] < 0) else R) for m in CPS}
+    y = pd.Timestamp(ts, unit="s").year
+    return (strat, arm, sd, int(ts), y, rp, out, R, end, float(rh[-1]), float(rl[-1]), float(rl[:t_i + 1].min()) if out == "ціль" else np.nan, last_below, race[0.25], race[0.5], *cps, cross, vw, bs, btc(0, w), btc(0, end), rngw,
+            e1[0.25], e1[0.5], e2u, went, be[1.0], be[2.0], *[tx[m] for m in CPS]), ts + 60 * (end + 1)
+
+
+COLS = ["strat", "arm", "side", "ts", "year", "rp", "out", "R", "end", "mfe", "mae", "mae_win", "last_below", "race25", "race50", "cp1", "cp4", "cp12", "cp24", "cp48", "cross", "volw", "buyw", "btcw", "btc_all", "rngw",
+        "e1_25", "e1_50", "e2", "went", "be1", "be2", "tx1", "tx4", "tx12", "tx24", "tx48"]
+if sys.argv[1] == "rows":
+    out = sys.argv[2]; syms = sys.argv[3].split(","); b = fetch("BTCUSDT"); btc_t = b.t.to_numpy(); btc_c = b.c.to_numpy(); del b; first_ = True
+    for s in syms:
+        t0 = time.time(); d = fetch(s)
+        if d is None or len(d) < 400000: print(s, "нема даних"); continue
+        t1, o1, h1, l1, c1, v1, tb1 = (d[k].to_numpy(float) for k in ("t", "o", "h", "l", "c", "v", "tb")); rows = []
+        for strat, sigs, hold, W in (("СВІНГ", sw_signals(agg(d, 14400, 200)), 14400, 240), ("ПРОБІЙ", im_signals(agg(d, 3600, 50)), 4320, 60)):
+            busy = 0
+            for sig in sigs:
+                r = life(strat, sig, hold, W, t1, o1, h1, l1, c1, v1, tb1, btc_t, btc_c, busy if strat == "СВІНГ" else 0)
+                if r: rows.append((s,) + r[0]); busy = r[1]
+        x = pd.DataFrame(rows, columns=["sym"] + COLS); x.to_csv(out, mode="w" if first_ else "a", header=first_, index=False); first_ = False
+        print(s, len(x), x.groupby("strat").size().to_dict(), f"{time.time() - t0:.0f}s", flush=True)
+    sys.exit(0)
+
+DIR = sys.argv[2]; X = pd.concat([pd.read_csv(f"{DIR}/{f}") for f in sorted(os.listdir(DIR)) if ".csv" in f], ignore_index=True)
+X["P"] = np.where(X.year <= 2021, "P1", np.where(X.year <= 2023, "P2", "P3")); X["u"] = 10 * (X.R - FEE / X.rp); PS = ("P1", "P2", "P3")
+def per(x, col="u"): return " | ".join(f"{x[x.P == p][col].mean():+.2f} ({(x.P == p).sum()})" if (x.P == p).sum() >= 30 else f"— ({(x.P == p).sum()})" for p in PS)
+def winp(x): return f"{100 * (x.out == 'ціль').mean():.0f}%"
+for strat, T in X.groupby("strat", sort=False):
+    W = T[T.out == "ціль"]; S = T[T.out == "стоп"]; months = (T.ts.max() - T.ts.min()) / 86400 / 30.4
+    print(f"\n################ {strat}: угод {len(T)} ({len(T)/months:.0f}/міс на 42 монетах) · до цілі {winp(T)} · стоп {100*len(S)/len(T):.0f}% · за часом {100*(T.out=='час').mean():.0f}% · $ на угоду {T.u.mean():+.2f} · по періодах P1 | P2 | P3: {per(T)}")
+    print("== A. ОДРАЗУ ПІСЛЯ ВХОДУ")
+    for q, col in ((0.25, "race25"), (0.5, "race50")):
+        a = T[T[col] == 1]; b = T[T[col] == -1]
+        print(f"  спершу +{q}R (пішла одразу в наш бік): {100*len(a)/len(T):.0f}% угод → до цілі {winp(a)}, ${a.u.mean():+.2f} [{per(a)}]   ||   спершу −{q}R (пішла проти): {100*len(b)/len(T):.0f}% → до цілі {winp(b)}, ${b.u.mean():+.2f} [{per(b)}]")
+    print("  угоди, що ДІЙШЛИ ДО ЦІЛІ — наскільки глибоко перед цим ходили проти нас: " + " · ".join(f"{nm} {100*((W.mae_win <= lo) & (W.mae_win > hi)).mean():.0f}%" for nm, lo, hi in (("майже не ходили (до −0,1R)", 9, -0.1), ("−0,1…−0,25R", -0.1, -0.25), ("−0,25…−0,5R", -0.25, -0.5), ("−0,5…−0,75R", -0.5, -0.75), ("глибше −0,75R", -0.75, -9))))
+    lb = W.last_below / 60; print(f"  «точка неповернення» виграшних: востаннє нижче входу — медіана {lb.median():.1f} год; у 25% — до {lb.quantile(.25):.1f} год; у 75% — до {lb.quantile(.75):.1f} год; у 90% — до {lb.quantile(.9):.1f} год. До цілі в середньому {W.end.median()/60:.0f} год.")
+    print(f"  угоди, що ВИБИЛО СТОПОМ: найкращий плюс перед стопом — медіана {S.mfe.median():+.2f}R; стоп у середньому через {S.end.median()/60:.0f} год")
+    print("== B. СТАН НА КОНТРОЛЬНИХ ТОЧКАХ (угода ще жива): до цілі / ТРИМАТИ $ / ЗАКРИТИ ЗАРАЗ $ [різниця «тримати − закрити» по періодах]")
+    for m, col in zip(CPS, ("cp1", "cp4", "cp12", "cp24", "cp48")):
+        for nm, lo, hi in (("нижче −0,5R", -99, -0.5), ("−0,5…0", -0.5, 0), ("0…+0,5R", 0, 0.5), ("+0,5…+1R", 0.5, 1), ("вище +1R", 1, 99)):
+            x = T[(T[col] > lo) & (T[col] <= hi)]
+            if len(x) < 100: continue
+            x = x.assign(d=10 * (x.R - x[col])); print(f"  через {m//60:2d} год · {nm:12s} n={len(x):5d} ({100*len(x)/len(T):2.0f}%) до цілі {winp(x)} · стоп {100*(x.out=='стоп').mean():.0f}% · тримати {x.u.mean():+.2f} · закрити {(10*(x[col]-FEE/x.rp)).mean():+.2f} [{per(x, 'd')}]")
+    print("== C. ПОВЕДІНКА В ПЕРШІ ГОДИНИ")
+    for nm, col, edges, labs in (("перетинів ціни входу (топчеться)", "cross", [-1, 0, 2, 6, 9999], ["0", "1–2", "3–6", "7+"]), ("об'єм проти доби до сигналу", "volw", [0, .7, 1.2, 2, 1e9], ["<0,7×", "0,7–1,2×", "1,2–2×", "2×+"]),
+                                 ("частка ринкових угод у наш бік", "buyw", [0, .47, .5, .53, 1.01], ["<47%", "47–50%", "50–53%", "53%+"]), ("BTC у наш бік", "btcw", [-9, -.005, 0, .005, 9], ["проти >0,5%", "проти", "за", "за >0,5%"]),
+                                 ("розмах у R", "rngw", [0, .3, .6, 1, 99], ["<0,3R", "0,3–0,6R", "0,6–1R", "1R+"])):
+        print(f"  -- {nm}"); cut = pd.cut(T[col], edges, labels=labs)
+        for lab in labs:
+            x = T[cut == lab]
+            if len(x) >= 100: print(f"     {lab:12s} n={len(x):5d} до цілі {winp(x)} · ${x.u.mean():+.2f} [{per(x)}]")
+    print("== D. ЧОМУ ВИБИЛО СТОП (частка від усіх стопів)")
+    print(f"  жодного разу не була в плюсі ≥ 0,25R (сигнал не спрацював із самого початку): {100*(S.mfe < .25).mean():.0f}%")
+    print(f"  була в плюсі 0,25–1R і розвернулась: {100*((S.mfe >= .25) & (S.mfe < 1)).mean():.0f}% · була в плюсі ≥ 1R і розвернулась: {100*(S.mfe >= 1).mean():.0f}% · ≥ 2R: {100*(S.mfe >= 2).mean():.0f}%")
+    print(f"  після стопа ціна все одно дійшла до цілі за час угоди («вибили і пішли»): {100*S.went.mean():.0f}%")
+    print(f"  BTC за час угоди пішов проти більш ніж на 2%: {100*(S.btc_all < -.02).mean():.0f}% стопів (серед угод, що дійшли до цілі: {100*(W.btc_all < -.02).mean():.0f}%); BTC пішов ЗА більш ніж на 2%: стопи {100*(S.btc_all > .02).mean():.0f}%, цілі {100*(W.btc_all > .02).mean():.0f}%")
+    print("== E. ПРАВИЛА проти «як зараз» ($ на ОДИН СИГНАЛ; пропущений сигнал = $0) по періодах P1 | P2 | P3")
+    def rule(nm, v):
+        v = v.fillna(0.0); d = [(v[T.P == p].mean() - T.u[T.P == p].mean()) for p in PS]; ok = all(x > 0 for x in d) and all((T.P == p).sum() >= 100 for p in PS)
+        print(f"  {nm:52s} ${v.mean():+.2f} на сигнал (як зараз {T.u.mean():+.2f}) · різниця по періодах: " + " | ".join(f"{x:+.2f}" for x in d) + ("   <<< ПРАЦЮЄ" if ok else ""))
+    rule("E1 вхід після +0,25R у наш бік", T.e1_25); rule("E1 вхід після +0,5R у наш бік", T.e1_50)
+    rule("E2 як зараз + повторний вхід після стопа", T.u + T.e2.fillna(0)); print(f"      сам повторний вхід: n={T.e2.notna().sum()}, ${T.e2.mean():+.2f} на вхід [{per(T[T.e2.notna()], 'e2')}]")
+    rule("E3 стоп у нуль після +1R", 10 * (T.be1 - FEE / T.rp)); rule("E3 стоп у нуль після +2R", 10 * (T.be2 - FEE / T.rp))
+    for m in CPS: rule(f"E4 через {m//60} год у мінусі → закрити", 10 * (T[f'tx{m//60}'] - FEE / T.rp))
