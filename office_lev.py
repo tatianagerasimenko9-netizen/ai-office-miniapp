@@ -325,4 +325,26 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                 muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed)})
     except Exception:  # noqa: BLE001
         pass
-    return {"ok": True, "updated": _hm(now), "risk": R, "rows": out, "muted": muted}
+    marked = []
+    try:                                            # позначки на картках (⭐ TOP / ⚠️ ПРОПУСТИТИ / ⛔ НЕ БРАТИ): скільки було і чим закінчились — чи праві позначки (прохання власниці 29.11.2026)
+        import office_marks as _mk
+        g: Dict[tuple, Dict[str, Any]] = {}
+        for d in _rows(db, now - 90 * 86400):
+            if "ENTRY" not in d["ev"] or d["status"] not in ("SL", "TP1", "TP3", "TIMEOUT", "SENT"): continue
+            vd = _mk.verdict(d, _hyp(d))
+            if not vd: continue
+            k = (_strat(d["sig_id"]), vd[0]); x = g.setdefault(k, {"strat": k[0], "k": vd[0], "n": 0, "closed": 0, "usd": 0.0, "open": 0, "open_usd": 0.0, "since": d["created_ts"]})
+            x["n"] += 1
+            if d["status"] == "SENT":
+                p = prices.get(d["symbol"]); e, sl = float(d["entry"]), float(d["sl"])
+                x["open"] += 1
+                if p is not None and abs(e - sl) > 0: x["open_usd"] += R * (1 if d["direction"] == "LONG" else -1) * (p - e) / abs(e - sl)
+            else:
+                r = _res(d, R)
+                if r is not None: x["closed"] += 1; x["usd"] += r
+        order = {"top": 0, "skip": 1, "stop": 2}
+        for x in sorted(g.values(), key=lambda v: (v["strat"], order.get(v["k"], 9))):
+            x.update(usd=round(x["usd"], 0), open_usd=round(x["open_usd"], 0), since=_dm(x["since"])); marked.append(x)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "updated": _hm(now), "risk": R, "rows": out, "muted": muted, "marked": marked}
