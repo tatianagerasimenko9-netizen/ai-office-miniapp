@@ -335,6 +335,16 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
             "lev": lev, "note": "Рахую за сигналами Офісу, біржу не бачу. При різкому русі стоп може виконатись гірше за розрахунок.", "attention": att, "sums": sums, "groups": groups, "signals": signals, "order_authorized": False}
 
 
+_ZK = {"SL": "sl", "TP": "tp", "TP1": "tp", "TP3": "tp", "TIME": "time", "TIMEOUT": "time", "OPEN": "open", "SENT": "open"}
+
+
+def _zi(sym: str, dr: str, k: str, v: Optional[float], ts: Any) -> Dict[str, Any]:
+    """Рядок монети у Звірці: «01.12 SOL LONG · Stop Loss · −$10»."""
+    try: at = _dm(float(ts))[:5]
+    except Exception: at = "—"
+    return {"c": str(sym).replace("USDT", ""), "d": dr, "k": k, "usd": None if v is None else round(float(v), 1), "at": at}
+
+
 def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[float] = None) -> Dict[str, Any]:
     """Живий підсумок стратегій: закриті (стоп / ціль / за часом) і відкриті угоди, суми при ризику RISK_USD. Без комісії."""
     from office_bridge import _fetchall
@@ -343,34 +353,38 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
         rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE ? ORDER BY created_ts", (pfx + "|%",))
         tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id LIKE ?", (pfx + "|%",))}
         ent = {sid for (sid,) in _fetchall(db, "SELECT sig_id FROM br_test_event WHERE level = 'ENTRY' AND sig_id LIKE ?", (pfx + "|%",))}
-        s = {"name": name, "since": _dm(rs[0][7]) if rs else None, "sl": 0, "tp": 0, "time": 0, "time_unknown": 0, "closed_usd": 0.0, "open": 0, "open_usd": 0.0, "open_unknown": 0}
-        for sid, sym, dr, e, sl, tj, st, _ in rs:
-            side = 1 if dr == "LONG" else -1; risk = abs(e - sl)
+        s = {"name": name, "since": _dm(rs[0][7]) if rs else None, "sl": 0, "tp": 0, "time": 0, "time_unknown": 0, "closed_usd": 0.0, "open": 0, "open_usd": 0.0, "open_unknown": 0, "items": []}
+        for sid, sym, dr, e, sl, tj, st, cts in rs:
+            side = 1 if dr == "LONG" else -1; risk = abs(e - sl); v = None; k = None
             if risk <= 0: continue
-            if st == "SL": s["sl"] += 1; s["closed_usd"] -= R
+            if st == "SL": s["sl"] += 1; s["closed_usd"] -= R; v, k = -R, "sl"
             elif st in ("TP1", "TP3"):
-                try: tp = float((json.loads(tj) or [{}])[0].get("p")); s["tp"] += 1; s["closed_usd"] += R * abs(tp - e) / risk
+                try: tp = float((json.loads(tj) or [{}])[0].get("p")); v, k = R * abs(tp - e) / risk, "tp"; s["tp"] += 1; s["closed_usd"] += v
                 except Exception: pass
             elif st == "TIMEOUT":
-                if tout.get(sid) is not None: s["time"] += 1; s["closed_usd"] += R * side * (float(tout[sid]) - e) / risk
+                if tout.get(sid) is not None: v, k = R * side * (float(tout[sid]) - e) / risk, "time"; s["time"] += 1; s["closed_usd"] += v
                 else: s["time_unknown"] += 1
             elif st == "SENT" and sid in ent:
-                s["open"] += 1; p = prices.get(sym)
+                s["open"] += 1; p = prices.get(sym); k = "open"
                 if p is None: s["open_unknown"] += 1
-                else: s["open_usd"] += R * side * (p - e) / risk
+                else: v = R * side * (p - e) / risk; s["open_usd"] += v
+            if k: s["items"].append(_zi(sym, dr, k, v, cts))
+        s["items"] = s["items"][::-1][:60]                                                          # монети: найновіші зверху (прохання власниці 01.12.2026)
         s["closed_usd"] = round(s["closed_usd"], 0); s["open_usd"] = round(s["open_usd"], 0); out.append(s)
     muted = []
     try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
         for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа")):
-            rs = _fetchall(db, "SELECT status, r FROM sw_shadow WHERE kind = ?", (kind,))
+            rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
             if rs:
                 closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
-                muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed)})
-        rs = _fetchall(db, "SELECT status, r FROM mirror_shadow", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
+                muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
+                              "items": [_zi(r[2], r[3], _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
+        rs = _fetchall(db, "SELECT status, r, symbol, side, entry_ts FROM mirror_shadow ORDER BY entry_ts DESC", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
         rs = [r for r in rs if r[0] in ("OPEN", "SL", "TP", "TIME")]
         if rs:
             closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
-            muted.append({"name": "дзеркальний рівень", "strat": "ТИХИЙ ЗАПИС", "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed)})
+            muted.append({"name": "дзеркальний рівень", "strat": "ТИХИЙ ЗАПИС", "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
+                          "items": [_zi(r[2], "LONG" if int(r[3]) > 0 else "SHORT", _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
     except Exception:  # noqa: BLE001
         pass
     marked = []
@@ -381,15 +395,16 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             if "ENTRY" not in d["ev"] or d["status"] not in ("SL", "TP1", "TP3", "TIMEOUT", "SENT"): continue
             vd = _mk.verdict(d, _hyp(d))
             if not vd: continue
-            k = (_strat(d["sig_id"]), vd[0]); x = g.setdefault(k, {"strat": k[0], "k": vd[0], "n": 0, "closed": 0, "usd": 0.0, "open": 0, "open_usd": 0.0, "since": d["created_ts"]})
-            x["n"] += 1
+            k = (_strat(d["sig_id"]), vd[0]); x = g.setdefault(k, {"strat": k[0], "k": vd[0], "n": 0, "closed": 0, "usd": 0.0, "open": 0, "open_usd": 0.0, "since": d["created_ts"], "items": []})
+            x["n"] += 1; v = None
             if d["status"] == "SENT":
                 p = prices.get(d["symbol"]); e, sl = float(d["entry"]), float(d["sl"])
                 x["open"] += 1
-                if p is not None and abs(e - sl) > 0: x["open_usd"] += R * (1 if d["direction"] == "LONG" else -1) * (p - e) / abs(e - sl)
+                if p is not None and abs(e - sl) > 0: v = R * (1 if d["direction"] == "LONG" else -1) * (p - e) / abs(e - sl); x["open_usd"] += v
             else:
-                r = _res(d, R)
-                if r is not None: x["closed"] += 1; x["usd"] += r
+                v = _res(d, R)
+                if v is not None: x["closed"] += 1; x["usd"] += v
+            x["items"].insert(0, _zi(d["symbol"], d["direction"], _ZK.get(d["status"], "open"), v, d["created_ts"]))
         order = {"top": 0, "skip": 1, "stop": 2}
         for x in sorted(g.values(), key=lambda v: (v["strat"], order.get(v["k"], 9))):
             x.update(usd=round(x["usd"], 0), open_usd=round(x["open_usd"], 0), since=_dm(x["since"])); marked.append(x)
