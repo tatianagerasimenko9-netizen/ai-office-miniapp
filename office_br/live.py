@@ -111,8 +111,8 @@ async def _silent_send(*_a, **_k) -> int:
 
 
 def _muted(row: dict) -> bool:
-    """ІНТРАДЕЙ «натовп дуже за нас» (office_td.live.crowd_mute): тихий сигнал."""
-    try: return (json.loads(row.get("hyp_json") or "{}") or {}).get("mute") == "CROWD"
+    """ІНТРАДЕЙ, які Офіс радить не брати (office_td.live.mute_reason: BTC / PACK / CROWD): тихий сигнал."""
+    try: return bool((json.loads(row.get("hyp_json") or "{}") or {}).get("mute"))
     except Exception: return False
 
 

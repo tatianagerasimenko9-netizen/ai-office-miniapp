@@ -30,6 +30,14 @@ import office_lev as LEV
 st = LEV.state(db, prices={"ADAUSDT": 1.01}, price_ts=now, now=now)
 assert "ADAUSDT" not in json.dumps(st, ensure_ascii=False), "тихий сигнал не має бути серед відкритих угод"
 z = LEV.zvirka(db, prices={"ADAUSDT": 1.01}, now=now)
-m = [x for x in z["muted"] if x.get("strat") == "ІНТРАДЕЙ"]; assert m and m[0]["n"] == 1 and m[0]["items"][0]["c"] == "ADA", z["muted"]
+m = [x for x in z["marked"] if x["strat"] == "ІНТРАДЕЙ" and "натовп" in x["why"]]; assert m and m[0]["n"] == 1 and m[0]["items"][0]["c"] == "ADA", z["marked"]
+assert any("не надсилав" in q["t"] for q in m[0]["items"][0]["marks"])
+# причини тиші: біткоїн проти нас, пачка
+assert tdl.mute_reason({"sig_id": "TD|SOLUSDT|LONG|1", "symbol": "SOLUSDT", "direction": "LONG", "created_ts": now}, {"btc24": -3.0}) == "BTC"
+assert tdl.mute_reason({"sig_id": "TD|SOLUSDT|LONG|1", "symbol": "SOLUSDT", "direction": "LONG", "created_ts": now}, {"btc24": 1.0, "cluster": {"n": 4, "syms": []}}) == "PACK"
+assert tdl.mute_reason({"sig_id": "TD|SOLUSDT|LONG|1", "symbol": "SOLUSDT", "direction": "LONG", "created_ts": now}, {"btc24": 1.0, "cluster": {"n": 1, "syms": []}, "ls": 2.0}) is None
+import office_marks as MK
+t = [x["title"] for x in MK.signal_marks({"sig_id": "TD|SOLUSDT|SHORT|1", "symbol": "SOLUSDT", "direction": "SHORT", "created_ts": now}, {"btc24": -1.0, "tk1h": 0.42})]
+assert any("Продавці тиснуть у наш бік (58%" in x for x in t), t
 assert all(r["name"] != "ІНТРАДЕЙ" or r["open"] == 0 for r in z["rows"])
 print("OK crowd mute")
