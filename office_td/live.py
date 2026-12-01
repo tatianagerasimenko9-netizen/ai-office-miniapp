@@ -218,6 +218,7 @@ def confirm_all(db: str, fetch: Callable, now: Optional[float] = None, m: Option
             try:                                                # біткоїн у момент сигналу — лише для рядків-підказок на картці (журнал CM, CO)
                 import office_marks as _mk
                 res["btc_ctx"] = _mk.btc_context(fetch, 1 if cand["direction"] == "LONG" else -1, now)
+                res["btc_ctx"].update(_mk.market_context(fetch, cand["symbol"]))      # тихо: «хто тисне» і натовп (журнал CS)
             except Exception:  # noqa: BLE001
                 res["btc_ctx"] = {}
             sid = record_signal(db, cand, res, now, (m.threshold if m is not None else None))
