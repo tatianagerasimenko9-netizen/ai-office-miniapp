@@ -162,7 +162,9 @@ def _trade(d: Dict[str, Any], price: Optional[float], now: float, R: float) -> D
     sw = d["sig_id"].startswith("SW|"); hy = _hyp(d); sym = d["symbol"].replace("USDT", "")
     t: Dict[str, Any] = {"sig_id": d["sig_id"], "seq": d["seq"], "sym": sym, "strat": _strat(d["sig_id"]), "dir": d["direction"], "dir_ua": "LONG" if side > 0 else "SHORT", "entry": _px(e), "sl": _px(sl),
                          "tp": _px(d["tp"]) if d["tp"] else "—", "if_stop": -R, "exit_ts": t_in + hold, "exit_at": _dm(t_in + hold), "opened": _dm(t_in), "tp_usd": (_usd(R * abs(d["tp"] - e) / risk) if d["tp"] and risk > 0 else ""), "rep": bool(hy.get("rep")), "opp": hy.get("opp"), "pair": hy.get("pair")}
-    t["age"] = (f"{int((now - t_in) // 86400) + 1}-й день із 10" if sw else f"{max(1, int((now - t_in) // 3600) + 1)}-та год із 48")
+    t["age"] = (f"{int((now - t_in) // 86400) + 1}-й день із 10" if sw else f"{max(1, int((now - t_in) // 3600) + 1)}-та год із {int(hold // 3600)}")
+    _dn, _dt = int((now - t_in) // 86400) + 1, max(1, int(round(hold / 86400)))
+    t["day"] = f"день {min(_dn, _dt)}/{_dt}" if sw or hold >= 72 * 3600 else f"{max(1, int((now - t_in) // 3600) + 1)} год/{int(hold // 3600)}"   # на плитці (прохання власниці 01.12.2026)
     if price is None or risk <= 0:
         t.update({"price": None, "now": None, "to_stop": None, "pos": None, "dist_pct": None}); return t
     r_now = side * (price - e) / risk; t["price"] = _px(price); t["now"] = round(R * r_now, 1); t["to_stop"] = round(R * (r_now + 1), 1); t["dist_pct"] = round(100 * side * (price - sl) / price, 1)
