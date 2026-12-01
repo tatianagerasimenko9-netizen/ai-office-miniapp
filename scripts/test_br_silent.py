@@ -1,0 +1,18 @@
+"""Офлайн: B&R не надсилається в Telegram (BR_SEND_TG типово 0), але записується як SENT з msg_id = -1 і тихо відстежується; ІНТРАДЕЙ іде як раніше."""
+import asyncio, json, os, sys, tempfile, time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["OFFICE_DB_PATH"] = tempfile.mktemp(suffix=".db"); os.environ.pop("DATABASE_URL", None); os.environ.pop("BR_SEND_TG", None)
+from office_bridge import _execute, _fetchone
+from office_br import live, store
+db = os.environ["OFFICE_DB_PATH"]; store.init(db); now = time.time()
+for sid in ("BR|SOLUSDT|LONG|1",):
+    _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             (sid, 1, "SOLUSDT", "LONG", 100.0, now - 1800, now - 900, now - 900, 100.0, 99.0, json.dumps([{"p": 102.0}]), "{}", now, "NEW"))
+sent = []
+async def send(*a, **k): sent.append(a); return 7
+assert asyncio.run(live.deliver(db, send)) == 0 and not sent, "B&R не має йти в Telegram"
+r = _fetchone(db, "SELECT status, msg_id FROM br_test_signal WHERE sig_id = 'BR|SOLUSDT|LONG|1'", ())
+assert r[0] == "SENT" and int(r[1]) == live.SILENT_ID, r
+assert asyncio.run(live._silent_send("x", reply_to=1)) == live.SILENT_ID
+os.environ["BR_SEND_TG"] = "1"; assert not live.br_silent(); os.environ.pop("BR_SEND_TG")
+print("OK test_br_silent")
