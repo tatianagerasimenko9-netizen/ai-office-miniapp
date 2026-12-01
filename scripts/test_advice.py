@@ -36,7 +36,8 @@ adv._LAST_HOUR = 0; assert adv.step(db, fetch, now) is None                     
 sent = []
 async def send(text, **kw): sent.append(text); return 77
 assert asyncio.run(adv.deliver(db, send, now)) == 0                                       # Telegram типово вимкнено
-os.environ["ADVICE_TG"] = "1"; assert asyncio.run(adv.deliver(db, send, now)) == 1 and sent[0] == t and asyncio.run(adv.deliver(db, send, now)) == 0
+os.environ["ADVICE_TG"] = "1"; assert asyncio.run(adv.deliver(db, send, now)) == 1 and asyncio.run(adv.deliver(db, send, now)) == 0
+assert sent[0].startswith("⚠️ Закрити половину\nADA LONG №1 — зараз +$18\nSOL LONG №1 — зараз +$14") and "Решту тримати" in sent[0], sent[0]
 print("ok advice")
 
 # --- «Докупіть» і «Повторний вхід» (офлайн) ---
@@ -70,3 +71,21 @@ _r = _fa(_db, "SELECT key, text FROM office_advice", ())
 assert _r[0][0] == "CRADD|SW|SOLUSDT|LONG|1" and "55% рахунків у лонгах" in _r[0][1] and "+$2,16" in _r[0][1], _r
 assert A2.step_crowd(_db, _f, _now + 3600, ls_fn=lambda s: 1.2) == 0 or True
 print(_r[0][1]); print("ok crowd add")
+
+# --- коротке повідомлення в Telegram: відповідь на сигнал + кнопка «ℹ️ Пояснення» ---
+import asyncio as _aio
+_ex(_db, "UPDATE br_test_signal SET seq = 70, msg_id = 555 WHERE sig_id = 'SW|SOLUSDT|LONG|1'", ())
+_sent = []
+async def _snd(text, reply_to=None, symbol="", direction="", markup=None): _sent.append((text, reply_to, markup)); return 9
+_os.environ["ADVICE_CROWD_TG"] = "1"
+assert _aio.run(A2.deliver(_db, _snd, now=_now + 60)) == 1
+_t, _rt, _mk = _sent[0]
+assert _rt == 555 and "➕ Докупити\nSOL LONG · СВІНГ №70\n$168 за 101,00\nSL 95,00\nTP 130,00\nЯкщо TP: +$48 · якщо SL: −$10" == _t, _t
+assert _mk["inline_keyboard"][0][0]["text"] == "ℹ️ Пояснення" and "/lev?advice=CRADD%7CSW%7CSOLUSDT%7CLONG%7C1" in _mk["inline_keyboard"][0][0]["url"], _mk
+assert A2.one(_db, "CRADD|SW|SOLUSDT|LONG|1")["sig_id"] == "SW|SOLUSDT|LONG|1"
+# NVDA та інші не-крипто — без «Докупіть: натовп»
+_ex(_db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status, msg_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    ("SW|NVDAUSDT|SHORT|3", 3, "NVDAUSDT", "SHORT", 100.0, _now, _now, _now, 100.0, 105.0, _j.dumps([{"p": 70.0}]), "{}", _now, "SENT", 7))
+_st.record_event(_db, "SW|NVDAUSDT|SHORT|3", "ENTRY", _now, 100.0)
+assert A2.step_crowd(_db, _f, _now + 7200, ls_fn=lambda s: 3.5 if s == "NVDAUSDT" else 2.0) == 0
+print(_t); print("ok short tg")
