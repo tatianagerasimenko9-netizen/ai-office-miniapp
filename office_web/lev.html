@@ -450,6 +450,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     else if(d.close){if(FS){FS=false;openLevels()}else hide()}
   });
   if('serviceWorker' in navigator){navigator.serviceWorker.register('/lev/sw.js',{scope:'/lev/'}).catch(function(){})}
+  (function(){try{var g=new URLSearchParams(location.search).get('sig');if(!g)return;var go=function(){if(S)openSignal(g);else setTimeout(go,400)};go()}catch(e){}})();   /* кнопка «📊 В апці» під карткою сигналу */
   (function(){try{var k=new URLSearchParams(location.search).get('advice');if(!k)return;   /* кнопка «ℹ️ Пояснення» з Telegram */
     fetch('/api/lev/advice?key='+encodeURIComponent(k),{cache:'no-store'}).then(function(r){return r.json()}).then(function(a){if(!a||!a.ok)return;
       var go=function(){if(S)openAdv(a);else setTimeout(go,400)};go()}).catch(function(){})}catch(e){}})();
