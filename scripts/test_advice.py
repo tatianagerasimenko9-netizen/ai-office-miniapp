@@ -38,3 +38,18 @@ async def send(text, **kw): sent.append(text); return 77
 assert asyncio.run(adv.deliver(db, send, now)) == 0                                       # Telegram типово вимкнено
 os.environ["ADVICE_TG"] = "1"; assert asyncio.run(adv.deliver(db, send, now)) == 1 and sent[0] == t and asyncio.run(adv.deliver(db, send, now)) == 0
 print("ok advice")
+
+# --- «Докупіть» і «Повторний вхід» (офлайн) ---
+import office_advice as A2
+t0 = 1_700_000_000.0
+pre = [[t0 - 86400 + 300 * i, 1, 1, 100.0, 10.0, 5.0] for i in range(288)]
+win = [[t0 + 300 * i, 1, 1, 101.0, 15.0, 9.0] for i in range(12)]
+btc = [[t0 - 600, 0, 0, 50000.0, 0, 0], [t0 + 3000, 0, 0, 50200.0, 0, 0]]
+sg = A2.add_signs(pre + win, btc, t0, t0 + 3600, 1)
+assert sg and sg["k"] == 3 and abs(sg["vol"] - 1.5) < 1e-9 and sg["buy"] == 0.6, sg
+assert A2.add_signs(pre + win, btc, t0, t0 + 3600, -1)["k"] == 1      # для SHORT лише об'єм за нас
+tx = A2.add_text("SOL", "LONG", 1234.5, 142.3, sg, "ІНТРАДЕЙ", 1)
+assert "на $1 234 за ціною 142,30" in tx and "1,5×" in tx and "+$2,44" in tx and "першу годину" in tx, tx
+rt = A2.re_text("ADA", "LONG", 0.412, 0.4, 0.46)
+assert "Stop Loss 0,4" in rt and "нижче дна" in rt and "+$1,66" in rt, rt
+print(tx); print("---"); print(rt); print("ok add/re")

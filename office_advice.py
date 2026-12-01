@@ -9,7 +9,15 @@
            СВІНГ    — лише плюс більше $10 (1R) (−$0,23, 2 періоди з 3); менший плюс — на історії вигідніше тримати (+$1,21 в усі періоди), тому не згадуємо;
            ПРОБІЙ, ВІДСКОК — не згадуємо (утримання краще або даних мало).
   текст  : дія → угоди з поточним плюсом у $ → що робити з рештою → причина одним рядком.
-Одна подія = одне повідомлення (ключ: день + рівень + бік). Вимкнути все: ADVICE=0. Telegram: ADVICE_TG=1 (типово 0 — вмикається окремо на worker)."""
+Одна подія = одне повідомлення (ключ: день + рівень + бік). Вимкнути все: ADVICE=0. Telegram: ADVICE_TG=1 (типово 0 — вмикається окремо на worker).
+
+ПРАВИЛО 2 — «Докупіть» (журнал CJ/CM, розділ F1; ГІПОТЕЗА): через 1 год (ІНТРАДЕЙ) / 4 год (СВІНГ) після сигналу, угода жива і вхід був,
+  виконано ВСІ 3 ознаки за це вікно: BTC пішов у наш бік (> 0) · ринкові угоди в наш бік ≥ 50% («хто тисне», taker) · об'єм ≥ 1,2× від доби до сигналу.
+  Дія: друга угода за поточною ціною, Stop Loss і Take Profit — ті самі ціни, ризик $10 від нової ціни. Історія: ІНТРАДЕЙ +$2,44, СВІНГ +$2,09 на докупівлю.
+  Telegram: ADVICE_ADD_TG=1 (типово 0 — спершу показати текст власниці).
+ПРАВИЛО 3 — «Повторний вхід» у СВІНГ (журнал CJ, E2; ГІПОТЕЗА): після Stop Loss протягом 3 діб ціна закрилась назад за ціною входу —
+  вхід за поточною ціною, Stop Loss — за крайньою точкою після стопа (мінус 0,05 від першого ризику), Take Profit — той самий. Історія: +$1,66 на вхід.
+  Тут — 5-хвилинні закриття замість хвилинних (ГІПОТЕЗА: наближення). Telegram: ADVICE_RE_TG=1 (типово 0)."""
 from __future__ import annotations
 
 import json
@@ -116,12 +124,125 @@ def step(db: str, fetch: Callable, now: Optional[float] = None) -> Optional[str]
         return None
 
 
+def _usd(x: float) -> str:
+    return f"{x:,.0f}".replace(",", " ")
+
+
+def _rows5(fetch: Callable, sym: str, n: int) -> List[List[float]]:
+    """5-хвилинки: [t, h, l, c, volume, taker_buy]. Без taker_buy (резервне джерело) — порожньо."""
+    import office_day_levels as ol
+    r = fetch(sym, "5m", n, closed_only=True)
+    if not isinstance(r, list): return []
+    return [[ol._ts(x), float(x["high"]), float(x["low"]), float(x["close"]), float(x.get("volume") or 0), float(x.get("taker_buy", -1))] for x in r]
+
+
+def add_signs(sym5: List[List[float]], btc5: List[List[float]], t0: float, t1: float, side: int) -> Optional[Dict[str, Any]]:
+    """3 ознаки за вікно [t0, t1): BTC у наш бік, частка ринкових угод у наш бік, об'єм проти доби до t0. None — бракує даних."""
+    pre = [x for x in sym5 if t0 - 86400 <= x[0] < t0]; win = [x for x in sym5 if t0 <= x[0] < t1]
+    b0 = [x for x in btc5 if x[0] < t0]; b1 = [x for x in btc5 if x[0] < t1]
+    if len(pre) < 200 or len(win) < (t1 - t0) / 300 - 1 or not b0 or not b1 or any(x[5] < 0 for x in win): return None
+    vp = sum(x[4] for x in pre) / len(pre); vw = sum(x[4] for x in win) / len(win); v = sum(x[4] for x in win)
+    buy = sum(x[5] for x in win) / v if v > 0 else 0.5; buy = buy if side > 0 else 1 - buy
+    btc = side * (b1[-1][3] / b0[-1][3] - 1)
+    return {"btc": btc, "buy": buy, "vol": vw / vp if vp > 0 else 0.0, "k": int(btc > 0) + int(buy >= 0.5) + int(vp > 0 and vw / vp >= 1.2)}
+
+
+def add_text(sym: str, d: str, usd: float, px: float, sg: Dict[str, Any], strat: str, hrs: int) -> str:
+    vol = f"{sg['vol']:.1f}".replace(".", ","); ev = f"{2.44 if strat == 'ІНТРАДЕЙ' else 2.09:.2f}".replace(".", ",")
+    return (f"➕ Докупіть:\n\n• {sym} {d} — на ${_usd(usd)} за ціною {_px(px)}\n\n"
+            "Stop Loss і Take Profit — ті самі.\nЯкщо спрацює Stop Loss — мінус ще $10.\n\n"
+            f"Причина: за {'першу годину' if hrs == 1 else f'перші {hrs} години'} всі 3 ознаки за нас:\n"
+            f"• біткоїн іде з нами\n• {'покупці' if d == 'LONG' else 'продавці'} тиснуть ({100 * sg['buy']:.0f}% угод)\n• об'єм {vol}× від звичайного\n\n"
+            f"На історії ({strat}): в середньому +${ev} на докупівлю.")
+
+
+def re_text(sym: str, d: str, px: float, sl: float, tp: float) -> str:
+    usd = RISK_USD * px / abs(px - sl)
+    return (f"🔁 Повторний вхід — СВІНГ:\n\n• {sym} {d} — на ${_usd(usd)} за ціною {_px(px)}\n\n"
+            f"Stop Loss {_px(sl)} — {'нижче дна' if d == 'LONG' else 'вище піку'} після стопа.\nTake Profit {_px(tp)} — той самий.\nЯкщо спрацює Stop Loss — мінус $10.\n\n"
+            "Причина: стоп вибило, але ціна повернулась за ціну входу.\nНа історії: в середньому +$1,66 на такий вхід.")
+
+
+_LAST_SCAN = {"add": 0.0, "re": 0.0}
+
+
+def _put(db: str, key: str, ts: float, kind: str, text: str, items: Any, now: float) -> None:
+    from office_bridge import _execute
+    _execute(db, "INSERT INTO office_advice(key, ts, kind, text, items_json, sent, created_ts) VALUES (?,?,?,?,?,0,?) ON CONFLICT DO NOTHING",
+             (key, ts, kind, text, json.dumps(items, ensure_ascii=False), now))
+    print(f"[advice] {key}", flush=True)
+
+
+def step_add(db: str, fetch: Callable, now: Optional[float] = None) -> int:
+    """Раз на 5 хв: «Докупіть» для угод, у яких щойно минуло вікно (1 год ІНТРАДЕЙ / 4 год СВІНГ), не пізніше ніж за 20 хв."""
+    now = time.time() if now is None else now
+    if not enabled() or now - _LAST_SCAN["add"] < 290: return 0
+    _LAST_SCAN["add"] = now; n = 0
+    try:
+        from office_bridge import _execute, _fetchall, _fetchone
+        _execute(db, DDL, ()); btc5: List[List[float]] = []
+        for sid, sym, d, entry, sl, tj, cts in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json, s.confirm_ts FROM br_test_signal s WHERE s.status = 'SENT' "
+                                                         "AND (s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'SW|%') AND EXISTS (SELECT 1 FROM br_test_event e WHERE e.sig_id = s.sig_id AND e.level = 'ENTRY')", ()):
+            sw = str(sid).startswith("SW|"); w = 14400 if sw else 3600; t0 = float(cts) + (14400 if sw else 900); t1 = t0 + w
+            if not (t1 <= now <= t1 + 1200) or _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"ADD|{sid}",)): continue
+            side = 1 if d == "LONG" else -1; tp = float((json.loads(tj or "[]") or [{}])[0].get("p") or 0)
+            s5 = _rows5(fetch, sym, 340)
+            if not btc5: btc5 = _rows5(fetch, "BTCUSDT", 340)
+            sg = add_signs(s5, btc5, t0, t1, side) if s5 and btc5 else None
+            if not sg or sg["k"] < 3: print(f"[advice] ADD {sid}: ознак {sg['k'] if sg else '—'} з 3", flush=True); continue
+            px = s5[-1][3]; sl = float(sl)
+            if side * (px - sl) <= 0 or (tp and side * (tp - px) <= 0): continue
+            usd = RISK_USD * px / abs(px - sl); strat = "СВІНГ" if sw else "ІНТРАДЕЙ"
+            _put(db, f"ADD|{sid}", t1, "ADD", add_text(sym.replace("USDT", ""), d, usd, px, sg, strat, 4 if sw else 1),
+                 {"sig_id": sid, "px": px, "usd": usd, **sg}, now); n += 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"[advice] add: {type(exc).__name__}: {exc}", flush=True)
+    return n
+
+
+def step_re(db: str, fetch: Callable, now: Optional[float] = None) -> int:
+    """Раз на 5 хв: «Повторний вхід» у СВІНГ після Stop Loss (до 3 діб)."""
+    now = time.time() if now is None else now
+    if not enabled() or now - _LAST_SCAN["re"] < 290: return 0
+    _LAST_SCAN["re"] = now; n = 0
+    try:
+        from office_bridge import _execute, _fetchall, _fetchone
+        _execute(db, DDL, ())
+        for sid, sym, d, entry, sl, tj, st in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json, e.touched_ts FROM br_test_signal s JOIN br_test_event e ON e.sig_id = s.sig_id "
+                                                        "AND e.level = 'SL' WHERE s.sig_id LIKE 'SW|%' AND e.touched_ts >= ?", (now - 3 * 86400,)):
+            if _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"RE|{sid}",)): continue
+            side = 1 if d == "LONG" else -1; e, s0, st = float(entry), float(sl), float(st); tp = float((json.loads(tj or "[]") or [{}])[0].get("p") or 0)
+            if not tp: continue
+            r5 = [x for x in _rows5(fetch, sym, 870) if x[0] >= st - 300]
+            if len(r5) < 2: continue
+            last = r5[-1]
+            if now - (last[0] + 300) > 900 or side * (last[3] - e) <= 0: continue                   # останнє закриття не за входом — чекаємо
+            if any(side * (x[3] - e) > 0 for x in r5[:-1] if x[0] >= st): continue                   # уже поверталась раніше — не наздоганяємо
+            ext = min(x[2] for x in r5) if side > 0 else max(x[1] for x in r5)
+            nsl = ext - side * 0.05 * abs(e - s0); px = last[3]
+            if side * (px - nsl) <= 0 or side * (tp - px) <= 0: continue
+            _put(db, f"RE|{sid}", last[0] + 300, "RE", re_text(sym.replace("USDT", ""), d, px, nsl, tp), {"sig_id": sid, "px": px, "sl": nsl, "tp": tp}, now); n += 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"[advice] re: {type(exc).__name__}: {exc}", flush=True)
+    return n
+
+
+def step_all(db: str, fetch: Callable, now: Optional[float] = None) -> None:
+    step(db, fetch, now); step_add(db, fetch, now); step_re(db, fetch, now)
+
+
+_TG = {"FIX": ("ADVICE_TG", "0"), "ADD": ("ADVICE_ADD_TG", "0"), "RE": ("ADVICE_RE_TG", "0")}
+
+
 async def deliver(db: str, send: Callable, now: Optional[float] = None) -> int:
     """Worker: надіслати нові поради в Telegram (ADVICE_TG=1). Старші за 30 хв не надсилаємо — порада про дію має бути свіжою."""
-    if not enabled() or not _on("ADVICE_TG", "0"): return 0
+    if not enabled(): return 0
     from office_bridge import _execute, _fetchall
     now = time.time() if now is None else now; _execute(db, DDL, ()); n = 0
-    for key, created, text in _fetchall(db, "SELECT key, created_ts, text FROM office_advice WHERE sent = 0 ORDER BY created_ts", ()):
+    for key, created, text, kind in _fetchall(db, "SELECT key, created_ts, text, kind FROM office_advice WHERE sent = 0 ORDER BY created_ts", ()):
+        if not _on(*_TG.get(kind, ("ADVICE_TG", "0"))):
+            if now - float(created) > 1800: _execute(db, "UPDATE office_advice SET sent = 2 WHERE key = ?", (key,))
+            continue
         if now - float(created) > 1800: _execute(db, "UPDATE office_advice SET sent = 2 WHERE key = ?", (key,)); continue
         mid = await send(text, symbol="", direction="")
         if mid: _execute(db, "UPDATE office_advice SET sent = 1 WHERE key = ?", (key,)); n += 1
