@@ -17,7 +17,10 @@
   Telegram: ADVICE_ADD_TG=1 (типово 0 — спершу показати текст власниці).
 ПРАВИЛО 3 — «Повторний вхід» у СВІНГ (журнал CJ, E2; ГІПОТЕЗА): після Stop Loss протягом 3 діб ціна закрилась назад за ціною входу —
   вхід за поточною ціною, Stop Loss — за крайньою точкою після стопа (мінус 0,05 від першого ризику), Take Profit — той самий. Історія: +$1,66 на вхід.
-  Тут — 5-хвилинні закриття замість хвилинних (ГІПОТЕЗА: наближення). Telegram: ADVICE_RE_TG=1 (типово 0)."""
+  Тут — 5-хвилинні закриття замість хвилинних (ГІПОТЕЗА: наближення). Telegram: ADVICE_RE_TG=1 (типово 0).
+ПРАВИЛО 4 — «Докупіть: натовп проти нас» у СВІНГ (журнал CT; згода власниці 01.12.2026; ГІПОТЕЗА): щогодини, поки угода СВІНГ жива, рахунки лонг/шорт Binance
+  (globalLongShortAccountRatio, 5 хв) уперше вийшли за межу 20% крайніх ПРОТИ угоди (LONG — ratio < 1,379; SHORT — ratio > 2,973) → докупити $10 ризику за поточною ціною,
+  Stop Loss і Take Profit ті самі. Історія 2021–2026: +$2,16 на докупівлю (плюс у кожному році; у випадкову годину −$0,72). Telegram: ADVICE_CROWD_TG (типово 1)."""
 from __future__ import annotations
 
 import json
@@ -227,11 +230,62 @@ def step_re(db: str, fetch: Callable, now: Optional[float] = None) -> int:
     return n
 
 
+CROWD_SW = (2.973, 1.379)          # пороги натовпу для СВІНГ (журнал CS/CT)
+
+
+def _ls(sym: str) -> Optional[float]:
+    try:
+        from office_market_data import _http_get_json
+        j = _http_get_json("https://fapi.binance.com/futures/data/globalLongShortAccountRatio", {"symbol": sym, "period": "5m", "limit": 1})
+        return float(j[-1]["longShortRatio"]) if isinstance(j, list) and j else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def crowd_text(sym: str, d: str, usd: float, px: float, ls: float) -> str:
+    share = 100 * ls / (1 + ls)
+    why = (f"лонгістів на біржі зараз незвично мало — {share:.0f}% рахунків у лонгах (зазвичай 58–75%).\nНатовп не вірить у ріст, а ми в LONG." if d == "LONG" else
+           f"лонгістів на біржі зараз незвично багато — {share:.0f}% рахунків у лонгах (зазвичай 58–75%).\nНатовп ставить на ріст, а ми в SHORT.")
+    return (f"➕ Докупіть:\n\n• {sym} {d} — на ${_usd(usd)} за ціною {_px(px)}\n\n"
+            "Stop Loss і Take Profit — ті самі.\nЯкщо спрацює Stop Loss — мінус ще $10.\n\n"
+            f"Причина: {why}\nКоли натовп так перекошений проти нас, ціна часто йде в наш бік.\n\n"
+            "На історії СВІНГ: в середньому +$2,16 на докупівлю.")
+
+
+_LAST_CROWD = {"h": 0}
+
+
+def step_crowd(db: str, fetch: Callable, now: Optional[float] = None, ls_fn: Callable = _ls) -> int:
+    """Раз на годину (через 2+ хв після закриття): «Докупіть» для живих СВІНГ, коли натовп уперше дуже проти угоди."""
+    now = time.time() if now is None else now; hk = int(now // 3600)
+    if not enabled() or hk <= _LAST_CROWD["h"] or now - hk * 3600 < 120: return 0
+    _LAST_CROWD["h"] = hk; n = 0
+    try:
+        from office_bridge import _execute, _fetchall, _fetchone
+        _execute(db, DDL, ())
+        for sid, sym, d, entry, sl, tj in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json FROM br_test_signal s WHERE s.status = 'SENT' AND s.sig_id LIKE 'SW|%' "
+                                                    "AND (s.msg_id IS NULL OR s.msg_id <> -1) AND EXISTS (SELECT 1 FROM br_test_event e WHERE e.sig_id = s.sig_id AND e.level = 'ENTRY')", ()):
+            if _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"CRADD|{sid}",)): continue
+            ls = ls_fn(sym)
+            if ls is None: continue
+            side = 1 if d == "LONG" else -1
+            if not ((ls < CROWD_SW[1]) if side > 0 else (ls > CROWD_SW[0])): continue
+            c = fetch(sym, "1m", 3, closed_only=True)
+            if not isinstance(c, list) or not c: continue
+            px = float(c[-1]["close"]); sl = float(sl); tp = float((json.loads(tj or "[]") or [{}])[0].get("p") or 0)
+            if side * (px - sl) <= 0 or (tp and side * (tp - px) <= 0): continue
+            usd = RISK_USD * px / abs(px - sl)
+            _put(db, f"CRADD|{sid}", now, "CRADD", crowd_text(sym.replace("USDT", ""), d, usd, px, ls), {"sig_id": sid, "px": px, "usd": usd, "ls": ls}, now); n += 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"[advice] crowd: {type(exc).__name__}: {exc}", flush=True)
+    return n
+
+
 def step_all(db: str, fetch: Callable, now: Optional[float] = None) -> None:
-    step(db, fetch, now); step_add(db, fetch, now); step_re(db, fetch, now)
+    step(db, fetch, now); step_add(db, fetch, now); step_re(db, fetch, now); step_crowd(db, fetch, now)
 
 
-_TG = {"FIX": ("ADVICE_TG", "0"), "ADD": ("ADVICE_ADD_TG", "0"), "RE": ("ADVICE_RE_TG", "0")}
+_TG = {"FIX": ("ADVICE_TG", "0"), "ADD": ("ADVICE_ADD_TG", "0"), "RE": ("ADVICE_RE_TG", "0"), "CRADD": ("ADVICE_CROWD_TG", "1")}
 
 
 async def deliver(db: str, send: Callable, now: Optional[float] = None) -> int:
