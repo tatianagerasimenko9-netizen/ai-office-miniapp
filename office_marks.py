@@ -275,6 +275,10 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
     except Exception:  # noqa: BLE001
         pass
     if os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return out
+    nc = NONCRYPTO.get(str(row.get("symbol", "")).upper())
+    if nc:                                                   # не криптомонета: правило біткоїна не застосовуємо (журнал CZ; рішення власниці 01.12.2026)
+        out.append({"ico": "🔗", "st": "ok", "title": nc[0], "hist": nc[1]})
+        return out
     try:
         v = (hy or {}).get("btc24")
         if v is not None and sid.startswith("BN|") and float(v) * (1 if d == "LONG" else -1) < -2:      # ВІДСКОК: лише ⛔ (журнал CQ: «BTC проти > 2%» гірше в кожному періоді)
@@ -312,6 +316,17 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
 
 ST_ICON = {"ok": "✅", "warn": "⚠️", "stop": "⛔"}
 
+# Як інструменти не-крипто ходять відносно біткоїна (журнал CZ, Binance з дати лістингу; історія коротка). Правило «біткоїн проти нас» — лише для криптомонет.
+NONCRYPTO = {
+    "NATGASUSDT": ("Газ живе своїм життям — біткоїн на нього не впливає. Брати за сигналом.", "На історії Binance у сильні дні біткоїна (±3%) газ ішов у той самий бік лише в 46% днів."),
+    "CLUSDT": ("Нафта ходить трохи навпаки біткоїну — його падіння їй не шкодить. Брати за сигналом.", "На історії Binance: біткоїн −3% за день → нафта в середньому +1,6%; біткоїн +3% → нафта −3,2%."),
+    "BZUSDT": ("Нафта ходить трохи навпаки біткоїну — його падіння їй не шкодить. Брати за сигналом.", "На історії Binance: біткоїн −3% за день → нафта в середньому +1,5%; біткоїн +3% → нафта −2,9%."),
+    "XAUUSDT": ("Золото лише трохи залежить від біткоїна — фільтр біткоїна до нього не застосовуємо.", "На історії Binance золото рухається приблизно на третину руху біткоїна (біткоїн ±1% → золото ±0,3%)."),
+    "XAGUSDT": ("Срібло лише трохи залежить від біткоїна — фільтр біткоїна до нього не застосовуємо.", "На історії Binance: біткоїн ±1% за день → срібло в середньому ±0,7%."),
+    "NVDAUSDT": ("NVIDIA лише трохи залежить від біткоїна — фільтр біткоїна до неї не застосовуємо.", "На історії Binance: біткоїн ±1% за день → NVIDIA в середньому ±0,5%."),
+    "SPCXUSDT": ("SpaceX лише трохи залежить від біткоїна — фільтр біткоїна до неї не застосовуємо.", "На історії Binance: біткоїн ±1% за день → SpaceX в середньому ±0,5%."),
+}
+
 
 def is_top(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[str, str]]] = None) -> bool:
     """⭐ TOP = сигнал проходить найкращий перевірений набір правил (журнал CP, P5: +$352/міс при просадці 26% депозиту проти +$268 і 62% у «брати все»):
@@ -322,6 +337,7 @@ def is_top(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[st
         sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
         day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)
         if sid.startswith("IM|"): return bool(day and day["st"] == "ok")
+        if str(row.get("symbol", "")).upper() in NONCRYPTO: return False        # TOP перевірено лише на криптомонетах
         if (hy or {}).get("btc24") is None: return False
         if sid.startswith("SW|"): return bool(day and day["st"] == "ok" and btc and btc[0]["st"] == "ok")
         if sid.startswith("TD|"): return not any(m["st"] == "stop" for m in btc) and not (pack and pack["st"] == "warn")
