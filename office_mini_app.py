@@ -1507,6 +1507,11 @@ class Handler(BaseHTTPRequestHandler):
             rows = fetch_candles_history(sym, tf, 500, int(end * 1000) if end > 0 else None)
             bars = [[_lvl._ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows] if isinstance(rows, list) else []
             return self._send_json(200, {"ok": bool(bars), "sym": sym.replace("USDT", ""), "tf": tf, "bars": bars})
+        if u.path == "/api/lev/advice":                         # кнопка «ℹ️ Пояснення» під порадою в Telegram
+            import office_advice as _adv
+            key = (parse_qs(u.query).get("key") or [""])[0][:200]
+            a = _adv.one(_db_target_for_identity(), key) if key else None
+            return self._send_json(200 if a else 404, {"ok": bool(a), **(a or {})})
         if u.path in ("/api/lev/state", "/api/lev/zvirka"):
             import office_lev as _lev
             if not _lev.enabled():

@@ -663,6 +663,7 @@ async def send_via_bot_api(
     }
     if reply_to_message_id:
         payload["reply_to_message_id"] = int(reply_to_message_id)
+        payload["allow_sending_without_reply"] = True          # якщо сигнал видалили — усе одно надіслати
     if message_thread_id:
         payload["message_thread_id"] = int(message_thread_id)
     if reply_markup is not None:
@@ -2818,6 +2819,7 @@ async def run() -> None:
         skip_gate: bool = False,
         scenario_id: str = "",
         link_scenario_id: str = "",
+        markup: Optional[Dict[str, Any]] = None,
     ) -> Optional[int]:
         if not skip_gate:
             tg = gate_outbound_telegram(
@@ -2843,7 +2845,9 @@ async def run() -> None:
             agent_key = detect_agent_key(message)
             thread_id = _thread_for_stream(stream)
             btn_markup: Optional[Dict[str, Any]] = None
-            if use_markup:
+            if use_markup and markup:                                   # власна кнопка (напр. «ℹ️ Пояснення» поради аналітика)
+                btn_markup = markup
+            elif use_markup:
                 from office_telegram_policy import mini_app_button
 
                 btn_markup = mini_app_button(
@@ -7774,11 +7778,11 @@ EV позитивне: {prob.get('ev_positive', '')}
     # B&R: окремий LIVE потік спостережень (не Office2 READY, не ордери).
     # Доставка лише при BR_LIVE_TG=1; незалежні DB/номери/події.
     async def _send_br_observation(message: str, *, reply_to: Optional[int] = None,
-                                   symbol: str = "", direction: str = "") -> Optional[int]:
+                                   symbol: str = "", direction: str = "", markup: Optional[Dict[str, Any]] = None) -> Optional[int]:
         return await send_office(
             message, reply_to_message_id=reply_to, stream="general",
             intent="BR_LIVE_EXPERIMENT", event_type=EVENT_TRADE_UPDATE,
-            symbol=symbol, direction=direction, skip_gate=True,
+            symbol=symbol, direction=direction, skip_gate=True, markup=markup,
         )
 
     async def _send_br_preview(path: str, caption: str, row: dict) -> Optional[int]:

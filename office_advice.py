@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 DDL = """CREATE TABLE IF NOT EXISTS office_advice (
     key TEXT PRIMARY KEY, ts DOUBLE PRECISION NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, items_json TEXT, sent INTEGER NOT NULL DEFAULT 0, created_ts DOUBLE PRECISION NOT NULL)"""
@@ -230,6 +230,14 @@ def step_re(db: str, fetch: Callable, now: Optional[float] = None) -> int:
     return n
 
 
+def _crypto42() -> tuple:
+    try:
+        from office_td import swing
+        return tuple(dict.fromkeys(swing.SYMBOLS[:12] + swing.EXTRA_CRYPTO))
+    except Exception:  # noqa: BLE001
+        return ()
+
+
 CROWD_SW = (2.973, 1.379)          # пороги натовпу для СВІНГ (журнал CS/CT)
 
 
@@ -265,6 +273,7 @@ def step_crowd(db: str, fetch: Callable, now: Optional[float] = None, ls_fn: Cal
         _execute(db, DDL, ())
         for sid, sym, d, entry, sl, tj in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json FROM br_test_signal s WHERE s.status = 'SENT' AND s.sig_id LIKE 'SW|%' "
                                                     "AND (s.msg_id IS NULL OR s.msg_id <> -1) AND EXISTS (SELECT 1 FROM br_test_event e WHERE e.sig_id = s.sig_id AND e.level = 'ENTRY')", ()):
+            if sym not in _crypto42(): continue                                                  # перевірено лише на 42 криптомонетах (не NVDA, нафта, метали)
             if _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"CRADD|{sid}",)): continue
             ls = ls_fn(sym)
             if ls is None: continue
@@ -288,19 +297,73 @@ def step_all(db: str, fetch: Callable, now: Optional[float] = None) -> None:
 _TG = {"FIX": ("ADVICE_TG", "0"), "ADD": ("ADVICE_ADD_TG", "0"), "RE": ("ADVICE_RE_TG", "0"), "CRADD": ("ADVICE_CROWD_TG", "1")}
 
 
+_STRAT = {"TD": "ІНТРАДЕЙ", "SW": "СВІНГ", "IM": "ПРОБІЙ", "BN": "ВІДСКОК"}
+
+
+def _sig(db: str, sid: str) -> Optional[Dict[str, Any]]:
+    from office_bridge import _fetchone
+    r = _fetchone(db, "SELECT seq, msg_id, symbol, direction, entry, sl, targets_json FROM br_test_signal WHERE sig_id = ?", (sid,))
+    if not r: return None
+    try: tp = float((json.loads(r[6] or "[]") or [{}])[0].get("p") or 0)
+    except Exception: tp = 0.0
+    return {"seq": int(r[0] or 0), "msg_id": int(r[1]) if r[1] is not None and int(r[1]) > 0 else None, "sym": str(r[2]).replace("USDT", ""), "dir": r[3],
+            "entry": float(r[4]), "sl": float(r[5]), "tp": tp, "strat": _STRAT.get(str(sid).split("|")[0], "")}
+
+
+def tg_text(db: str, kind: str, items: Any) -> Tuple[str, Optional[int]]:
+    """Коротке повідомлення в Telegram (рішення власниці 01.12.2026: «чітко крок до дії і до чого це призведе»; пояснення — у кабінеті за кнопкою).
+    → (текст, msg_id сигналу для відповіді або None)."""
+    if kind in ("ADD", "CRADD", "RE") and isinstance(items, dict):
+        g = _sig(db, items.get("sig_id", ""))
+        if g:
+            px = float(items["px"]); sl = float(items.get("sl") or g["sl"]); tp = float(items.get("tp") or g["tp"]); side = 1 if g["dir"] == "LONG" else -1
+            usd = RISK_USD * px / abs(px - sl); win = RISK_USD * side * (tp - px) / abs(px - sl) if tp else None
+            head = "🔁 Зайти знову" if kind == "RE" else "➕ Докупити"
+            return (f"{head}\n{g['sym']} {g['dir']} · {g['strat']} №{g['seq']}\n${_usd(usd)} за {_px(px)}\nSL {_px(sl)}\nTP {_px(tp)}\n"
+                    + (f"Якщо TP: +${win:.0f} · якщо SL: −$10" if win else "Якщо SL: −$10"), g["msg_id"])
+    if kind == "FIX" and isinstance(items, list):
+        rows = []; mid = None
+        for x in items[:12]:
+            g = _sig(db, x.get("sig_id", "")) or {}
+            rows.append(f"{x['sym']} {x['dir']} №{g.get('seq', '')} — зараз +${x['usd']:.0f}")
+            if len(items) == 1: mid = g.get("msg_id")
+        return "⚠️ Закрити половину\n" + "\n".join(rows) + "\nРешту тримати, SL і TP не міняти", mid
+    return "", None
+
+
 async def deliver(db: str, send: Callable, now: Optional[float] = None) -> int:
-    """Worker: надіслати нові поради в Telegram (ADVICE_TG=1). Старші за 30 хв не надсилаємо — порада про дію має бути свіжою."""
+    """Worker: надіслати нові поради в Telegram. Старші за 30 хв не надсилаємо — порада про дію має бути свіжою.
+    Відповідь на сам сигнал (reply_to) і кнопка «ℹ️ Пояснення» в кабінет (/lev?advice=КЛЮЧ)."""
     if not enabled(): return 0
     from office_bridge import _execute, _fetchall
     now = time.time() if now is None else now; _execute(db, DDL, ()); n = 0
-    for key, created, text, kind in _fetchall(db, "SELECT key, created_ts, text, kind FROM office_advice WHERE sent = 0 ORDER BY created_ts", ()):
+    base = os.getenv("OFFICE_MINI_PUBLIC_URL", "https://ai-office-miniapp.onrender.com").rstrip("/")
+    for key, created, text, kind, ij in _fetchall(db, "SELECT key, created_ts, text, kind, items_json FROM office_advice WHERE sent = 0 ORDER BY created_ts", ()):
         if not _on(*_TG.get(kind, ("ADVICE_TG", "0"))):
             if now - float(created) > 1800: _execute(db, "UPDATE office_advice SET sent = 2 WHERE key = ?", (key,))
             continue
         if now - float(created) > 1800: _execute(db, "UPDATE office_advice SET sent = 2 WHERE key = ?", (key,)); continue
-        mid = await send(text, symbol="", direction="")
+        try: short, rt = tg_text(db, kind, json.loads(ij or "null"))
+        except Exception: short, rt = "", None   # noqa: BLE001
+        from urllib.parse import quote
+        btn = {"inline_keyboard": [[{"text": "ℹ️ Пояснення", "url": f"{base}/lev?advice={quote(key, safe='')}"}]]}
+        try: mid = await send(short or text, reply_to=rt, symbol="", direction="", markup=btn)
+        except TypeError: mid = await send(short or text, symbol="", direction="")              # старий send без reply_to/markup
         if mid: _execute(db, "UPDATE office_advice SET sent = 1 WHERE key = ?", (key,)); n += 1
     return n
+
+
+def one(db: str, key: str) -> Optional[Dict[str, Any]]:
+    """Апка: одна порада за ключем (кнопка «ℹ️ Пояснення» в Telegram)."""
+    try:
+        from office_bridge import _execute, _fetchone
+        _execute(db, DDL, ())
+        r = _fetchone(db, "SELECT key, ts, kind, text, items_json FROM office_advice WHERE key = ?", (key,))
+        if not r: return None
+        it = json.loads(r[4] or "null"); sid = it.get("sig_id") if isinstance(it, dict) else (it[0].get("sig_id") if isinstance(it, list) and len(it) == 1 else None)
+        return {"key": r[0], "ts": float(r[1]), "kind": r[2], "text": r[3], "sig_id": sid}
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def recent(db: str, now: Optional[float] = None, hours: float = 4.0) -> List[Dict[str, Any]]:

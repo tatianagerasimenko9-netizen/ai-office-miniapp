@@ -437,6 +437,12 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     else if(d.close){if(FS){FS=false;openLevels()}else hide()}
   });
   if('serviceWorker' in navigator){navigator.serviceWorker.register('/lev/sw.js',{scope:'/lev/'}).catch(function(){})}
+  (function(){try{var k=new URLSearchParams(location.search).get('advice');if(!k)return;   /* кнопка «ℹ️ Пояснення» з Telegram */
+    fetch('/api/lev/advice?key='+encodeURIComponent(k),{cache:'no-store'}).then(function(r){return r.json()}).then(function(a){if(!a||!a.ok)return;var L=String(a.text).split('\n');
+      var h='<div class="card" style="margin-top:8px"><b style="font-size:17px">'+esc(L[0])+'</b><p style="white-space:pre-line">'+esc(L.slice(1).join('\n').trim())+'</p></div>';
+      h+='<div class="small muted" style="margin:0 2px 14px">Офіс угод не відкриває — рішення завжди ваше. Числа — з історії, не обіцянка.</div>';
+      if(a.sig_id)h+='<button class="btn" data-sigid="'+esc(a.sig_id)+'">Відкрити сигнал</button>';h+='<button class="btn ghost" data-close="1">Закрити</button>';
+      var go=function(){if(S)show(h);else setTimeout(go,400)};go()}).catch(function(){})}catch(e){}})();
   load();setInterval(load,15000);loadLv(LVS);loadEv();setInterval(loadEv,300000);setInterval(function(){if($('shade').classList.contains('on')&&$('lwc'))loadLv(LVS,updChart);else if(!frozen)loadLv(LVS)},10000);
 })();
 </script>
