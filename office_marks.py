@@ -143,6 +143,9 @@ def opposite_open(db: str, symbol: str, direction: str, own: str) -> Optional[st
         row = _fetchone(db, "SELECT direction, seq FROM br_test_signal WHERE sig_id LIKE ? AND symbol = ? AND direction != ? AND status IN ('NEW', 'SENT') AND (msg_id IS NULL OR msg_id <> -1) ORDER BY created_ts DESC LIMIT 1", (other + "|%", symbol, direction))
         if row:
             num = f" №{int(row[1])}" if row[1] else ""
+            if own == "TD":                                   # пам'ятка (прохання власниці 01.12.2026; журнал CV): СВІНГ тримати, половину — за бажанням
+                return (f"{name}{num} уже тримає {row[0]} по {symbol.replace('USDT', '')} — протилежно. Пам'ятка: СВІНГ тримайте; "
+                        "якщо нервуєте — можна закрити половину СВІНГ (на історії майже те саме)")
             return f"{name}{num} уже тримає {row[0]} по {symbol.replace('USDT', '')} — протилежно"
     except Exception:  # noqa: BLE001
         pass
