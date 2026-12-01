@@ -462,4 +462,9 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                      cmp_name="решта" if x["k"] == "top" else "радили брати", promise=_promise(x["strat"], x["k"], x["why"]), status=stt, status_text=txt); marked.append(x)
     except Exception as exc:  # noqa: BLE001
         print(f"[lev] zvirka marks: {type(exc).__name__}: {exc}", flush=True)
-    return {"ok": True, "updated": _hm(now), "risk": R, "rows": out, "muted": muted, "marked": marked}
+    try:
+        from office_td import shadow_hold as _hold
+        hold = _hold.summary(db, R)
+    except Exception:  # noqa: BLE001
+        hold = None
+    return {"ok": True, "updated": _hm(now), "risk": R, "rows": out, "muted": muted, "marked": marked, "hold": hold}

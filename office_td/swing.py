@@ -214,6 +214,11 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _im.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[imp] {type(exc).__name__}: {exc}", flush=True)
+    try:                                                   # тихий журнал «довше тримати СВІНГ» (раз на годину, без повідомлень; журнал CX, CY)
+        from office_td import shadow_hold as _hold
+        _hold.cycle(db, fetch, now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[sw-hold] {type(exc).__name__}: {exc}", flush=True)
     try:                                                   # тихий журнал «дзеркальний рівень» (раз на годину, без повідомлень; журнал CH)
         from office_td import shadow_mirror as _mir
         _mir.cycle(db, fetch, now)
