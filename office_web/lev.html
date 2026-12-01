@@ -131,7 +131,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
 .topbar{position:sticky;top:-10px;z-index:5;background:#0F1929;margin:-10px -16px 4px;padding:10px 12px 6px;display:flex}.back{border:1px solid var(--line);background:transparent;color:var(--gold);border-radius:10px;min-height:38px;padding:0 14px;font-size:13px;font-weight:700}
 .sgrp{background:var(--panel);border-radius:14px;margin:10px 0;padding:0 12px}.sgrp summary{display:flex;justify-content:space-between;align-items:center;min-height:52px;font-weight:700;font-size:14px;list-style:none;cursor:pointer}.sgrp summary::-webkit-details-marker{display:none}.sgrp summary span::before{content:'▸ ';color:var(--gold)}.sgrp[open] summary span::before{content:'▾ '}.sgrp .stiles{padding-bottom:12px}.sgrp.down{border-left:3px solid var(--down)}.sgrp.up{border-left:3px solid var(--up)}
 .bdg{display:inline-block;font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.04em;border-radius:6px;padding:2px 7px;margin-right:7px;background:rgba(233,205,140,.16);color:#E9CD8C;vertical-align:middle}.bdg.f{background:#7C5CFF;color:#fff}.bdg.c{background:#1E6F8E;color:#DDF4FF}.bdg.d{background:rgba(233,205,140,.2);color:#E9CD8C}
-.coins{margin:10px 0 4px}.crow{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)}.crow .cd{font-size:12px;opacity:.6;width:38px;flex:none}.crow .cn{flex:1;font-size:14px}.crow .cn small{display:block;font-size:12px;opacity:.6}.crow .cv{font-size:15px}.coins details summary{padding:8px 0;font-size:13px}
+.coins{margin:10px 0 4px}.crow{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)}.crow .cd{font-size:12px;opacity:.6;width:38px;flex:none}.crow .cn{flex:1;font-size:14px}.crow .cn small{display:block;font-size:12px;opacity:.6}.crow .cv{font-size:15px}.crow.tap{cursor:pointer}.crow .chev{opacity:.5;margin-left:2px}.coins details summary{padding:8px 0;font-size:13px}
 </style>
 </head>
 <body>
@@ -162,7 +162,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
 <script>
 (function(){
   try{ if(window.Telegram&&Telegram.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();} }catch(e){}
-  var S=null,Z=null,frozen=false,F='all',SF='all',SK='ALL',OPEN={},LV=null,LVS='BTCUSDT',LTF='1d',EV=[],COINS=[],EVALL=false,CT='candle',FS=false;try{CT=localStorage.getItem('lev_ct')||'candle'}catch(e){}
+  var ZI=[],S=null,Z=null,frozen=false,F='all',SF='all',SK='ALL',OPEN={},LV=null,LVS='BTCUSDT',LTF='1d',EV=[],COINS=[],EVALL=false,CT='candle',FS=false;try{CT=localStorage.getItem('lev_ct')||'candle'}catch(e){}
   var $=function(id){return document.getElementById(id)};
   function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function num(a){return String(Math.round(Math.abs(a))).replace(/\B(?=(\d{3})+(?!\d))/g,' ')}
@@ -373,21 +373,29 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
   function hide(){$('shade').classList.remove('on');$('sheet').classList.remove('full');FS=false;frozen=false;render()}
 
   function coins(items,n){if(!items||!items.length)return '';n=n||6;var KN={sl:'Stop Loss',tp:'Take Profit',time:'за часом',open:'ще відкрита'};
-    var row=function(x){return '<div class="crow"><span class="cd">'+esc(x.at)+'</span><span class="cn"><b>'+esc(x.c)+'</b> '+esc(x.d)+'<small>'+KN[x.k]+'</small></span><b class="cv '+(x.usd==null?'':cls(x.usd))+'">'+(x.usd==null?'—':usd(x.usd))+'</b></div>'};
+    var row=function(x){var z=x.why?' data-zi="'+(ZI.push(x)-1)+'"':'';return '<div class="crow'+(z?' tap':'')+'"'+z+'><span class="cd">'+esc(x.at)+'</span><span class="cn"><b>'+esc(x.c)+'</b> '+esc(x.d)+'<small>'+KN[x.k]+'</small></span><b class="cv '+(x.usd==null?'':cls(x.usd))+'">'+(x.usd==null?'—':usd(x.usd))+'</b>'+(z?'<span class="chev">›</span>':'')+'</div>'};
     var h='<div class="coins">'+items.slice(0,n).map(row).join('');if(items.length>n)h+='<details><summary>Усі монети · '+items.length+'</summary>'+items.slice(n).map(row).join('')+'</details>';return h+'</div>'}
+  function openZi(x){if(!x)return;var KN={sl:'закрилась по Stop Loss',tp:'дійшла до Take Profit',time:'закрилась за часом',open:'ще відкрита'};
+    var h='<h2 style="margin-top:4px">'+esc(x.strat)+' · '+esc(x.c)+' '+esc(x.d)+'</h2><div class="small muted">Сигнал '+esc(x.at)+'</div>';
+    h+='<div class="card" style="margin-top:12px"><b>Чому '+(x.vk==='top'?'TOP':'радили пропустити')+'</b><p>'+esc(x.why)+'</p>'+(x.marks||[]).map(function(m){return '<p style="margin:8px 0 0"><b>'+esc(m.t)+'</b><br><span class="small muted">'+esc(m.h)+'</span></p>'}).join('')+'</div>';
+    h+='<div class="card"><b>Що сталося насправді</b><p>Угода '+KN[x.k]+'. Якби ви її взяли: <b class="'+(x.usd==null?'':cls(x.usd))+'">'+(x.k==='open'?'зараз ':'')+(x.usd==null?'—':usd(x.usd))+'</b>.</p><div class="kv"><span>Entry</span><span>'+esc(x.entry)+'</span></div><div class="kv"><span>Stop Loss</span><span class="down">'+esc(x.sl)+'</span></div><div class="kv"><span>Take Profit</span><span class="up">'+esc(x.tp)+'</span></div>'+(x.exit?'<div class="kv"><span>Вихід</span><span>'+esc(x.exit)+'</span></div>':'')+'</div>';
+    h+='<div class="small muted" style="margin:4px 0 14px">'+(x.vk==='top'?'TOP у плюсі — правило спрацювало.':(x.k==='open'?'Угода ще відкрита — результат буде, коли закриється.':x.usd!=null&&x.usd<0?'Пропуск зберіг гроші — правило спрацювало на цій угоді.':'Ця пропущена угода в плюсі. Одна угода нічого не значить — дивимось на суму всіх пропущених.'))+'</div><button class="btn ghost" data-close="1">Закрити</button>';show(h)}
   function renderZvirka(){
     if(!Z){$('tab-zvirka').innerHTML='<div class="card empty">Завантаження…</div>';return}
-    var prom={'СВІНГ':'+$1,30','ІНТРАДЕЙ':'+$1,00'},h='<h2>Обіцяв і вийшло</h2><div class="small muted" style="margin:-4px 0 12px">Кожен сигнал Офісу і скільки ви б заробили або втратили, якби взяли його з ризиком $10. Так видно, чи Офіс тримає слово.</div>';
+    var prom={'СВІНГ':'+$1,30','ІНТРАДЕЙ':'+$1,00'},h='<h2>Обіцяв і вийшло</h2><div class="small muted" style="margin:-4px 0 12px">Кожен сигнал Офісу і скільки ви б заробили або втратили, якби взяли його з ризиком $10. Так видно, чи Офіс тримає слово.</div>';ZI=[];
+    if(Z.marked&&Z.marked.length){var VN={top:'⭐ TOP',skip:'⚠️ ПРОПУСТИТИ',stop:'⛔ НЕ БРАТИ'},SC={ok:'up',bad:'down',wait:'muted'};
+      h+='<h2>Чи працюють правила</h2><div class="small muted" style="margin:-4px 0 12px">Офіс радить пропускати деякі сигнали. Тут видно, чи пропущені справді гірші. Якщо пропущені наживо в плюсі частіше за взяті — правило треба переглянути. Натисніть на монету — побачите, чому її пропустили.</div>';
+      Z.marked.forEach(function(m){var w=String(m.why).replace(/^(ПРОПУСТИТИ|НЕ БРАТИ|TOP) — ?/,'');
+        h+='<div class="card"><div><b>'+esc(m.strat)+'</b> · '+VN[m.k]+(m.k==='top'?'':'<div style="margin-top:4px">'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</div>')+'</div>';
+        h+='<div class="small" style="margin-top:8px"><span class="muted">Обіцяла історія:</span> '+esc(m.promise)+'</div>';
+        h+='<div class="small" style="margin-top:6px"><span class="muted">Наживо:</span> '+(m.k==='top'?'TOP':'пропущено')+' '+m.n+(m.closed?' · закрито '+m.closed+': <b class="'+cls(m.usd)+'">'+usd(m.usd)+'</b> ('+usd(m.avg)+' на угоду)':' · ще не закрито')+(m.open?' · відкрито '+m.open+': <b class="'+cls(m.open_usd)+'">'+usd(m.open_usd)+'</b>':'')+'.'+(m.cmp_n?' '+(m.k==='top'?'Решта':'Ті, що радили брати')+': <b class="'+cls(m.cmp_avg)+'">'+usd(m.cmp_avg)+'</b> на угоду ('+m.cmp_n+').':'')+'</div>';
+        h+='<div class="small '+SC[m.status]+'" style="margin-top:8px;font-weight:700">'+esc(m.status_text)+'</div>'+coins(m.items,4)+'</div>'})}
     Z.rows.forEach(function(r){var n=r.sl+r.tp+r.time,per=n?r.closed_usd/n:null;
       h+='<div class="card"><div class="row"><div><b style="font-size:16px">'+esc(r.name)+'</b><div class="tiny muted">з '+esc((r.since||'—').slice(0,5))+' · закрито '+n+'</div></div><div style="font-size:26px;font-weight:800" class="'+cls(r.closed_usd)+'">'+usd(r.closed_usd)+'</div></div>';
       h+='<div class="three"><div><div class="tiny muted">обіцяв на угоду</div><b>'+(prom[r.name]||'—')+'</b></div><div><div class="tiny muted">вийшло на угоду</div><b class="'+cls(per)+'">'+(per==null?'—':usd(per))+'</b></div><div><div class="tiny muted">відкрито '+r.open+'</div><b class="'+cls(r.open_usd)+'">'+usd(r.open_usd)+'</b></div></div>';
       h+=coins(r.items);
       h+='<details><summary>Подробиці</summary><div class="kv"><span>Стоп / ціль / за часом</span><span>'+r.sl+' / '+r.tp+' / '+r.time+'</span></div>'+(r.time_unknown?'<div class="kv"><span>За часом без ціни виходу</span><span>'+r.time_unknown+' (не враховані)</span></div>':'')+(r.open_unknown?'<div class="kv"><span>Відкриті без ціни</span><span>'+r.open_unknown+'</span></div>':'')+'</details></div>'});
     if(Z.muted&&Z.muted.length){h+='<h2>Не надіслано</h2><div class="card">';Z.muted.forEach(function(m){h+='<div class="kv"><span>'+esc(m.strat||'СВІНГ')+' · '+esc(m.name)+': '+m.n+'</span><span>'+(m.closed?'закрито '+m.closed+' · <b class="'+cls(m.usd)+'">'+usd(m.usd)+'</b>':'ще відкриті')+'</span></div>'+coins(m.items,4)});h+='<div class="tiny muted" style="margin-top:8px">Скільки дали б ці сигнали, якби ви їх брали. Мінус тут — добре: відсів працює.'+(Z.muted.some(function(m){return m.strat})?' Дзеркальний рівень — навпаки: це ідея на перевірці, плюс тут означає, що вона працює наживо.':'')+'</div></div>'}
-    if(Z.marked&&Z.marked.length){var VN={top:'⭐ TOP — БРАТИ',skip:'⚠️ ПРОПУСТИТИ',stop:'⛔ НЕ БРАТИ'};
-      h+='<h2>Чи праві позначки</h2><div class="card">';Z.marked.forEach(function(m,i){
-        h+='<div style="padding:10px 0;'+(i?'border-top:1px solid rgba(255,255,255,.08)':'')+'"><div><b>'+esc(m.strat)+'</b> · '+VN[m.k]+' · '+m.n+' сигн.</div><div class="tiny" style="margin-top:4px">'+(m.closed?'закрито '+m.closed+': <b class="'+cls(m.usd)+'">'+usd(m.usd)+'</b>':'ще не закрито')+(m.open?' &nbsp;·&nbsp; відкрито '+m.open+': <b class="'+cls(m.open_usd)+'">'+usd(m.open_usd)+'</b>':'')+'</div>'+coins(m.items,4)+'</div>'});
-      h+='<div class="tiny muted" style="margin-top:8px">Сигнали з позначкою на картці і чим вони закінчились, якби ви брали всі. Для ⚠️ і ⛔ мінус — добре: позначка вберегла. Для ⭐ TOP плюс — добре.</div></div>'}
     h+='<div class="tiny muted">Ризик $'+Z.risk+' на угоду, без комісії. Оновлено '+esc(Z.updated)+'.</div>';
     $('tab-zvirka').innerHTML=h;
   }
@@ -399,9 +407,10 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
   document.addEventListener('change',function(e){var t=e.target;if(t.dataset.lvs){loadLv(t.value,openLevels);openLevels()}else if(t.dataset.sfs){SF=t.value;renderSignals()}else if(t.dataset.fs){F=t.value;renderToday()}});
   document.addEventListener('click',function(e){
     if(e.target.id==='shade'){hide();return}
-    var el=e.target.closest('[data-tab],[data-wd],[data-ak],[data-ad],[data-arch],[data-sk],[data-rules],[data-ct],[data-zoom],[data-full],[data-lv],[data-ltf],[data-lvsym],[data-evall],[data-filter],[data-g],[data-trade],[data-calm],[data-sigid],[data-close],[data-dec]');if(!el)return;var d=el.dataset;
+    var el=e.target.closest('[data-tab],[data-wd],[data-ak],[data-ad],[data-arch],[data-sk],[data-rules],[data-ct],[data-zoom],[data-full],[data-lv],[data-ltf],[data-lvsym],[data-evall],[data-filter],[data-g],[data-trade],[data-calm],[data-sigid],[data-close],[data-dec],[data-zi]');if(!el)return;var d=el.dataset;
     if(d.tab){['today','signals','invest','zvirka','archive'].forEach(function(t){$('tab-'+t).classList.toggle('hide',t!==d.tab)});document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b===el)});if(d.tab==='zvirka')loadZ();if(d.tab==='archive')loadA();window.scrollTo(0,0)}
     else if(d.wd!=null&&d.wd!==''&&el.closest('.wk2')){openDay(parseInt(d.wd,10))}
+    else if(d.zi!=null&&d.zi!==''){openZi(ZI[parseInt(d.zi,10)])}
     else if(d.ak){AK=d.ak;renderArchive()}
     else if(d.ad){AD=parseInt(d.ad,10);AR=null;loadA()}
     else if(d.arch){openArch(d.arch)}

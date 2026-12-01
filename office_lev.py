@@ -338,11 +338,23 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
 _ZK = {"SL": "sl", "TP": "tp", "TP1": "tp", "TP3": "tp", "TIME": "time", "TIMEOUT": "time", "OPEN": "open", "SENT": "open"}
 
 
-def _zi(sym: str, dr: str, k: str, v: Optional[float], ts: Any) -> Dict[str, Any]:
-    """Рядок монети у Звірці: «01.12 SOL LONG · Stop Loss · −$10»."""
+def _zi(sym: str, dr: str, k: str, v: Optional[float], ts: Any, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Рядок монети у Звірці: «01.12 SOL LONG · Stop Loss · −$10» (+ чому і деталі для натискання)."""
     try: at = _dm(float(ts))[:5]
     except Exception: at = "—"
-    return {"c": str(sym).replace("USDT", ""), "d": dr, "k": k, "usd": None if v is None else round(float(v), 1), "at": at}
+    return dict({"c": str(sym).replace("USDT", ""), "d": dr, "k": k, "usd": None if v is None else round(float(v), 1), "at": at}, **(extra or {}))
+
+
+def _promise(strat: str, k: str, why: str) -> str:
+    """Що обіцяла історія для цього правила (журнали CJ, CM, CO, CP, CQ, 528)."""
+    if k == "top": return "На історії найкращий набір правил: +$352 на місяць при просадці 26% депозиту, проти +$268 і 62%, якщо брати все (журнал CP)."
+    if strat == "ІНТРАДЕЙ" and "біткоїн" in why: return "На історії такі сигнали давали −$2,70 на сигнал (у мінусі всі 3 роки)."
+    if strat == "ІНТРАДЕЙ": return "На історії −$2,60 на сигнал, коли 4+ монети разом, і −$3,60, коли разом із біткоїном та ефіром."
+    if strat == "ВІДСКОК": return "На широкій історії відскоків −$1,03 на сигнал (решта −$0,29)."
+    if strat == "СВІНГ" and "біткоїн" in why: return "На історії +$0,90 на сигнал — слабше, ніж коли біткоїн за нас (+$1,90…+$2,40)."
+    if strat == "СВІНГ": return "На історії пн, вт, сб, нд — близько +$0,65 на сигнал; ср–пт — близько +$2,40. Без слабких днів просадка депозиту менша."
+    if strat == "ПРОБІЙ": return "На історії без пн, вт, сб, нд просадка депозиту менша (журнал CP)."
+    return ""
 
 
 def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[float] = None) -> Dict[str, Any]:
@@ -374,11 +386,14 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     muted = []
     try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
         for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа")):
-            rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
+            rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts, entry, sl, tp, exit_px FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
+            why = {"SW_HOT": "НЕ НАДІСЛАНО — перегрів: ціна вже дуже далеко від середньої в бік угоди. На історії −$1,11 на сигнал.",
+                   "SW_REP": "НЕ НАДІСЛАНО — повтор у той самий бік менше ніж за добу після Stop Loss цієї ж монети. На історії ≈ $0 на сигнал."}[kind]
             if rs:
                 closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
                 muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
-                              "items": [_zi(r[2], r[3], _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
+                              "items": [_zi(r[2], r[3], _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4],
+                                            {"why": why, "vk": "skip", "strat": "СВІНГ", "entry": _px(float(r[5])), "sl": _px(float(r[6])), "tp": _px(float(r[7])), "exit": _px(float(r[8])) if r[8] else None, "marks": []}) for r in rs[:60]]})
         rs = _fetchall(db, "SELECT status, r, symbol, side, entry_ts FROM mirror_shadow ORDER BY entry_ts DESC", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
         rs = [r for r in rs if r[0] in ("OPEN", "SL", "TP", "TIME")]
         if rs:
@@ -388,26 +403,39 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     except Exception:  # noqa: BLE001
         pass
     marked = []
-    try:                                            # позначки на картках (⭐ TOP / ⚠️ ПРОПУСТИТИ / ⛔ НЕ БРАТИ): скільки було і чим закінчились — чи праві позначки (прохання власниці 29.11.2026)
+    try:                                            # правила-позначки (⭐ TOP / ⚠️ ПРОПУСТИТИ / ⛔ НЕ БРАТИ): чому, що обіцяла історія і чи правило ще працює наживо (прохання власниці 01.12.2026)
         import office_marks as _mk
-        g: Dict[tuple, Dict[str, Any]] = {}
+        g: Dict[tuple, Dict[str, Any]] = {}; base: Dict[str, List[float]] = {}; rest: Dict[str, List[float]] = {}
         for d in _rows(db, now - 90 * 86400):
             if "ENTRY" not in d["ev"] or d["status"] not in ("SL", "TP1", "TP3", "TIMEOUT", "SENT"): continue
-            vd = _mk.verdict(d, _hyp(d))
-            if not vd: continue
-            k = (_strat(d["sig_id"]), vd[0]); x = g.setdefault(k, {"strat": k[0], "k": vd[0], "n": 0, "closed": 0, "usd": 0.0, "open": 0, "open_usd": 0.0, "since": d["created_ts"], "items": []})
-            x["n"] += 1; v = None
+            hy = _hyp(d); ms = _mk.signal_marks(d, hy); vd = _mk.verdict(d, hy, ms); st = _strat(d["sig_id"]); v = None
+            e, sl = float(d["entry"]), float(d["sl"]); side = 1 if d["direction"] == "LONG" else -1
             if d["status"] == "SENT":
-                p = prices.get(d["symbol"]); e, sl = float(d["entry"]), float(d["sl"])
-                x["open"] += 1
-                if p is not None and abs(e - sl) > 0: v = R * (1 if d["direction"] == "LONG" else -1) * (p - e) / abs(e - sl); x["open_usd"] += v
-            else:
-                v = _res(d, R)
-                if v is not None: x["closed"] += 1; x["usd"] += v
-            x["items"].insert(0, _zi(d["symbol"], d["direction"], _ZK.get(d["status"], "open"), v, d["created_ts"]))
-        order = {"top": 0, "skip": 1, "stop": 2}
+                p = prices.get(d["symbol"])
+                if p is not None and abs(e - sl) > 0: v = R * side * (p - e) / abs(e - sl)
+            else: v = _res(d, R)
+            closed = d["status"] != "SENT" and v is not None
+            if closed and (not vd or vd[0] == "top"): base.setdefault(st, []).append(v)            # «радили брати» (TOP або без позначки)
+            if closed and (not vd or vd[0] != "top"): rest.setdefault(st, []).append(v)            # для TOP: усе, що не TOP
+            if not vd: continue
+            k = (st, vd[0], vd[1]); x = g.setdefault(k, {"strat": st, "k": vd[0], "why": vd[1], "n": 0, "closed": 0, "usd": 0.0, "open": 0, "open_usd": 0.0, "items": []})
+            x["n"] += 1
+            if d["status"] == "SENT":
+                x["open"] += 1; x["open_usd"] += v or 0.0
+            elif closed: x["closed"] += 1; x["usd"] += v
+            g_ = geo(d); ex = (g_.get("out") or {}).get("px")
+            x["items"].insert(0, _zi(d["symbol"], d["direction"], _ZK.get(d["status"], "open"), v, d["created_ts"],
+                                     {"why": vd[1], "vk": vd[0], "strat": st, "entry": _px(e), "sl": _px(sl), "tp": _px(d["tp"]) if d.get("tp") else "—", "exit": _px(float(ex)) if ex else None,
+                                      "marks": [{"t": m["ico"] + " " + _mk.ST_ICON[m["st"]] + " " + m["title"], "h": m.get("hist", "")} for m in ms]}))
+        order = {"top": 0, "skip": 1, "stop": 2}; NEED = 20
         for x in sorted(g.values(), key=lambda v: (v["strat"], order.get(v["k"], 9))):
-            x.update(usd=round(x["usd"], 0), open_usd=round(x["open_usd"], 0), since=_dm(x["since"])); marked.append(x)
-    except Exception:  # noqa: BLE001
-        pass
+            cmp_ = (rest if x["k"] == "top" else base).get(x["strat"], [])
+            avg = x["usd"] / x["closed"] if x["closed"] else None; cavg = sum(cmp_) / len(cmp_) if cmp_ else None
+            if x["closed"] < NEED or len(cmp_) < NEED: stt, txt = "wait", f"Мало даних: закрито {x['closed']} з {NEED} потрібних. Рахуємо далі."
+            elif (avg > cavg) if x["k"] == "top" else (avg < cavg): stt, txt = "ok", "✅ Правило працює: " + ("TOP наживо кращі за решту." if x["k"] == "top" else "пропущені наживо гірші за ті, що радили брати.")
+            else: stt, txt = "bad", "⚠️ Перевірити правило: " + ("TOP наживо НЕ кращі за решту." if x["k"] == "top" else "пропущені наживо НЕ гірші за взяті — можливо, правило більше не працює.")
+            x.update(usd=round(x["usd"], 0), open_usd=round(x["open_usd"], 0), avg=None if avg is None else round(avg, 2), cmp_avg=None if cavg is None else round(cavg, 2), cmp_n=len(cmp_),
+                     cmp_name="решта" if x["k"] == "top" else "радили брати", promise=_promise(x["strat"], x["k"], x["why"]), status=stt, status_text=txt); marked.append(x)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[lev] zvirka marks: {type(exc).__name__}: {exc}", flush=True)
     return {"ok": True, "updated": _hm(now), "risk": R, "rows": out, "muted": muted, "marked": marked}
