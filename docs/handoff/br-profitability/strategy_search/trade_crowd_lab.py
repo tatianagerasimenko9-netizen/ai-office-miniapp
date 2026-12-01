@@ -10,6 +10,8 @@
   A тримати як є · B закрити все за p · C закрити половину за p, решту тримати · D закрити половину за p, Stop Loss решти — у вхід ·
   E докупити: друга угода за p, Stop Loss і Take Profit — ті самі ціни, ризик $10 від p.
   Усі варіанти рахуються на тих самих годинних свічках (стоп першим у спірній годині), до того самого кінця строку угоди. Ризик $10, комісія 0,10% (для E — окремо за докупівлю).
+ДОПОВНЕННЯ 1 (01.12.2026, після першого запуску; записано ДО другого): КОНТРОЛЬ для E — та сама докупівля, але у ВИПАДКОВУ годину, поки угода жива
+  (для кожної угоди з подією — випадкова година між входом і кінцем угоди, зерно 7). «Докупівля після події працює» = докупівля після події краща за випадкову в кожному році (n ≥ 50).
 «КРАЩЕ» = більше $ на угоду з подією, ніж A, у КОЖНОМУ році з n ≥ 50. Окремо: як угоди з подією закінчуються порівняно з угодами без події (тримання).
 Використання: trade_crowd_lab.py ROWS_DIR"""
 import io, os, sys, zipfile, urllib.request, urllib.error, time, datetime as dt
@@ -79,7 +81,7 @@ def sim(H, L, C, i0, i1, sd, e, sl, tp, risk=None):
     return sd * (C[i1 - 1] - e) / risk if i1 > i0 else 0.0
 
 
-rows = []
+rows = []; RNG = np.random.default_rng(7)
 for r in X.itertuples(index=False):
     k = K.get(r.sym); m = M.get(r.sym)
     if k is None or m is None: continue
@@ -104,15 +106,17 @@ for r in X.itertuples(index=False):
         if len(ev) == 2: break
     for kind in ("за", "проти"):
         j = ev.get(kind)
-        if j is None: rows.append((r.strat, r.year, kind, 0, A0, np.nan, np.nan, np.nan, np.nan, r.rp, np.nan)); continue
+        if j is None: rows.append((r.strat, r.year, kind, 0, A0, np.nan, np.nan, np.nan, np.nan, r.rp, np.nan, np.nan, np.nan)); continue
         p = C[j]; rB = sd * (p - e) / risk
         rest = sim(H, L, C, j + 1, i1, sd, e, sl, tp)                        # A з моменту події = rest
         be = sim(H, L, C, j + 1, i1, sd, e, e, tp, risk) if sd * (p - e) > 0 else rest     # стоп у вхід (лише коли в плюсі; інакше без змін)
         add_risk = sd * (p - sl); rE = sim(H, L, C, j + 1, i1, sd, p, sl, tp) if add_risk > 0 and sd * (tp - p) > 0 else np.nan
-        rows.append((r.strat, r.year, kind, 1, rest, rB, 0.5 * rB + 0.5 * rest, 0.5 * rB + 0.5 * be, rE, r.rp, add_risk / p if add_risk > 0 else np.nan))
-D = pd.DataFrame(rows, columns=["strat", "year", "kind", "ev", "A", "B", "C", "D", "E", "rp", "rp2"])
+        jr = int(RNG.integers(i0, end)) if end > i0 else j; pr = C[jr]; ar = sd * (pr - sl)
+        rR = sim(H, L, C, jr + 1, i1, sd, pr, sl, tp) if ar > 0 and sd * (tp - pr) > 0 else np.nan
+        rows.append((r.strat, r.year, kind, 1, rest, rB, 0.5 * rB + 0.5 * rest, 0.5 * rB + 0.5 * be, rE, r.rp, add_risk / p if add_risk > 0 else np.nan, rR, ar / pr if ar > 0 else np.nan))
+D = pd.DataFrame(rows, columns=["strat", "year", "kind", "ev", "A", "B", "C", "D", "E", "rp", "rp2", "Rr", "rp3"])
 for c in ("A", "B", "C", "D"): D["u" + c] = 10 * (D[c] - FEE / D.rp)
-D["uE"] = D.uA + 10 * (D.E - FEE / D.rp2)
+D["uE"] = D.uA + 10 * (D.E - FEE / D.rp2); D["add"] = 10 * (D.E - FEE / D.rp2); D["addR"] = 10 * (D.Rr - FEE / D.rp3)
 print("\nВІДКРИТИЙ СВІНГ / ПРОБІЙ І НАТОВП. $ на угоду з подією при ризику $10, комісія 0,10%. Роки — лише з n ≥ 50.")
 NM = {"uA": "A тримати як є", "uB": "B закрити все", "uC": "C закрити половину", "uD": "D половину закрити, решта без ризику", "uE": "E докупити ще $10 ризику"}
 for strat in ("СВІНГ", "ПРОБІЙ"):
@@ -127,3 +131,6 @@ for strat in ("СВІНГ", "ПРОБІЙ"):
             x = Ev[c].dropna(); by = [Ev[Ev.year == y][c].dropna().mean() for y in ys]
             tag = "   <<< КРАЩЕ за «тримати» в кожному році" if c != "uA" and ys and all(a > b for a, b in zip(by, base)) else ""
             print(f"  {NM[c]:40s} ${x.mean():+.2f} · по роках: " + " | ".join(f"{y}: {v:+.2f}" for y, v in zip(ys, by)) + tag)
+        a1 = [Ev[Ev.year == y]["add"].dropna().mean() for y in ys]; a2 = [Ev[Ev.year == y]["addR"].dropna().mean() for y in ys]
+        tag = "   <<< ДОКУПІВЛЯ ПІСЛЯ ПОДІЇ КРАЩА ЗА ВИПАДКОВУ в кожному році" if ys and all(a > b for a, b in zip(a1, a2)) else ""
+        print(f"  сама докупівля після події: ${Ev['add'].mean():+.2f} · у випадкову годину (контроль): ${Ev['addR'].mean():+.2f} · по роках: " + " | ".join(f"{y}: {a:+.2f} / {b:+.2f}" for y, a, b in zip(ys, a1, a2)) + tag)
