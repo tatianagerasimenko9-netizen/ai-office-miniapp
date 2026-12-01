@@ -404,6 +404,26 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                           "items": [_zi(r[2], "LONG" if int(r[3]) > 0 else "SHORT", _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
     except Exception:  # noqa: BLE001
         pass
+    try:
+        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1 ORDER BY created_ts DESC", ())   # ІНТРАДЕЙ «натовп дуже за нас» — не надіслано (журнал CS)
+        if rs:
+            tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
+            why = "НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує."
+            its = []; closed = []
+            for sid, sym, dr, e, sl, tj, st, cts in rs:
+                side = 1 if dr == "LONG" else -1; risk = abs(e - sl); v = None
+                if risk <= 0: continue
+                try: tp = float((json.loads(tj) or [{}])[0].get("p"))
+                except Exception: tp = None
+                if st == "SL": v = -R
+                elif st in ("TP1", "TP3") and tp: v = R * abs(tp - e) / risk
+                elif st == "TIMEOUT" and tout.get(sid) is not None: v = R * side * (float(tout[sid]) - e) / risk
+                elif st == "SENT" and prices.get(sym) is not None: v = R * side * (prices[sym] - e) / risk
+                if v is not None and st != "SENT": closed.append(v)
+                its.append(_zi(sym, dr, _ZK.get(st, "open"), v, cts, {"why": why, "vk": "skip", "strat": "ІНТРАДЕЙ", "entry": _px(e), "sl": _px(sl), "tp": _px(tp) if tp else "—", "exit": None, "marks": []}))
+            muted.append({"name": "натовп дуже за нас", "strat": "ІНТРАДЕЙ", "n": len(its), "closed": len(closed), "usd": round(sum(closed), 1), "open": len(its) - len(closed), "items": its[:60]})
+    except Exception:  # noqa: BLE001
+        pass
     marked = []
     try:                                            # правила-позначки (⭐ TOP / ⚠️ ПРОПУСТИТИ / ⛔ НЕ БРАТИ): чому, що обіцяла історія і чи правило ще працює наживо (прохання власниці 01.12.2026)
         import office_marks as _mk
