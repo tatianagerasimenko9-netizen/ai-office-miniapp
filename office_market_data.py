@@ -472,8 +472,12 @@ def _parse_klines(data: Any) -> List[Dict[str, Any]]:
         if not isinstance(row, list) or len(row) < 6:
             continue
         ts_ms = int(row[0])
-        out.append({"open": float(row[1]), "high": float(row[2]), "low": float(row[3]), "close": float(row[4]),
-                    "volume": float(row[5]), "ts": datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).isoformat()})
+        d = {"open": float(row[1]), "high": float(row[2]), "low": float(row[3]), "close": float(row[4]),
+             "volume": float(row[5]), "ts": datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).isoformat()}
+        if len(row) >= 10:
+            try: d["taker_buy"] = float(row[9])      # «хто тисне»: об'єм ринкових покупок (Binance kline[9])
+            except (TypeError, ValueError): pass
+        out.append(d)
     return out
 
 

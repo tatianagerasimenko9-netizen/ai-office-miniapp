@@ -449,7 +449,7 @@ async def monitor(db: str, send: Callable, fetch: Callable, send_image: Callable
                     print(f"[td-remind] {type(exc).__name__}: {exc}", flush=True)
                 try:                    # живий аналітик: нагадування про дію («зафіксуйте половину»), рішення власниці 29.11.2026
                     import office_advice as _adv
-                    await asyncio.to_thread(_adv.step, db, fetch)
+                    await asyncio.to_thread(_adv.step_all, db, fetch)
                     await _adv.deliver(db, send)
                 except Exception as exc:
                     print(f"[advice] {type(exc).__name__}: {exc}", flush=True)
