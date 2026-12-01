@@ -648,9 +648,10 @@ async def send_via_bot_api(
     reply_markup: Optional[Dict[str, Any]] = None,
     retries: int = 0,
     timeout_sec: Optional[float] = None,
+    parse_mode: Optional[str] = None,
 ) -> tuple[bool, str, Optional[int]]:
     """
-    Send via Bot API without parse_mode.
+    Send via Bot API without parse_mode (parse_mode — лише для заздалегідь екранованого HTML, напр. порад аналітика).
 
     Reason: our desk messages often include characters that break Telegram Markdown parsing.
     Plain text is the most reliable mode for multi-bot delivery.
@@ -664,6 +665,8 @@ async def send_via_bot_api(
     if reply_to_message_id:
         payload["reply_to_message_id"] = int(reply_to_message_id)
         payload["allow_sending_without_reply"] = True          # якщо сигнал видалили — усе одно надіслати
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
     if message_thread_id:
         payload["message_thread_id"] = int(message_thread_id)
     if reply_markup is not None:
@@ -2820,6 +2823,7 @@ async def run() -> None:
         scenario_id: str = "",
         link_scenario_id: str = "",
         markup: Optional[Dict[str, Any]] = None,
+        parse_mode: Optional[str] = None,
     ) -> Optional[int]:
         if not skip_gate:
             tg = gate_outbound_telegram(
@@ -2867,7 +2871,7 @@ async def run() -> None:
             async def _api(tok: str, rt: Optional[int]) -> Tuple[bool, str, Optional[int]]:
                 """Bot API через ідемпотентну доставку: неоднозначний таймаут не дає запасної копії (звірка/утримання)."""
                 async def _a() -> Tuple[bool, str, Optional[int]]:
-                    return await send_via_bot_api(bot_http, tok, office_chat_id, text_part, reply_to_message_id=rt, message_thread_id=thread_id, reply_markup=btn_markup, **_rel)
+                    return await send_via_bot_api(bot_http, tok, office_chat_id, text_part, reply_to_message_id=rt, message_thread_id=thread_id, reply_markup=btn_markup, parse_mode=parse_mode, **_rel)
 
                 out = await _ledger.deliver(_dkey, _a, lambda t0: _reconcile_msg(text_part, t0))
                 if out.reconciled or out.suppressed or out.resent_unverified or out.ambiguous:
@@ -2915,7 +2919,7 @@ async def run() -> None:
                     return None
                 print(f"[relay][WARN] fallback bot-send failed: {reason} (trying Telethon client)")
             telethon_reply = reply_to if reply_to is not None else thread_id
-            sent = await client.send_message(office_entity, text_part[:3900], reply_to=telethon_reply)
+            sent = await (client.send_message(office_entity, text_part[:3900], reply_to=telethon_reply, parse_mode="html") if parse_mode == "HTML" else client.send_message(office_entity, text_part[:3900], reply_to=telethon_reply))
             _note_out(getattr(sent, "id", None))
             try:
                 return int(getattr(sent, "id", 0) or 0) or None
@@ -7778,11 +7782,12 @@ EV позитивне: {prob.get('ev_positive', '')}
     # B&R: окремий LIVE потік спостережень (не Office2 READY, не ордери).
     # Доставка лише при BR_LIVE_TG=1; незалежні DB/номери/події.
     async def _send_br_observation(message: str, *, reply_to: Optional[int] = None,
-                                   symbol: str = "", direction: str = "", markup: Optional[Dict[str, Any]] = None) -> Optional[int]:
+                                   symbol: str = "", direction: str = "", markup: Optional[Dict[str, Any]] = None,
+                                   parse_mode: Optional[str] = None) -> Optional[int]:
         return await send_office(
             message, reply_to_message_id=reply_to, stream="general",
             intent="BR_LIVE_EXPERIMENT", event_type=EVENT_TRADE_UPDATE,
-            symbol=symbol, direction=direction, skip_gate=True, markup=markup,
+            symbol=symbol, direction=direction, skip_gate=True, markup=markup, parse_mode=parse_mode,
         )
 
     async def _send_br_preview(path: str, caption: str, row: dict) -> Optional[int]:
