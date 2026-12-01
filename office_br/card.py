@@ -119,7 +119,7 @@ def build_td_card(row: Dict[str, Any]) -> str:
     pc = lambda p: f"{abs(p - entry) / entry * 100:.2f}".replace(".", ",")
     hy = _td_hyp(row)
     L = [
-        f"{strat(row)[1]} {strat(row)[0]} №{int(row['seq'])} · {sym} {'▲ LONG' if d == 'LONG' else '▼ SHORT'}",
+        f"{strat(row)[1]} {strat(row)[0]} №{int(row['seq'])} · {sym} {'📈 LONG' if d == 'LONG' else '📉 SHORT'}",
         f"💰 Сума ${usd_fmt(td_size(row))}",
         f"🟡 Вхід {_n(entry, sym)} (ліміт)",
         f"🔴 Стоп {_n(sl, sym)} · −{pc(sl)}% = −$10",
@@ -164,7 +164,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     plain = lambda x: re.sub(r"[\s\u00a0\u202f]", "", _n(x, sym)).replace(",", ".")
     tg = json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets") or []
     L = [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",
-         ("🟩 <b>LONG ▲</b>" if d == "LONG" else "🟥 <b>SHORT ▼</b>"),                      # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
+         ("📈 <b>LONG</b>" if d == "LONG" else "📉 <b>SHORT</b>"),                      # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
          f"🟡 Entry  <code>{plain(row['entry'])}</code> (ліміт)",
          f"🔴 Stop Loss  <code>{plain(row['sl'])}</code>"]
     if tg: L.append(f"🟢 Take Profit  <code>{plain(tg[0]['p'])}</code> (ліміт)")

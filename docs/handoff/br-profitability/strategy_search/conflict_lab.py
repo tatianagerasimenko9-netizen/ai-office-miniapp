@@ -10,6 +10,13 @@ B. СВІНГ, у якому з'явився ПЕРШИЙ протилежний
 D. (додано ДО запуску на реальних даних, після перевірки на випадковому блуканні, де «в кожному році» проходило випадково) — для всіх «КРАЩЕ/ГІРШЕ» ще й t ≥ 2:
    для A — різниця з «немає» (Welch), для B — парна різниця з «тримати» (для докупівлі — з випадковою докупівлею).
 C. Контроль для B: та сама дія у випадковий момент тієї самої угоди СВІНГ (зерно 7).
+E. ДОПОВНЕННЯ (01.12.2026, власниця: «пересидіти інтрадей — свінг потім іде до цілі? або закрити половину свінга, поторгувати інтрадей і довідкрити свінг — покрути»). Записано ДО запуску.
+   Лише СВІНГ, у якому з'явився ПЕРШИЙ протилежний ІНТРАДЕЙ. Ціна дії — закриття 15-хвилинки перед сигналом ІНТРАДЕЙ; кінець ІНТРАДЕЙ — його ціль / стоп / 48 год.
+   V0 тримати СВІНГ, ІНТРАДЕЙ не брати · V1 закрити СВІНГ · V2 закрити половину СВІНГ · V3 тримати СВІНГ і взяти ІНТРАДЕЙ ($10 ризику) ·
+   V4 закрити половину СВІНГ, взяти ІНТРАДЕЙ; після кінця ІНТРАДЕЙ довідкрити половину СВІНГ за ціною на той момент (ті самі SL і TP СВІНГ, ризик $5), якщо ціна ще між SL і TP ·
+   V5 закрити весь СВІНГ, взяти ІНТРАДЕЙ; після кінця ІНТРАДЕЙ відкрити СВІНГ знову (ризик $10) за тих самих умов.
+   Окремо: як часто СВІНГ після протилежного ІНТРАДЕЙ доходить до своєї цілі / стопа; як часто сам протилежний ІНТРАДЕЙ дійшов до цілі.
+   $ — сума всіх частин на один випадок; комісія 0,10% за кожен вхід. «КРАЩЕ» = більше за V0 у кожному році (n ≥ 50) і t ≥ 2 (парна різниця).
 Використання: conflict_lab.py CANDLES_DIR TD_SIG.csv ROWS_DIR"""
 import os, sys
 import numpy as np, pandas as pd
@@ -26,7 +33,17 @@ def run(H, L, C, i0, i1, sd, e, sl, tp, risk=None):
     j = min(i1, len(C)) - 1; return sd * (C[j] - e) / risk
 
 
-A_ = []; B_ = []
+def run2(H, L, C, i0, i1, sd, e, sl, tp, risk=None):
+    """→ (R, індекс кінця, як закінчилась: 'tp' / 'sl' / 'time')."""
+    risk = sd * (e - sl) if risk is None else risk
+    for j in range(i0, min(i1, len(C))):
+        if (L[j] <= sl) if sd > 0 else (H[j] >= sl): return sd * (sl - e) / risk, j, "sl"
+        if (H[j] >= tp) if sd > 0 else (L[j] <= tp): return sd * (tp - e) / risk, j, "tp"
+    j = min(i1, len(C)) - 1; return sd * (C[j] - e) / risk, j, "time"
+
+
+A_ = []; B_ = []; E_ = []
+TDQ = {s_: g_.sort_values("ts").reset_index(drop=True) for s_, g_ in TD.groupby("sym")}
 for sym, G in TD.groupby("sym"):
     try: d = pd.read_csv(f"{CD}/{sym}/15m.csv", usecols=["open_time", "high", "low", "close"]).drop_duplicates("open_time").sort_values("open_time")
     except Exception: continue
@@ -60,6 +77,18 @@ for sym, G in TD.groupby("sym"):
                 fee2 = FEE * p / (sd * (p - sl)) if sd * (p - sl) > 0 else np.nan
                 out["hold" + tag] = 10 * hold; out["close" + tag] = 10 * close; out["half" + tag] = 5 * (hold + close); out["add" + tag] = 10 * (add - fee2) if add == add else np.nan
             B_.append(dict(y=pd.Timestamp(w.ts, unit="s").year, kind=kind, **out))
+            if kind == "протилежний":
+                q = TDQ[sym][TDQ[sym].ts == tts[k[0]]].iloc[0]
+                tsd_ = int(q.side); trisk = tsd_ * (q.e - q.sl)
+                if trisk <= 0: continue
+                rt, je, how_t = run2(H, L, C, j, j + W48, tsd_, q.e, q.sl, q.tp); ut = 10 * (rt - FEE * q.e / trisk)
+                p = C[j - 1]; feeS = FEE * e / risk
+                Rh, _, how_s = run2(H, L, C, j, i1, sd, e, sl, tp, risk)
+                hold = 10 * Rh; close = 10 * sd * (p - e) / risk
+                p2 = C[je]; ok2 = sd * (p2 - sl) > 0 and sd * (tp - p2) > 0 and je + 1 < i1
+                re = 10 * (run2(H, L, C, je + 1, i1, sd, p2, sl, tp)[0] - FEE * p2 / (sd * (p2 - sl))) if ok2 else 0.0   # нова угода СВІНГ, ризик $10 від p2
+                E_.append(dict(y=pd.Timestamp(w.ts, unit="s").year, how_s=how_s, how_t=how_t,
+                               V0=hold, V1=close, V2=0.5 * (hold + close), V3=hold + ut, V4=0.5 * close + ut + 0.5 * re, V5=close + ut + re))
 A = pd.DataFrame(A_, columns=["y", "st", "u"]); B = pd.DataFrame(B_); ys = sorted(A.y.unique())
 print(f"A. ІНТРАДЕЙ ({len(A)} сигналів) за станом СВІНГ на тій самій монеті. $ на сигнал при ризику $10, комісія 0,10%.")
 base = {y: A[(A.y == y) & (A.st == "немає")].u.mean() for y in ys}
@@ -84,3 +113,18 @@ for kind, acts in (("протилежний", ("hold", "close", "half")), ("в �
         if a in ("close", "half") and yy and tp_ >= 2 and all(x > h for x, h in zip(by, bh)): tag = "   <<< КРАЩЕ за «тримати» в кожному році"
         if a == "add" and yy and tp_ >= 2 and all(x > 0 and x > r for x, r in zip(by, br)): tag = "   <<< ДОКУПІВЛЯ В ПЛЮСІ І КРАЩА ЗА ВИПАДКОВУ в кожному році"
         print(f"  {NM[a]:42s} ${v.mean():+.2f} (випадково {vr.mean():+.2f}) · t={tp_:+.1f} · по роках: " + " | ".join(f"{y}: {x:+.2f} ({r:+.2f})" for y, x, r in zip(yy, by, br)) + tag)
+
+
+E = pd.DataFrame(E_)
+if len(E):
+    ye = [y for y in sorted(E.y.unique()) if (E.y == y).sum() >= 50]
+    print(f"\nE. СВІНГ + перший протилежний ІНТРАДЕЙ: {len(E)} випадків. $ на випадок (усі частини разом), ризик $10, комісія 0,10%.")
+    print(f"  Як закінчився СВІНГ, якщо його тримати: ціль {100*(E.how_s == 'tp').mean():.0f}% · стоп {100*(E.how_s == 'sl').mean():.0f}% · за часом {100*(E.how_s == 'time').mean():.0f}%")
+    print(f"  Як закінчився протилежний ІНТРАДЕЙ: ціль {100*(E.how_t == 'tp').mean():.0f}% · стоп {100*(E.how_t == 'sl').mean():.0f}% · за часом {100*(E.how_t == 'time').mean():.0f}%")
+    NM = {"V0": "тримати СВІНГ, ІНТРАДЕЙ не брати", "V1": "закрити СВІНГ", "V2": "закрити половину СВІНГ", "V3": "тримати СВІНГ + взяти ІНТРАДЕЙ",
+          "V4": "половину СВІНГ закрити + ІНТРАДЕЙ + довідкрити половину", "V5": "закрити СВІНГ + ІНТРАДЕЙ + відкрити СВІНГ знову"}
+    for c, nm in NM.items():
+        dd = E[c] - E.V0; tt = dd.mean() / (dd.std() / np.sqrt(len(dd))) if c != "V0" and dd.std() > 0 else 0.0
+        by = [E[E.y == y][c].mean() for y in ye]; b0 = [E[E.y == y].V0.mean() for y in ye]
+        tag = "   <<< КРАЩЕ за «тримати» в кожному році" if c != "V0" and tt >= 2 and ye and all(a > b for a, b in zip(by, b0)) else ""
+        print(f"  {nm:58s} ${E[c].mean():+.2f} (t={tt:+.1f}) · по роках: " + " | ".join(f"{y}: {v:+.2f}" for y, v in zip(ye, by)) + tag)

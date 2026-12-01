@@ -314,7 +314,7 @@ _ICO = {"ІНТРАДЕЙ": "🟨", "СВІНГ": "🟦", "ПРОБІЙ": "⚡",
 
 
 def _dir(d: str) -> str:
-    return "🟩 <b>LONG ▲</b>" if d == "LONG" else "🟥 <b>SHORT ▼</b>"
+    return "📈 <b>LONG</b>" if d == "LONG" else "📉 <b>SHORT</b>"    # вибір власниці 01.12.2026 (варіант А)
 
 
 def tg_text(db: str, kind: str, items: Any) -> Tuple[str, Optional[int]]:
@@ -335,7 +335,7 @@ def tg_text(db: str, kind: str, items: Any) -> Tuple[str, Optional[int]]:
         rows = []; mid = None
         for x in items[:12]:
             g = _sig(db, x.get("sig_id", "")) or {}; st = g.get("strat") or x.get("strat", "")
-            rows.append(f"{_ICO.get(st, '▪️')} {_h.escape(st)} №{g.get('seq', '')} · {_h.escape(x['sym'])} {'▲' if x['dir'] == 'LONG' else '▼'} · <b>+${x['usd']:.0f}</b>")
+            rows.append(f"{_ICO.get(st, '▪️')} {_h.escape(st)} №{g.get('seq', '')} · {_h.escape(x['sym'])} {'📈' if x['dir'] == 'LONG' else '📉'} · <b>+${x['usd']:.0f}</b>")
             if len(items) == 1: mid = g.get("msg_id")
         return "⚠️ <b>ЗАКРИТИ ПОЛОВИНУ</b>\n" + "\n".join(rows) + "\nРешту тримати · SL і TP не міняти", mid
     return "", None
