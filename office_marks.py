@@ -297,6 +297,11 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
                 out.append({"ico": "👥", "st": "warn", "title": "Разом із біткоїном та ефіром — весь ринок смикнувся одразу. Пропустити.", "hist": "На історії в середньому −$3,60 на сигнал при ризику $10. Обережно."})
             elif n >= 2:
                 out.append({"ico": "👥", "st": "ok", "title": f"Разом {n} {w} в один бік. Брати.", "hist": "На історії в середньому +$2,50 на сигнал при ризику $10."})
+        tk = (hy or {}).get("tk1h")
+        if tk is not None and sid.startswith("TD|"):                       # «хто тисне» за годину до сигналу (журнал CS; згода власниці 01.12.2026)
+            share = float(tk) if d == "LONG" else 1.0 - float(tk); who = "Покупці" if d == "LONG" else "Продавці"
+            if share >= 0.5: out.append({"ico": "👊", "st": "ok", "title": f"{who} тиснуть у наш бік ({100 * share:.0f}% угод за годину). Брати.", "hist": "На історії в середньому +$1,29 на сигнал при ризику $10 (решта +$0,32)."})
+            else: out.append({"ico": "👊", "st": "warn", "title": f"{who} тиснуть проти нас ({100 * share:.0f}% угод за годину на наш бік). Брати можна, але сигнал слабший.", "hist": "На історії в середньому +$0,35 на сигнал при ризику $10 (сильніші — +$1,29)."})
     except Exception:  # noqa: BLE001
         pass
     return out

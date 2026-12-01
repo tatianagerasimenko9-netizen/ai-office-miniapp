@@ -163,6 +163,28 @@ def crowd_mute(direction: str, ls: Any) -> bool:
     return v > CROWD_LONG if direction == "LONG" else v < CROWD_SHORT
 
 
+def mute_reason(row: dict, hyp: dict) -> Optional[str]:
+    """Рішення власниці 01.12.2026: ІНТРАДЕЙ, які Офіс радить НЕ брати, не надсилати — тихо записати й вести (Звірка перевіряє, чи правило ще працює):
+    BTC   — біткоїн за добу проти нас більш ніж на 2% (−$2,70 на сигнал; TD_MUTE_BTC=0 — надсилати);
+    PACK  — 4+ монет разом або разом із BTC та ETH (−$2,60…−$3,60; TD_MUTE_PACK=0);
+    CROWD — натовп дуже за нас (−$0,77; TD_MUTE_CROWD=0)."""
+    import os
+    on = lambda k: os.getenv(k, "1").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        import office_marks as _mk
+        vd = _mk.verdict(row, hyp)
+        if vd and vd[0] == "stop" and on("TD_MUTE_BTC"): return "BTC"
+        if vd and vd[0] == "skip" and on("TD_MUTE_PACK"): return "PACK"
+    except Exception:  # noqa: BLE001
+        pass
+    return "CROWD" if crowd_mute(row["direction"], hyp.get("ls")) else None
+
+
+MUTE_WHY = {"BTC": "НЕ НАДІСЛАНО — біткоїн за добу проти нас більш ніж на 2%",
+            "PACK": "НЕ НАДІСЛАНО — прийшло багато монет одразу, весь ринок смикнувся",
+            "CROWD": "НЕ НАДІСЛАНО — натовп уже дуже в наш бік, ціна часто розвертається"}
+
+
 def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[float] = None) -> Optional[str]:
     from office_bridge import _execute, _fetchone
     sid = f"TD|{cand['symbol']}|{cand['direction']}|{int(res['confirm_ts'])}"
@@ -194,9 +216,10 @@ def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[floa
         if _lk: hyp["links"] = _lk
     except Exception:  # noqa: BLE001
         pass
-    if crowd_mute(cand["direction"], hyp.get("ls")):
-        hyp["mute"] = "CROWD"; seq = 0                                                    # не надсилаємо, номер не займаємо (рішення власниці 01.12.2026)
-        print(f"[td] {sid}: натовп дуже за нас (ls={hyp.get('ls')}) — не надсилаємо, тихий запис", flush=True)
+    _mute = mute_reason({"sig_id": sid, "symbol": cand["symbol"], "direction": cand["direction"], "created_ts": now}, hyp)
+    if _mute:
+        hyp["mute"] = _mute; seq = 0                                                      # не надсилаємо, номер не займаємо (рішення власниці 01.12.2026)
+        print(f"[td] {sid}: {_mute} — не надсилаємо, тихий запис", flush=True)
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, cand["symbol"], cand["direction"], cand["h1_entry"], cand["h1_ts"], cand["h1_close_ts"], res["confirm_ts"], res["entry"], res["sl"],
               json.dumps([{"p": res["tp"], "src": "TD"}]), json.dumps(hyp, default=str), now, "NEW"))

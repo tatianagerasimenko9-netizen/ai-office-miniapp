@@ -137,11 +137,12 @@ def _res(d: Dict[str, Any], R: float) -> Optional[float]:
     return None
 
 
-def _rows(db: str, since: float) -> List[Dict[str, Any]]:
+def _rows(db: str, since: float, silent: bool = False) -> List[Dict[str, Any]]:
+    """silent=True — разом із тихими (не надісланими) сигналами: лише для Звірки."""
     from office_bridge import _fetchall
     cols = "sig_id, seq, symbol, direction, entry, sl, targets_json, hyp_json, created_ts, status"
     out = []
-    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%') AND (msg_id IS NULL OR msg_id <> -1) AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
+    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%') " + ("" if silent else " AND (msg_id IS NULL OR msg_id <> -1)") + " AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
         d = dict(zip(cols.split(", "), r))
         try: d["tp"] = float((json.loads(d["targets_json"]) or [{}])[0].get("p"))
         except Exception: d["tp"] = None
@@ -348,6 +349,7 @@ def _zi(sym: str, dr: str, k: str, v: Optional[float], ts: Any, extra: Optional[
 def _promise(strat: str, k: str, why: str) -> str:
     """Що обіцяла історія для цього правила (журнали CJ, CM, CO, CP, CQ, 528)."""
     if k == "top": return "На історії найкращий набір правил: +$352 на місяць при просадці 26% депозиту, проти +$268 і 62%, якщо брати все (журнал CP)."
+    if strat == "ІНТРАДЕЙ" and "натовп" in why: return "На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує. Не надсилається з 01.12.2026."
     if strat == "ІНТРАДЕЙ" and "біткоїн" in why: return "На історії такі сигнали давали −$2,70 на сигнал (у мінусі всі 3 роки)."
     if strat == "ІНТРАДЕЙ": return "На історії −$2,60 на сигнал, коли 4+ монети разом, і −$3,60, коли разом із біткоїном та ефіром."
     if strat == "ВІДСКОК": return "На широкій історії відскоків −$1,03 на сигнал (решта −$0,29)."
@@ -402,33 +404,15 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                           "items": [_zi(r[2], "LONG" if int(r[3]) > 0 else "SHORT", _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
     except Exception:  # noqa: BLE001
         pass
-    try:
-        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1 ORDER BY created_ts DESC", ())   # ІНТРАДЕЙ «натовп дуже за нас» — не надіслано (журнал CS)
-        if rs:
-            tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
-            why = "НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує."
-            its = []; closed = []
-            for sid, sym, dr, e, sl, tj, st, cts in rs:
-                side = 1 if dr == "LONG" else -1; risk = abs(e - sl); v = None
-                if risk <= 0: continue
-                try: tp = float((json.loads(tj) or [{}])[0].get("p"))
-                except Exception: tp = None
-                if st == "SL": v = -R
-                elif st in ("TP1", "TP3") and tp: v = R * abs(tp - e) / risk
-                elif st == "TIMEOUT" and tout.get(sid) is not None: v = R * side * (float(tout[sid]) - e) / risk
-                elif st == "SENT" and prices.get(sym) is not None: v = R * side * (prices[sym] - e) / risk
-                if v is not None and st != "SENT": closed.append(v)
-                its.append(_zi(sym, dr, _ZK.get(st, "open"), v, cts, {"why": why, "vk": "skip", "strat": "ІНТРАДЕЙ", "entry": _px(e), "sl": _px(sl), "tp": _px(tp) if tp else "—", "exit": None, "marks": []}))
-            muted.append({"name": "натовп дуже за нас", "strat": "ІНТРАДЕЙ", "n": len(its), "closed": len(closed), "usd": round(sum(closed), 1), "open": len(its) - len(closed), "items": its[:60]})
-    except Exception:  # noqa: BLE001
-        pass
     marked = []
     try:                                            # правила-позначки (⭐ TOP / ⚠️ ПРОПУСТИТИ / ⛔ НЕ БРАТИ): чому, що обіцяла історія і чи правило ще працює наживо (прохання власниці 01.12.2026)
         import office_marks as _mk
         g: Dict[tuple, Dict[str, Any]] = {}; base: Dict[str, List[float]] = {}; rest: Dict[str, List[float]] = {}
-        for d in _rows(db, now - 90 * 86400):
+        for d in _rows(db, now - 90 * 86400, silent=True):
             if "ENTRY" not in d["ev"] or d["status"] not in ("SL", "TP1", "TP3", "TIMEOUT", "SENT"): continue
             hy = _hyp(d); ms = _mk.signal_marks(d, hy); vd = _mk.verdict(d, hy, ms); st = _strat(d["sig_id"]); v = None
+            if hy.get("mute") == "CROWD": vd = ("skip", "ПРОПУСТИТИ — натовп уже дуже в наш бік, ціна часто розвертається")
+            if hy.get("mute"): ms = ms + [{"ico": "🔕", "st": "warn", "title": "Цей сигнал Офіс не надсилав у Telegram — лише тихо записав.", "hist": "Так вирішено 01.12.2026, щоб не було зайвих повідомлень."}]
             e, sl = float(d["entry"]), float(d["sl"]); side = 1 if d["direction"] == "LONG" else -1
             if d["status"] == "SENT":
                 p = prices.get(d["symbol"])
