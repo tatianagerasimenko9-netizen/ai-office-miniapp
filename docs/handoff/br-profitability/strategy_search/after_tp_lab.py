@@ -16,10 +16,14 @@ D = |Take Profit − вхід| (відстань до цілі). Усе дзер
      Stop Loss від 0,2% до 5% ціни. Окремо: як часто ціна вертається під рівень і як часто пробиває його вдруге.
 «ПРАЦЮЄ» = плюс у кожному році (2024, 2025, 2026; n ≥ 30 у році) І t ≥ 2 загалом (середнє / похибка; додано ДО запуску на реальних даних, бо на випадковому
   блуканні з тим самим кодом «плюс у кожному році» пройшли V1 і V3b — розкид великих R дуже широкий); для V1/V2 — це і є різниця з «усе закрити». Окремо: як часто після цілі ціна йде далі ще на D (без повернення / з поверненням).
+ДОПОВНЕННЯ 1 (01.12.2026, власниця: «такі ситуації не лише в інтрадеї, а й у свінгу»). Записано ДО запуску. Ті самі варіанти V1–V6 для СВІНГ (42 монети, 2021–2026,
+  угоди з signal_life_lab: Stop Loss 3 ATR, Take Profit 6R), на ГОДИННИХ свічках; вікна: «48 год» → 10 діб (240 год), «24 год» → 3 доби (72 год); ATR — 14 годин.
+  Перемикачі: ATP_FILE (файл свічок), ATP_W48, ATP_W24 (у барах), ATP_NAME (назва стратегії).
 Використання: after_tp_lab.py CANDLES_DIR TD_SIG.csv"""
 import sys
 import numpy as np, pandas as pd
-CD, SIG = sys.argv[1], sys.argv[2]; FEE = 0.001; W48 = 192; W24 = 96
+import os
+CD, SIG = sys.argv[1], sys.argv[2]; FEE = 0.001; W48 = int(os.getenv("ATP_W48", "192")); W24 = int(os.getenv("ATP_W24", "96")); FILE = os.getenv("ATP_FILE", "15m.csv"); NAME = os.getenv("ATP_NAME", "ІНТРАДЕЙ")
 S = pd.read_csv(SIG); rows = []; stats = []
 
 
@@ -33,13 +37,13 @@ def run(H, L, C, i0, i1, e, sl, tp):
 
 
 for sym, G in S.groupby("sym"):
-    try: d = pd.read_csv(f"{CD}/{sym}/15m.csv", usecols=["open_time", "high", "low", "close"]).drop_duplicates("open_time").sort_values("open_time")
+    try: d = pd.read_csv(f"{CD}/{sym}/{FILE}", usecols=["open_time", "high", "low", "close"]).drop_duplicates("open_time").sort_values("open_time")
     except Exception: continue
     t = d.open_time.to_numpy(float); h0, l0, c0 = (d[k].to_numpy(float) for k in ("high", "low", "close"))
     pc = np.r_[c0[0], c0[:-1]]; A0 = pd.Series(np.maximum(h0 - l0, np.maximum(abs(h0 - pc), abs(l0 - pc)))).rolling(14).mean().to_numpy()
     for q in G.itertuples(index=False):
         sd = int(q.side); i0 = int(np.searchsorted(t, q.ts))
-        if i0 >= len(t) - W48 * 3 or abs(t[i0] - q.ts) > 900: continue
+        if i0 >= len(t) - W48 * 3 or abs(t[i0] - q.ts) > (t[1] - t[0] if len(t) > 1 else 900): continue
         H, L, C = (h0, l0, c0) if sd > 0 else (-l0, -h0, -c0); e, sl, tp = q.e * sd, q.sl * sd, q.tp * sd
         if e - sl <= 0 or tp - e <= 0: continue
         R0, k = run(H, L, C, i0, i0 + W48, e, sl, tp)
@@ -103,8 +107,8 @@ for sym, G in S.groupby("sym"):
                     Rv, _ = run(H, L, C, g + 1, g + 1 + W48, ee, ss, tt); out[nm] = 10 * (Rv - FEE / rp)
         rows.append(dict(sym=sym, y=y, side=sd, base=10 * (R0 - fee0), **out))
 X = pd.DataFrame(rows); St = pd.DataFrame(stats, columns=["y", "further", "back"]); ys = sorted(X.y.unique())
-months = 35.0
-print(f"ІНТРАДЕЙ, угоди, що дійшли до Take Profit: {len(X)} ({len(X)/months:.0f} на місяць). «Як зараз» (усе закрито на цілі): ${X.base.mean():+.2f} на угоду.")
+months = max(1.0, (S.ts.max() - S.ts.min()) / 86400 / 30.4)
+print(f"{NAME}, угоди, що дійшли до Take Profit: {len(X)} ({len(X)/months:.0f} на місяць). «Як зараз» (усе закрито на цілі): ${X.base.mean():+.2f} на угоду.")
 print(f"Після цілі за 48 год ціна пройшла ще стільки ж (ціль + D): {100*St.further.mean():.0f}% · поверталась на пів дороги до входу: {100*St.back.mean():.0f}% · "
       f"і повернулась, і потім пройшла ціль + D: {100*(St.further & St.back).mean():.0f}%")
 print(f"Рівень цілі: за 48 год 15-хвилинка закрилась назад під ним у {100*X._under.mean():.0f}% угод; з них знову закрилась вище (другий пробій) — {100*X[X._under]._rebreak.mean():.0f}%")
