@@ -2988,9 +2988,9 @@ async def run() -> None:
             photo_btn = radar_card_button(cap, os.getenv("OFFICE_MINI_PUBLIC_URL", "https://ai-office-miniapp.onrender.com")) or photo_btn
         if intent in ("BR_LIVE_EXPERIMENT", "BR_LIVE_TEST"):
             from office_br.telegram_ui import markup
-            photo_btn = markup(int(scenario_id), os.getenv("OFFICE_MINI_PUBLIC_URL", "https://ai-office-miniapp.onrender.com"), test=intent == "BR_LIVE_TEST")
+            photo_btn = markup(int(scenario_id), os.getenv("OFFICE_MINI_PUBLIC_URL", "https://ai-office-miniapp.onrender.com"), test=intent == "BR_LIVE_TEST", sig_id=link_scenario_id)
         if token:
-            _dk = delivery_key("PHOTO|" + str(event_type or intent or ""), scenario_id or ("n" + os.urandom(6).hex()), office_chat_id, thread_id, "" if scenario_id else cap)
+            _dk = delivery_key("PHOTO|" + str(event_type or intent or ""), (link_scenario_id if str(link_scenario_id).startswith(("TD|", "SW|", "IM|", "BN|")) else scenario_id) or ("n" + os.urandom(6).hex()), office_chat_id, thread_id, "" if scenario_id else cap)   # номери повторюються між стратегіями — ключ за sig_id
 
             async def _photo_attempt():
                 return await send_via_bot_photo(
@@ -7801,7 +7801,7 @@ EV позитивне: {prob.get('ev_positive', '')}
             return await send_office_photo(path, caption, stream="general", intent="BOARD_LIVE", event_type=EVENT_TRADE_UPDATE, symbol="", skip_gate=True)
         return await send_office_photo(
             path, caption, stream="general",
-            scenario_id=str(row["seq"]),
+            scenario_id=str(row["seq"]), link_scenario_id=str(row.get("sig_id", "")),
             intent="BR_LIVE_EXPERIMENT", event_type=EVENT_TRADE_UPDATE,
             symbol=row["symbol"], direction=row["direction"], skip_gate=True,
             parse_mode="HTML" if str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|")) else None,
