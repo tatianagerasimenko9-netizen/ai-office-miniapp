@@ -310,7 +310,7 @@ def _sig(db: str, sid: str) -> Optional[Dict[str, Any]]:
             "entry": float(r[4]), "sl": float(r[5]), "tp": tp, "strat": _STRAT.get(str(sid).split("|")[0], "")}
 
 
-_ICO = {"ІНТРАДЕЙ": "🟨", "СВІНГ": "🟦", "ПРОБІЙ": "⚡", "ВІДСКОК": "✨"}
+_ICO = {"ІНТРАДЕЙ": "🟨", "СВІНГ": "🟦", "ПРОБІЙ": "🟪", "ВІДСКОК": "🟧"}      # квадрати стратегій (вибір власниці 01.12.2026)
 
 
 def _dir(d: str) -> str:
@@ -326,11 +326,11 @@ def tg_text(db: str, kind: str, items: Any) -> Tuple[str, Optional[int]]:
         if g:
             px = float(items["px"]); sl = float(items.get("sl") or g["sl"]); tp = float(items.get("tp") or g["tp"]); side = 1 if g["dir"] == "LONG" else -1
             usd = RISK_USD * px / abs(px - sl); win = RISK_USD * side * (tp - px) / abs(px - sl) if tp else None
-            head = "🔁 <b>ЗАЙТИ ЗНОВУ</b>" if kind == "RE" else "➕ <b>ДОКУПИТИ</b>"
-            return (f"{head}\n{_ICO.get(g['strat'], '▪️')} <b>{_h.escape(g['strat'])} №{g['seq']}</b> · {_h.escape(g['sym'])} {_dir(g['dir'])}\n"
-                    f"🟡 <b>${_usd(usd)}</b> за {_px(px)}\n"
-                    + (f"✅ TP {_px(tp)} → <b>+${win:.0f}</b>\n" if win else "")
-                    + f"❌ SL {_px(sl)} → <b>−$10</b>", g["msg_id"])
+            res = (f"✅ +${win:.0f} · " if win else "") + "❌ −$10"
+            who = "" if g["msg_id"] else f"\n{_ICO.get(g['strat'], '▪️')} {_h.escape(g['strat'])} · {_h.escape(g['sym'])} {_dir(g['dir'])}"   # відповіддю на картку — без назви й номера (прохання власниці)
+            if kind == "RE":
+                return (f"🔁 <b>ЗАЙТИ ЗНОВУ</b> на <b>${_usd(usd)}</b> за {_px(px)}{who}\nSL {_px(sl)} — новий · TP не змінювати\n{res}", g["msg_id"])
+            return (f"➕ <b>ДОКУПИТИ</b> на <b>${_usd(usd)}</b> за {_px(px)}{who}\nSL і TP не змінювати\n{res}", g["msg_id"])
     if kind == "FIX" and isinstance(items, list):
         rows = []; mid = None
         for x in items[:12]:
