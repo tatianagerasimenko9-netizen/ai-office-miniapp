@@ -37,7 +37,7 @@ sent = []
 async def send(text, **kw): sent.append(text); return 77
 assert asyncio.run(adv.deliver(db, send, now)) == 0                                       # Telegram типово вимкнено
 os.environ["ADVICE_TG"] = "1"; assert asyncio.run(adv.deliver(db, send, now)) == 1 and asyncio.run(adv.deliver(db, send, now)) == 0
-assert sent[0].startswith("⚠️ <b>ЗАКРИТИ ПОЛОВИНУ</b>\n🟨 ІНТРАДЕЙ №1 · ADA ▲ · <b>+$18</b>\n🟨 ІНТРАДЕЙ №1 · SOL ▲ · <b>+$14</b>") and "Решту тримати" in sent[0], sent[0]
+assert sent[0].startswith("⚠️ <b>ЗАКРИТИ ПОЛОВИНУ</b>\n🟨 ІНТРАДЕЙ №1 · ADA 📈 · <b>+$18</b>\n🟨 ІНТРАДЕЙ №1 · SOL 📈 · <b>+$14</b>") and "Решту тримати" in sent[0], sent[0]
 print("ok advice")
 
 # --- «Докупіть» і «Повторний вхід» (офлайн) ---
@@ -80,7 +80,7 @@ async def _snd(text, reply_to=None, symbol="", direction="", markup=None, parse_
 _os.environ["ADVICE_CROWD_TG"] = "1"
 assert _aio.run(A2.deliver(_db, _snd, now=_now + 60)) == 1
 _t, _rt, _mk = _sent[0]
-assert _rt == 555 and _t == "➕ <b>ДОКУПИТИ</b>\n🟦 <b>СВІНГ №70</b> · SOL 🟩 <b>LONG ▲</b>\n🟡 <b>$168</b> за 101,00\n✅ TP 130,00 → <b>+$48</b>\n❌ SL 95,00 → <b>−$10</b>", _t
+assert _rt == 555 and _t == "➕ <b>ДОКУПИТИ</b>\n🟦 <b>СВІНГ №70</b> · SOL 📈 <b>LONG</b>\n🟡 <b>$168</b> за 101,00\n✅ TP 130,00 → <b>+$48</b>\n❌ SL 95,00 → <b>−$10</b>", _t
 assert _mk["inline_keyboard"][0][0]["text"] == "ℹ️ Пояснення" and "/lev?advice=CRADD%7CSW%7CSOLUSDT%7CLONG%7C1" in _mk["inline_keyboard"][0][0]["url"], _mk
 assert A2.one(_db, "CRADD|SW|SOLUSDT|LONG|1")["sig_id"] == "SW|SOLUSDT|LONG|1"
 # NVDA та інші не-крипто — без «Докупіть: натовп»
