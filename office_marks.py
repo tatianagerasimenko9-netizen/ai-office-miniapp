@@ -202,6 +202,33 @@ def time_mark(sig_id: str, ts: float) -> Optional[tuple]:
 _BTC_DAYS: Dict[str, Any] = {"ts": 0.0, "rows": None}
 
 
+def market_context(fetch, sym: str) -> Dict[str, Any]:
+    """ТИХИЙ запис у момент сигналу (журнал CS, market_lab): 'tk1h' — частка ринкових покупок за останню годину (taker buy / об'єм, 5-хвилинки);
+    'ls' — рахунки лонг/шорт Binance (globalLongShortAccountRatio, 5 хв). Сирі значення, без напряму. На картці НЕ показується, доки власниця не погодить."""
+    out: Dict[str, Any] = {}
+    try:
+        r = fetch(sym, "5m", 12, closed_only=True)
+        if isinstance(r, list) and len(r) >= 10 and all("taker_buy" in x for x in r):
+            v = sum(float(x["volume"]) for x in r)
+            if v > 0: out["tk1h"] = round(sum(float(x["taker_buy"]) for x in r) / v, 4)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from office_market_data import _http_get_json
+        j = _http_get_json("https://fapi.binance.com/futures/data/globalLongShortAccountRatio", {"symbol": sym, "period": "5m", "limit": 1})
+        if isinstance(j, list) and j: out["ls"] = round(float(j[-1]["longShortRatio"]), 4)
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                                    # «стіни» у стакані (≥ $500 тис.): кількість і найбільша з кожного боку — лише тихий запис
+        from office_market_data import fetch_order_book_walls
+        w = fetch_order_book_walls(sym)
+        if isinstance(w, dict) and "total_whale_bids" in w:
+            out["walls"] = {"bids": int(w.get("total_whale_bids") or 0), "asks": int(w.get("total_whale_asks") or 0), "sup": w.get("biggest_support"), "res": w.get("biggest_resistance")}
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def btc_context(fetch, side: int, now: Optional[float] = None) -> Dict[str, Any]:
     """У момент сигналу: {'btc24': BTC за добу, %; 'btc_lv': ціна сильної денної зони BTC ПОЗАДУ нас, якої він торкнувся за останні 4 год (LONG — підлога, SHORT — стеля)}.
     Те саме визначення, що в signal_life_lab (журнал CJ/CM/CO). Лише для рядків-підказок на картці; ніколи не кидає і нічого не блокує."""
