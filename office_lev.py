@@ -366,6 +366,11 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             if rs:
                 closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
                 muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed)})
+        rs = _fetchall(db, "SELECT status, r FROM mirror_shadow", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
+        rs = [r for r in rs if r[0] in ("OPEN", "SL", "TP", "TIME")]
+        if rs:
+            closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
+            muted.append({"name": "дзеркальний рівень", "strat": "ТИХИЙ ЗАПИС", "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed)})
     except Exception:  # noqa: BLE001
         pass
     marked = []
