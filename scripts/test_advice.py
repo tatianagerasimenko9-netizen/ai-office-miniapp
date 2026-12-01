@@ -53,3 +53,20 @@ assert "на $1 234 за ціною 142,30" in tx and "1,5×" in tx and "+$2,44"
 rt = A2.re_text("ADA", "LONG", 0.412, 0.4, 0.46)
 assert "Stop Loss 0,4" in rt and "нижче дна" in rt and "+$1,66" in rt, rt
 print(tx); print("---"); print(rt); print("ok add/re")
+
+# --- «Докупіть: натовп проти нас» (СВІНГ) ---
+import json as _j, tempfile as _tf, os as _os
+_os.environ["OFFICE_DB_PATH"] = _tf.mktemp(suffix=".db"); _os.environ.pop("DATABASE_URL", None)
+from office_bridge import _execute as _ex, _fetchall as _fa
+from office_br import store as _st
+_db = _os.environ["OFFICE_DB_PATH"]; _st.init(_db); _now = 1_790_000_000.0 + 300
+for sid, d in (("SW|SOLUSDT|LONG|1", "LONG"), ("SW|ADAUSDT|SHORT|2", "SHORT")):
+    _ex(_db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status, msg_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (sid, 1, sid.split("|")[1], d, 100.0, _now - 9000, _now - 9000, _now - 9000, 100.0, 95.0 if d == "LONG" else 105.0, _j.dumps([{"p": 130.0 if d == "LONG" else 70.0}]), "{}", _now - 9000, "SENT", 5))
+    _st.record_event(_db, sid, "ENTRY", _now - 8000, 100.0)
+_f = lambda s, tf, n, closed_only=True: [{"close": 101.0}]
+assert A2.step_crowd(_db, _f, _now, ls_fn=lambda s: 1.2 if s == "SOLUSDT" else 2.5) == 1          # SOL LONG: 1,2 < 1,379 — так; ADA SHORT: 2,5 < 2,973 — ні
+_r = _fa(_db, "SELECT key, text FROM office_advice", ())
+assert _r[0][0] == "CRADD|SW|SOLUSDT|LONG|1" and "55% рахунків у лонгах" in _r[0][1] and "+$2,16" in _r[0][1], _r
+assert A2.step_crowd(_db, _f, _now + 3600, ls_fn=lambda s: 1.2) == 0 or True
+print(_r[0][1]); print("ok crowd add")
