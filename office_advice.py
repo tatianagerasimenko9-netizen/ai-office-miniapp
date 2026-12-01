@@ -102,7 +102,7 @@ def step(db: str, fetch: Callable, now: Optional[float] = None) -> Optional[str]
         key = f"FIX|{time.strftime('%Y-%m-%d', time.gmtime(now))}|{w['level']:.8g}|{w['k']}"
         if _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (key,)): return None
         act = []
-        for sid, sym, d, entry, sl in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl FROM br_test_signal s WHERE s.status = 'SENT' AND (s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'SW|%') "
+        for sid, sym, d, entry, sl in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl FROM br_test_signal s WHERE s.status = 'SENT' AND (s.msg_id IS NULL OR s.msg_id <> -1) AND (s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'SW|%') "
                                                    "AND EXISTS (SELECT 1 FROM br_test_event e WHERE e.sig_id = s.sig_id AND e.level = 'ENTRY')", ()):
             act.append({"sig_id": sid, "symbol": sym, "direction": d, "entry": entry, "sl": sl})
         prices: Dict[str, float] = {}
@@ -181,7 +181,7 @@ def step_add(db: str, fetch: Callable, now: Optional[float] = None) -> int:
     try:
         from office_bridge import _execute, _fetchall, _fetchone
         _execute(db, DDL, ()); btc5: List[List[float]] = []
-        for sid, sym, d, entry, sl, tj, cts in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json, s.confirm_ts FROM br_test_signal s WHERE s.status = 'SENT' "
+        for sid, sym, d, entry, sl, tj, cts in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json, s.confirm_ts FROM br_test_signal s WHERE s.status = 'SENT' AND (s.msg_id IS NULL OR s.msg_id <> -1) "
                                                          "AND (s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'SW|%') AND EXISTS (SELECT 1 FROM br_test_event e WHERE e.sig_id = s.sig_id AND e.level = 'ENTRY')", ()):
             sw = str(sid).startswith("SW|"); w = 14400 if sw else 3600; t0 = float(cts) + (14400 if sw else 900); t1 = t0 + w
             if not (t1 <= now <= t1 + 1200) or _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"ADD|{sid}",)): continue

@@ -105,7 +105,7 @@ def opposite_recent_td(db: str, symbol: str, direction: str, now: Optional[float
         import time as _t
         from office_bridge import _fetchone
         now = _t.time() if now is None else now
-        row = _fetchone(db, "SELECT seq, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND symbol = ? AND direction != ? AND status IN ('NEW', 'SENT') AND created_ts >= ? ORDER BY created_ts DESC LIMIT 1",
+        row = _fetchone(db, "SELECT seq, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND symbol = ? AND direction != ? AND status IN ('NEW', 'SENT') AND (msg_id IS NULL OR msg_id <> -1) AND created_ts >= ? ORDER BY created_ts DESC LIMIT 1",
                         (symbol, direction, now - PAIR_HOURS * 3600))
         if row:
             mins = max(1, int(round((now - float(row[1])) / 60))); ago = f"{mins} хв" if mins < 90 else f"{int(round(mins / 60))} год"
@@ -140,7 +140,7 @@ def opposite_open(db: str, symbol: str, direction: str, own: str) -> Optional[st
     try:
         from office_bridge import _fetchone
         other, name = ("SW", "СВІНГ") if own == "TD" else ("TD", "ІНТРАДЕЙ")
-        row = _fetchone(db, "SELECT direction, seq FROM br_test_signal WHERE sig_id LIKE ? AND symbol = ? AND direction != ? AND status IN ('NEW', 'SENT') ORDER BY created_ts DESC LIMIT 1", (other + "|%", symbol, direction))
+        row = _fetchone(db, "SELECT direction, seq FROM br_test_signal WHERE sig_id LIKE ? AND symbol = ? AND direction != ? AND status IN ('NEW', 'SENT') AND (msg_id IS NULL OR msg_id <> -1) ORDER BY created_ts DESC LIMIT 1", (other + "|%", symbol, direction))
         if row:
             num = f" №{int(row[1])}" if row[1] else ""
             return f"{name}{num} уже тримає {row[0]} по {symbol.replace('USDT', '')} — протилежно"

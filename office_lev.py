@@ -141,7 +141,7 @@ def _rows(db: str, since: float) -> List[Dict[str, Any]]:
     from office_bridge import _fetchall
     cols = "sig_id, seq, symbol, direction, entry, sl, targets_json, hyp_json, created_ts, status"
     out = []
-    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%') AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
+    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%') AND (msg_id IS NULL OR msg_id <> -1) AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
         d = dict(zip(cols.split(", "), r))
         try: d["tp"] = float((json.loads(d["targets_json"]) or [{}])[0].get("p"))
         except Exception: d["tp"] = None
@@ -362,7 +362,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     from office_bridge import _fetchall
     now = time.time() if now is None else now; R = risk_usd(); prices = live_prices()["val"] if prices is None else prices; out = []
     for pfx, name in (("SW", "СВІНГ"), ("TD", "ІНТРАДЕЙ"), ("BN", "ВІДСКОК"), ("IM", "ПРОБІЙ")):
-        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE ? ORDER BY created_ts", (pfx + "|%",))
+        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE ? AND (msg_id IS NULL OR msg_id <> -1) ORDER BY created_ts", (pfx + "|%",))
         tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id LIKE ?", (pfx + "|%",))}
         ent = {sid for (sid,) in _fetchall(db, "SELECT sig_id FROM br_test_event WHERE level = 'ENTRY' AND sig_id LIKE ?", (pfx + "|%",))}
         s = {"name": name, "since": _dm(rs[0][7]) if rs else None, "sl": 0, "tp": 0, "time": 0, "time_unknown": 0, "closed_usd": 0.0, "open": 0, "open_usd": 0.0, "open_unknown": 0, "items": []}
@@ -400,6 +400,26 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
             muted.append({"name": "дзеркальний рівень", "strat": "ТИХИЙ ЗАПИС", "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
                           "items": [_zi(r[2], "LONG" if int(r[3]) > 0 else "SHORT", _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1 ORDER BY created_ts DESC", ())   # ІНТРАДЕЙ «натовп дуже за нас» — не надіслано (журнал CS)
+        if rs:
+            tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
+            why = "НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує."
+            its = []; closed = []
+            for sid, sym, dr, e, sl, tj, st, cts in rs:
+                side = 1 if dr == "LONG" else -1; risk = abs(e - sl); v = None
+                if risk <= 0: continue
+                try: tp = float((json.loads(tj) or [{}])[0].get("p"))
+                except Exception: tp = None
+                if st == "SL": v = -R
+                elif st in ("TP1", "TP3") and tp: v = R * abs(tp - e) / risk
+                elif st == "TIMEOUT" and tout.get(sid) is not None: v = R * side * (float(tout[sid]) - e) / risk
+                elif st == "SENT" and prices.get(sym) is not None: v = R * side * (prices[sym] - e) / risk
+                if v is not None and st != "SENT": closed.append(v)
+                its.append(_zi(sym, dr, _ZK.get(st, "open"), v, cts, {"why": why, "vk": "skip", "strat": "ІНТРАДЕЙ", "entry": _px(e), "sl": _px(sl), "tp": _px(tp) if tp else "—", "exit": None, "marks": []}))
+            muted.append({"name": "натовп дуже за нас", "strat": "ІНТРАДЕЙ", "n": len(its), "closed": len(closed), "usd": round(sum(closed), 1), "open": len(its) - len(closed), "items": its[:60]})
     except Exception:  # noqa: BLE001
         pass
     marked = []

@@ -113,7 +113,7 @@ async def remind_open(db: str, fetch: Callable, send: Callable, now: Optional[fl
     now = time.time() if now is None else now; sent = 0
     _execute(db, DDL, ()); _execute(db, DDL_DAY, ())
     for row in store.rows(db, "WHERE status = 'SENT'"):
-        if not card.is_td(row) or row.get("msg_id") is None: continue
+        if not card.is_td(row) or row.get("msg_id") is None or int(row["msg_id"]) < 0: continue      # тихі сигнали (msg_id = −1) не нагадуємо
         sid = row["sig_id"]; evs = store.events(db, sid); lv = {e["level"] for e in evs}
         if "ENTRY" not in lv or lv & TERMINAL: continue
         st = _fetchone(db, "SELECT n, last_ts FROM td_reminder WHERE sig_id = ?", (sid,))

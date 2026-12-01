@@ -150,6 +150,19 @@ def confirm_candidate(cand: dict, bars: List[dict], now: float) -> Dict[str, Any
     return {"status": "EXPIRED", "note": "підтвердження за 4 год не було"}
 
 
+CROWD_LONG, CROWD_SHORT = 3.208, 1.738        # пороги «натовп дуже за нас» (журнал CS: 20% крайніх, ІНТРАДЕЙ 2024–2026; −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує)
+
+
+def crowd_mute(direction: str, ls: Any) -> bool:
+    """Рішення власниці 01.12.2026: сигнал ІНТРАДЕЙ, де натовп (рахунки лонг/шорт Binance) уже дуже в наш бік, НЕ надсилати — тихо записати й вести.
+    Повернути надсилання: TD_MUTE_CROWD=0."""
+    import os
+    if ls is None or os.getenv("TD_MUTE_CROWD", "1").strip().lower() not in ("1", "true", "yes", "on"): return False
+    try: v = float(ls)
+    except (TypeError, ValueError): return False
+    return v > CROWD_LONG if direction == "LONG" else v < CROWD_SHORT
+
+
 def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[float] = None) -> Optional[str]:
     from office_bridge import _execute, _fetchone
     sid = f"TD|{cand['symbol']}|{cand['direction']}|{int(res['confirm_ts'])}"
@@ -181,6 +194,9 @@ def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[floa
         if _lk: hyp["links"] = _lk
     except Exception:  # noqa: BLE001
         pass
+    if crowd_mute(cand["direction"], hyp.get("ls")):
+        hyp["mute"] = "CROWD"; seq = 0                                                    # не надсилаємо, номер не займаємо (рішення власниці 01.12.2026)
+        print(f"[td] {sid}: натовп дуже за нас (ls={hyp.get('ls')}) — не надсилаємо, тихий запис", flush=True)
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, cand["symbol"], cand["direction"], cand["h1_entry"], cand["h1_ts"], cand["h1_close_ts"], res["confirm_ts"], res["entry"], res["sl"],
               json.dumps([{"p": res["tp"], "src": "TD"}]), json.dumps(hyp, default=str), now, "NEW"))

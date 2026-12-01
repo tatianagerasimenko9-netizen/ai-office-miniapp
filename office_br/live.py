@@ -110,6 +110,12 @@ async def _silent_send(*_a, **_k) -> int:
     return SILENT_ID
 
 
+def _muted(row: dict) -> bool:
+    """ІНТРАДЕЙ «натовп дуже за нас» (office_td.live.crowd_mute): тихий сигнал."""
+    try: return (json.loads(row.get("hyp_json") or "{}") or {}).get("mute") == "CROWD"
+    except Exception: return False
+
+
 def _pending(db: str) -> list[dict]:
     return store.rows(db, "WHERE status = 'NEW' AND msg_id IS NULL")
 
@@ -123,7 +129,7 @@ async def deliver(db: str, send: Callable, send_image: Callable | None = None, f
         if time.time() - (float(row["confirm_ts"]) + (14400 if card.is_swing(row) else 900)) > (900 if card.is_swing(row) else 240):
             _execute(db, "UPDATE br_test_signal SET status = 'EXPIRED_UNSENT' WHERE sig_id = ? AND msg_id IS NULL", (row["sig_id"],))
             continue
-        if not card.is_td(row) and br_silent():
+        if (not card.is_td(row) and br_silent()) or _muted(row):
             _execute(db, "UPDATE br_test_signal SET status = 'SENT', msg_id = ?, sent_ts = ?, last_error = NULL WHERE sig_id = ? AND msg_id IS NULL",
                      (SILENT_ID, time.time(), row["sig_id"]))
             print(f"[br-live] SILENT {row['sig_id']} (B&R не надсилаємо; BR_SEND_TG=1 — повернути)", flush=True)
