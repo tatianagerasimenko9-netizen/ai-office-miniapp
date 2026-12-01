@@ -43,6 +43,49 @@ def live_prices(max_age: float = 15.0) -> Dict[str, Any]:
     return _PX
 
 
+_BTC: Dict[str, Any] = {"ts": 0.0, "h1": None, "d1": None, "zones": None}
+
+
+def btc_text(px: float, chg: Optional[float], zones: List[Dict[str, float]]) -> Dict[str, Any]:
+    """Картка «Біткоїн зараз» (прохання власниці 29.11.2026): що це значить для нових сигналів — тими самими правилами, що позначки на картках (office_marks)."""
+    f = lambda x: f"{x:+.1f}".replace(".", ",").replace("-", "−")
+    lines: List[str] = []; k = "calm"
+    if chg is None: lines.append("Зміну за добу зараз не бачу.")
+    elif chg > 2:
+        k = "up"; lines += ["ІНТРАДЕЙ: LONG — ✅ біткоїн з нами. SHORT — ⛔ не брати.", "СВІНГ: LONG — ✅. SHORT — ⚠️ пропустити."]
+    elif chg < -2:
+        k = "down"; lines += ["ІНТРАДЕЙ: SHORT — ✅ біткоїн з нами. LONG — ⛔ не брати.", "СВІНГ: SHORT — ✅. LONG — ⚠️ пропустити."]
+    else:
+        up = chg > 0
+        lines += [f"ІНТРАДЕЙ: брати обидва боки (біткоїн спокійний). {'LONG' if up else 'SHORT'} — трохи кращі.",
+                  f"СВІНГ: {'LONG' if up else 'SHORT'} — ✅. {'SHORT' if up else 'LONG'} — ⚠️ пропустити."]
+    ceil = next((z for z in zones if z["lo"] > px), None); floor = next((z for z in reversed(zones) if z["hi"] < px), None)
+    lv = []
+    if ceil: lv.append({"name": "Стеля", "p": _px(ceil["lo"]), "pct": f(100 * (ceil["lo"] / px - 1)) + "%"})
+    if floor: lv.append({"name": "Підлога", "p": _px(floor["hi"]), "pct": f(100 * (floor["hi"] / px - 1)) + "%"})
+    near = [x for x, z in (("стелі", ceil), ("підлоги", floor)) if z and abs((z["lo"] if x == "стелі" else z["hi"]) / px - 1) < 0.01]
+    if near: lines.append(f"Біткоїн біля {near[0]} (менше 1%). Якщо дійде — Офіс нагадає зафіксувати половину {'LONG' if near[0] == 'стелі' else 'SHORT'} у плюсі.")
+    return {"px": _px(px), "chg": f(chg) + "%" if chg is not None else None, "k": k, "lines": lines, "levels": lv}
+
+
+def btc_now(prices: Dict[str, float], now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """Свічки BTC — кеш 10 хв; ціна — жива. Збій → None (картка не показується)."""
+    now = time.time() if now is None else now
+    try:
+        if now - _BTC["ts"] > 600 or not _BTC["h1"]:
+            from office_market_data import fetch_candles
+            import office_day_levels as ol
+            h1 = fetch_candles("BTCUSDT", "1h", 30); d1 = fetch_candles("BTCUSDT", "1d", 800)
+            if isinstance(h1, list) and len(h1) >= 26 and isinstance(d1, list) and len(d1) >= 60:
+                days = [{"t": ol._ts(r), "o": float(r["open"]), "h": float(r["high"]), "l": float(r["low"]), "c": float(r["close"])} for r in d1]
+                _BTC.update(ts=now, h1=[float(r["close"]) for r in h1], zones=sorted([z for z in ol.find_levels(days) if z["touch"] >= 10 or z["w"] >= 3], key=lambda z: z["lo"]))
+        if not _BTC["h1"]: return None
+        c = _BTC["h1"]; px = float(prices.get("BTCUSDT") or c[-1]); chg = 100.0 * (px / c[-25] - 1.0) if c[-25] > 0 else None
+        return btc_text(px, chg, _BTC["zones"] or [])
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _hyp(row: Dict[str, Any]) -> Dict[str, Any]:
     try: return json.loads(row.get("hyp_json") or "{}") or {}
     except Exception: return {}
@@ -288,7 +331,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
         import office_advice as _adv
         advice = _adv.recent(db, now)
     except Exception: advice = []
-    return {"ok": True, "advice": advice, "today": dict(_day(now), wd=_kd(now), td_now=_kh(now) >= 16), "streak": streak, "ts": now, "updated": _hm(now), "price_ts": price_ts, "price_at": _hm(price_ts) if price_ts else None, "stale": bool(not price_ts or now - price_ts > 120), "risk": R,
+    return {"ok": True, "btc": btc_now(prices or {}, now), "advice": advice, "today": dict(_day(now), wd=_kd(now), td_now=_kh(now) >= 16), "streak": streak, "ts": now, "updated": _hm(now), "price_ts": price_ts, "price_at": _hm(price_ts) if price_ts else None, "stale": bool(not price_ts or now - price_ts > 120), "risk": R,
             "lev": lev, "note": "Рахую за сигналами Офісу, біржу не бачу. При різкому русі стоп може виконатись гірше за розрахунок.", "attention": att, "sums": sums, "groups": groups, "signals": signals, "order_authorized": False}
 
 
