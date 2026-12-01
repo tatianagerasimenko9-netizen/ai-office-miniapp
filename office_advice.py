@@ -382,7 +382,19 @@ def recent(db: str, now: Optional[float] = None, hours: float = 4.0) -> List[Dic
     try:
         from office_bridge import _execute, _fetchall
         now = time.time() if now is None else now; _execute(db, DDL, ())
-        return [{"key": k, "ts": float(t), "kind": kd, "text": tx, "age_min": int((now - float(c)) / 60)} for k, t, kd, tx, c in
-                _fetchall(db, "SELECT key, ts, kind, text, created_ts FROM office_advice WHERE created_ts >= ? ORDER BY created_ts DESC", (now - hours * 3600,))]
+        out = []
+        for k, t, kd, tx, c, ij in _fetchall(db, "SELECT key, ts, kind, text, created_ts, items_json FROM office_advice WHERE created_ts >= ? ORDER BY created_ts DESC", (now - hours * 3600,)):
+            a = {"key": k, "ts": float(t), "kind": kd, "text": tx, "age_min": int((now - float(c)) / 60)}
+            try:                                                   # для плитки в апці: монета, напрям, сума (прохання власниці 01.12.2026: «плиточками, відкриваєш — розгорнуло»)
+                it = json.loads(ij or "null")
+                if isinstance(it, dict) and it.get("sig_id"):
+                    g = _sig(db, it["sig_id"]) or {}
+                    a.update(sym=g.get("sym"), dir=g.get("dir"), strat=g.get("strat"), seq=g.get("seq"), sig_id=it["sig_id"], usd=round(float(it.get("usd") or (RISK_USD * float(it["px"]) / abs(float(it["px"]) - float(it.get("sl") or g.get("sl") or 0)) if it.get("px") else 0))), px=_px(float(it["px"])) if it.get("px") else None)
+                elif isinstance(it, list):
+                    a.update(n=len(it), syms=[x.get("sym") for x in it][:6], usd=round(sum(float(x.get("usd") or 0) for x in it)))
+            except Exception:  # noqa: BLE001
+                pass
+            out.append(a)
+        return out
     except Exception:  # noqa: BLE001
         return []
