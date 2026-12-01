@@ -97,6 +97,19 @@ def trend_text(fetch: Callable, symbol: str, direction: str) -> str | None:
         return None
 
 
+def br_silent() -> bool:
+    """Рішення власниці 01.12.2026: B&R у Telegram НЕ надсилати (на історії мінус у кожному році, фільтр біткоїна не допомагає — журнал CQ).
+    Сигнали й далі записуються та відстежуються «тихо» (msg_id = SILENT_ID): результати лишаються для звірки. Повернути надсилання: BR_SEND_TG=1."""
+    return os.getenv("BR_SEND_TG", "0").strip().lower() not in ("1", "true", "yes", "on")
+
+
+SILENT_ID = -1
+
+
+async def _silent_send(*_a, **_k) -> int:
+    return SILENT_ID
+
+
 def _pending(db: str) -> list[dict]:
     return store.rows(db, "WHERE status = 'NEW' AND msg_id IS NULL")
 
@@ -109,6 +122,11 @@ async def deliver(db: str, send: Callable, send_image: Callable | None = None, f
         # No stale startup notifications: only signals confirmed in last 4 minutes.
         if time.time() - (float(row["confirm_ts"]) + (14400 if card.is_swing(row) else 900)) > (900 if card.is_swing(row) else 240):
             _execute(db, "UPDATE br_test_signal SET status = 'EXPIRED_UNSENT' WHERE sig_id = ? AND msg_id IS NULL", (row["sig_id"],))
+            continue
+        if not card.is_td(row) and br_silent():
+            _execute(db, "UPDATE br_test_signal SET status = 'SENT', msg_id = ?, sent_ts = ?, last_error = NULL WHERE sig_id = ? AND msg_id IS NULL",
+                     (SILENT_ID, time.time(), row["sig_id"]))
+            print(f"[br-live] SILENT {row['sig_id']} (B&R не надсилаємо; BR_SEND_TG=1 — повернути)", flush=True)
             continue
         try:
             v2_line = None
@@ -187,13 +205,14 @@ def reconcile_pre_ready_ambiguous_audit(db: str) -> int:
 _GAP_TRIES: dict = {}
 
 
-async def track(db: str, fetch: Callable, send: Callable) -> int:
+async def track(db: str, fetch: Callable, send_tg: Callable) -> int:
     """Conservative M1 paper tracking. Ambiguous same-bar TP/SL is NOT counted as a win."""
     from office_bridge import _execute
     n = 0
     active = store.rows(db, "WHERE status = 'SENT'")
     for row in active:
         sid = row["sig_id"]
+        send = _silent_send if int(row.get("msg_id") or 0) == SILENT_ID else send_tg     # тихий сигнал: усе рахуємо, нічого не надсилаємо
         if time.time() - (float(row["confirm_ts"]) + (14400 if card.is_swing(row) else 900)) > card.hold_hours(row) * 3600:
             px_t = None; tail = ""
             if card.is_td(row):      # ІНТРАДЕЙ/СВІНГ: час вийшов — показуємо результат за ринком на цей момент і просимо закрити (у СВІНГу ≈45% угод закриваються саме так і здебільшого в плюсі)
