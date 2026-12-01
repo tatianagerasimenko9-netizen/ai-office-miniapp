@@ -98,6 +98,9 @@ def _deep(db: str, sym: str, b, f: int, e: float, sl: float, now: float) -> List
     return out
 
 
+_BTC24: Optional[float] = None
+
+
 def signal(db: str, sym: str, b, f: int, e: float, sl: float, tp: float, k: int, drop: float, now: float) -> Optional[str]:
     """Сигнал «ВІДСКОК» у спільну таблицю сигналів: доставляє і супроводжує наявний контур (як ІНТРАДЕЙ). Ордерів не відкриває. Текст картки погоджено власницею 27.11.2026."""
     import json
@@ -110,6 +113,7 @@ def signal(db: str, sym: str, b, f: int, e: float, sl: float, tp: float, k: int,
     hyp = {"strategy": "BOUNCE", "tf_s": 900, "hold": "до 2 діб", "tests": k, "drop_pct": round(drop, 1),
            "why": f"дно тестували {word}, і воно встояло · падіння {drop:.0f}% за тиждень · біткоїн розвернувся".replace(".", ","),
            "note": "На історії " + ("5 з 10 у плюс" if k >= 2 else "4–5 з 10 у плюс")}
+    if _BTC24 is not None: hyp["btc24"] = round(float(_BTC24), 2)
     sw = _fetchone(db, "SELECT seq, msg_id FROM br_test_signal WHERE sig_id LIKE 'SW|%' AND symbol = ? AND direction = 'SHORT' AND status = 'SENT' ORDER BY created_ts DESC LIMIT 1", (sym,))
     if sw:
         hyp["opp"] = f"Шорт СВІНГ №{int(sw[0])} по {sym.replace('USDT', '')} не закривати — у нього свій стоп"
@@ -139,6 +143,8 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: Optiona
         en = entry_at(b, n - 1, fl)
         if en: cand[sym] = en
         if sym == "BTCUSDT": btc_ret = any(entry_at(b, j, fl) for j in range(n - WAIT, n))
+    global _BTC24                                                              # BTC за добу до сигналу, % — для позначки ₿ на картці ВІДСКОКУ (журнал CQ)
+    _bc = data.get("BTCUSDT"); _BTC24 = (100.0 * (float(_bc["c"][-1]) / float(_bc["c"][-25]) - 1.0)) if _bc is not None and len(_bc["c"]) >= 26 and float(_bc["c"][-25]) > 0 else None
     # закриття відкритих записів
     for sid, sym, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, symbol, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind LIKE 'BNC_%' AND status = 'OPEN'", ()):
         b = data.get(sym)

@@ -247,6 +247,8 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
     if os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return out
     try:
         v = (hy or {}).get("btc24")
+        if v is not None and sid.startswith("BN|") and float(v) * (1 if d == "LONG" else -1) < -2:      # ВІДСКОК: лише ⛔ (журнал CQ: «BTC проти > 2%» гірше в кожному періоді)
+            out.append({"ico": "₿", "st": "stop", "title": f"Біткоїн проти нас ({_pct(v)} за добу). Не брати.", "hist": "На широкій історії відскоків у середньому −$1,03 на сигнал при ризику $10 (решта −$0,29)."})
         if v is not None and sid.startswith(("SW|", "TD|")):
             rel = float(v) * (1 if d == "LONG" else -1); pct = _pct(v)
             if sid.startswith("TD|"):
@@ -317,6 +319,8 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
     try:
         if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return None
         sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
+        if sid.startswith("BN|"):
+            return ("stop", "НЕ БРАТИ — біткоїн за добу проти нас більш ніж на 2%") if any(m["ico"] == "₿" and m["st"] == "stop" for m in ms) else None
         if not sid.startswith(("SW|", "TD|", "IM|")): return None
         if is_top(row, hy, ms): return "top", "TOP — БРАТИ"
         day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)
