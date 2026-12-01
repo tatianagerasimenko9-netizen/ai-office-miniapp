@@ -449,7 +449,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             elif closed: x["closed"] += 1; x["usd"] += v
             g_ = geo(d); ex = (g_.get("out") or {}).get("px")
             x["items"].insert(0, _zi(d["symbol"], d["direction"], _ZK.get(d["status"], "open"), v, d["created_ts"],
-                                     {"why": vd[1], "vk": vd[0], "strat": st, "entry": _px(e), "sl": _px(sl), "tp": _px(d["tp"]) if d.get("tp") else "—", "exit": _px(float(ex)) if ex else None,
+                                     {"why": vd[1], "vk": vd[0], "silent": bool(hy.get("mute")), "strat": st, "entry": _px(e), "sl": _px(sl), "tp": _px(d["tp"]) if d.get("tp") else "—", "exit": _px(float(ex)) if ex else None,
                                       "marks": [{"t": m["ico"] + " " + _mk.ST_ICON[m["st"]] + " " + m["title"], "h": m.get("hist", "")} for m in ms]}))
         order = {"top": 0, "skip": 1, "stop": 2}; NEED = 20
         for x in sorted(g.values(), key=lambda v: (v["strat"], order.get(v["k"], 9))):
