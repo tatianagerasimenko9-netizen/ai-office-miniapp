@@ -5,6 +5,8 @@
 ЗАКРІПЛЕННЯ: сильний рівень (точки розвороту 3 тижні з кожного боку, ≥ 2 торкання в межах 0,5 ATR за 150 тижнів); тиждень закрився за рівнем, і НАСТУПНИЙ тиждень теж закрився за ним →
   вхід на відкритті третього тижня; Stop Loss = рівень ∓ 1 ATR(14 тижнів); Take Profit 3R; до 26 тижнів. «Закріплення під рівнем» — дзеркально (SHORT).
 ДАНІ: Yahoo, денні з 2000 → тижні (пн–нд). Групи: аграрні (13), метали (5), енергія (4), індекси (3), крипто (BTC з 2014, ETH з 2017, SOL з 2020). Ризик $10, комісія 0,10% (у дужках 0,02% — CME).
+ДОПОВНЕННЯ (після першого запуску, ДО другого): майже всі LONG у плюсі, всі SHORT у мінусі — можливо, просто ріст цін за 26 років. КОНТРОЛЬ: для кожної угоди —
+  така сама угода (той самий бік, той самий стоп у % і ціль у R) у випадковий тиждень того самого інструмента (зерно 11). «ПРАЦЮЄ» додатково вимагає: краще за контроль (t ≥ 2 для різниці).
 «ПРАЦЮЄ» = t ≥ 2 і плюс у кожному з періодів 2000–09, 2010–19, 2020–26 з n ≥ 20 (крипто — лише 2014+ разом). Стоп першим у спірному тижні.
 Використання: weekly_lab.py OUT.txt"""
 import json, os, sys, time, urllib.request, urllib.error
@@ -55,14 +57,15 @@ def study(tk):
     t = w.index; o, h, l, c = (w[k].to_numpy(float) for k in ("o", "h", "l", "c")); n = len(c)
     pc = np.r_[c[0], c[:-1]]; A = pd.Series(np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))).rolling(14).mean().to_numpy()
     dicts = [{"open": o[k], "high": h[k], "low": l[k], "close": c[k], "ts": float(t[k].timestamp())} for k in range(n)]
-    out = []; busy = {}
+    out = []; busy = {}; rng = np.random.default_rng(11)
     def take(kind, side, i, sl, tg=None):
         if i + 1 >= n or i < busy.get(kind, 0): return
         e = o[i + 1]; risk = (e - sl) * side
         if risk <= 0 or not (0.003 <= risk / e <= 0.35): return
         meas = abs(tg - e) if tg is not None and (tg - e) * side > 0 else 0.0
         tp = e + side * max(3 * risk, meas); R, je = walk(h, l, c, i + 1, side, e, sl, tp)
-        busy[kind] = je + 1; out.append((kind, side, t[i + 1].year, R, risk / e))
+        k = int(rng.integers(LOOK, n - 2)); e2 = o[k + 1]; rk2 = e2 * risk / e; Rc, _ = walk(h, l, c, k + 1, side, e2, e2 - side * rk2, e2 + side * (tp - e) / risk * rk2)
+        busy[kind] = je + 1; out.append((kind, side, t[i + 1].year, R, risk / e, Rc))
     # пивоти для рівнів
     K = 3; piv = []
     for i in range(K, n - K):
@@ -96,8 +99,8 @@ def study(tk):
 
 
 with ThreadPoolExecutor(8) as ex: R = [r for rr in ex.map(study, [tk for s in G.values() for tk in s.split()]) for r in rr]
-X = pd.DataFrame(R, columns=["tk", "kind", "side", "y", "r", "rp"]); grp = {tk: g for g, s in G.items() for tk in s.split()}; X["g"] = X.tk.map(grp)
-X["u"] = 10 * (X.r - 0.001 / X.rp); X["u2"] = 10 * (X.r - 0.0002 / X.rp); X["P"] = np.where(X.y < 2010, "2000–09", np.where(X.y < 2020, "2010–19", "2020–26"))
+X = pd.DataFrame(R, columns=["tk", "kind", "side", "y", "r", "rp", "rc"]); grp = {tk: g for g, s in G.items() for tk in s.split()}; X["g"] = X.tk.map(grp)
+X["u"] = 10 * (X.r - 0.001 / X.rp); X["uc"] = 10 * (X.rc - 0.001 / X.rp); X["u2"] = 10 * (X.r - 0.0002 / X.rp); X["P"] = np.where(X.y < 2010, "2000–09", np.where(X.y < 2020, "2010–19", "2020–26"))
 pr("ТИЖНЕВИЙ ТЕХАНАЛІЗ (фігури і закріплення за рівнем). $ на угоду при ризику $10, комісія 0,10% (у дужках 0,02%). Періоди 2000–09 | 2010–19 | 2020–26.")
 found = []
 for (kind, side), W in X.groupby(["kind", "side"]):
@@ -106,14 +109,15 @@ for (kind, side), W in X.groupby(["kind", "side"]):
         z = W[W.g == g]
         if len(z) < 10: continue
         tt = z.u.mean() / (z.u.std() / np.sqrt(len(z))) if z.u.std() > 0 else 0.0
-        cells = []; ok = tt >= 2
+        dd = z.u - z.uc; tc = dd.mean() / (dd.std() / np.sqrt(len(dd))) if dd.std() > 0 else 0.0
+        cells = []; ok = tt >= 2 and tc >= 2
         for p in ("2000–09", "2010–19", "2020–26"):
             v = z[z.P == p].u
             if len(v) >= 20: cells.append(f"{v.mean():+.2f} ({len(v)})"); ok &= v.mean() > 0
             else:
                 cells.append(f"— ({len(v)})")
                 if g != "крипто": ok = False
-        pr(f"  {g:8s} n={len(z):4d} · ${z.u.mean():+.2f} (${z.u2.mean():+.2f}) t={tt:+.1f} · до цілі {100*(z.r >= 2.999).mean():3.0f}% | " + " | ".join(cells) + ("   <<< ПРАЦЮЄ" if ok else ""))
+        pr(f"  {g:8s} n={len(z):4d} · ${z.u.mean():+.2f} (${z.u2.mean():+.2f}) t={tt:+.1f} · навмання ${z.uc.mean():+.2f} (різниця t={tc:+.1f}) · до цілі {100*(z.r >= 2.999).mean():3.0f}% | " + " | ".join(cells) + ("   <<< ПРАЦЮЄ" if ok else ""))
         if ok: found.append(f"{KN.get(kind, kind)} {'LONG' if side > 0 else 'SHORT'} · {g}")
 A_ = X[X.g == "аграрні"]
 pr("\nАграрні: усі фігури й закріплення разом по інструментах ($ на угоду, угод):")
