@@ -187,6 +187,7 @@ def step_add(db: str, fetch: Callable, now: Optional[float] = None) -> int:
         for sid, sym, d, entry, sl, tj, cts in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json, s.confirm_ts FROM br_test_signal s WHERE s.status = 'SENT' AND (s.msg_id IS NULL OR s.msg_id <> -1) "
                                                          "AND (s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'SW|%') AND EXISTS (SELECT 1 FROM br_test_event e WHERE e.sig_id = s.sig_id AND e.level = 'ENTRY')", ()):
             sw = str(sid).startswith("SW|"); w = 14400 if sw else 3600; t0 = float(cts) + (14400 if sw else 900); t1 = t0 + w
+            if sym not in _crypto42(): continue                                                  # перевірено лише на криптомонетах (журнал CJ/CM)
             if not (t1 <= now <= t1 + 1200) or _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"ADD|{sid}",)): continue
             side = 1 if d == "LONG" else -1; tp = float((json.loads(tj or "[]") or [{}])[0].get("p") or 0)
             s5 = _rows5(fetch, sym, 340)
@@ -213,6 +214,7 @@ def step_re(db: str, fetch: Callable, now: Optional[float] = None) -> int:
         _execute(db, DDL, ())
         for sid, sym, d, entry, sl, tj, st in _fetchall(db, "SELECT s.sig_id, s.symbol, s.direction, s.entry, s.sl, s.targets_json, e.touched_ts FROM br_test_signal s JOIN br_test_event e ON e.sig_id = s.sig_id "
                                                         "AND e.level = 'SL' WHERE s.sig_id LIKE 'SW|%' AND e.touched_ts >= ?", (now - 3 * 86400,)):
+            if sym not in _crypto42(): continue                                                  # «Зайти знову» перевірено лише на 42 криптомонетах (журнал CJ, E2)
             if _fetchone(db, "SELECT 1 FROM office_advice WHERE key = ?", (f"RE|{sid}",)): continue
             side = 1 if d == "LONG" else -1; e, s0, st = float(entry), float(sl), float(st); tp = float((json.loads(tj or "[]") or [{}])[0].get("p") or 0)
             if not tp: continue
