@@ -28,6 +28,14 @@ def day_note(kind: str, r_now: float) -> Optional[str]:
 TERMINAL = {"SL", "TP1", "TP2", "TP3", "AMBIGUOUS", "CANCEL"}
 
 
+def _crypto(sym: str) -> bool:
+    try:
+        from office_td import swing
+        return sym in swing.SYMBOLS[:12] + swing.EXTRA_CRYPTO
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _f(name: str, default: float) -> float:
     try:
         return float(os.getenv(name, str(default)))
@@ -96,7 +104,8 @@ def day_text(row: Dict[str, Any], r_now: float, note: str) -> str:
     out = f"{card.head(row)} · {sym} {row['direction']} · зараз {usd} {card.TD_TAG}\n{note}"
     try:
         if note == D1_TEXT:
-            out += f"\n🔴 Стоп стоїть на {card._n(float(row['sl']), row['symbol'])} (−$10). Робити нічого не треба."
+            out += (f"\nАле закривати раніше на історії не вигідніше: ті 2 з 10, що розвертаються, окупають решту."
+                    f"\n🔴 Stop Loss стоїть на {card._n(float(row['sl']), row['symbol'])} (−$10). Тримайте — Stop Loss спрацює сам.")
         elif note == D3_TEXT:
             out += (f" Половина таких угод доходить до ціни {_price_at(row, 3)} (+$30) і далі." if r_now < 3 else " Половина таких угод закінчується на +$30 і більше.") + "\nСтоп буває рідко (6 зі 100)."
     except Exception:  # noqa: BLE001
@@ -138,7 +147,7 @@ async def remind_open(db: str, fetch: Callable, send: Callable, now: Optional[fl
         tp = float(json.loads(row["targets_json"])[0]["p"]); r_now = side * (px - entry) / risk; r_tp = abs(tp - entry) / risk
         if r_now >= r_tp or r_now <= -1: continue          # ціль/стоп уже за ціною: це справа супроводу, не нагадування
         if kind is not None:
-            note = day_note(kind, r_now); ok = 0
+            note = day_note(kind, r_now) if _crypto(row["symbol"]) else None; ok = 0      # статистика доби — лише для криптомонет (перевірено на 42 монетах)
             if note:
                 ok = 1 if await send(day_text(row, r_now, note), reply_to=int(row["msg_id"]), symbol=row["symbol"], direction=row["direction"]) else 0
                 if ok: sent += 1; print(f"[td-remind] {sid} {kind} {r_now:+.2f}R", flush=True)

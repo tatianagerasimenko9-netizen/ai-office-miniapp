@@ -58,6 +58,7 @@ assert _c.CALM_TEXT not in _c.build_caption(dict(_calm, sig_id="TD|BTCUSDT|LONG|
 assert remind.GIVEBACK_TEXT in remind.text(_sw, 2.3) and remind.GIVEBACK_TEXT not in remind.text(_sw, 1.2) and remind.GIVEBACK_TEXT not in remind.text(dict(_sw, sig_id="TD|BTCUSDT|LONG|1"), 2.3)
 assert remind.day_note("d1", -0.6) == remind.D1_TEXT and remind.day_note("d1", -0.2) is None and remind.day_note("d3", 2.1) == remind.D3_TEXT and remind.day_note("d3", 1.5) is None
 assert "зараз −$7" in remind.day_text(_sw, -0.7, remind.D1_TEXT)
+remind._crypto = lambda s: s.startswith(("AAA", "BBB")) or s in ("BTCUSDT", "ETHUSDT", "SOLUSDT")      # вигадані тестові монети вважаємо криптою
 import asyncio as _aio
 _db3 = os.path.join(tempfile.mkdtemp(), "r.db"); _st.init(_db3); _n0 = time.time()
 def _mk(sid, sym, entry_age_h):
