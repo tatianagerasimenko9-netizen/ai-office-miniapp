@@ -32,7 +32,8 @@ def get(url):
 
 
 def yf(tk, iv, rng):
-    raw = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{tk}?interval={iv}&range={rng}")
+    q_ = f"period1=946684800&period2={int(time.time())}" if rng == "max" else f"range={rng}"      # range=max Yahoo віддає місячними — тому явні дати
+    raw = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{tk}?interval={iv}&{q_}")
     try:
         r = json.loads(raw)["chart"]["result"][0]; q = r["indicators"]["quote"][0]
         d = pd.DataFrame({"t": r["timestamp"], "o": q["open"], "h": q["high"], "l": q["low"], "c": q["close"]}).dropna()
