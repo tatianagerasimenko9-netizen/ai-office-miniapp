@@ -77,7 +77,7 @@ print("ok calm + day notes")
 # --- тексти з цінами (погоджено власницею 23.11)
 _b = {"sig_id": "SW|BTCUSDT|LONG|1", "seq": 12, "symbol": "BTCUSDT", "direction": "LONG", "entry": 58000.0, "sl": 57280.0, "hyp_json": "{}"}
 _t2 = remind.text(_b, 2.0); assert "зараз +$20 (це 2,0R)" in _t2 and "📍 +$30 буде на ціні 60" in _t2 and remind.GIVEBACK_TEXT in _t2, _t2
-_d1 = remind.day_text(_b, -0.7, remind.D1_TEXT); assert "зараз −$7" in _d1 and "🔴 Стоп стоїть на 57" in _d1 and "(−$10)" in _d1, _d1
+_d1 = remind.day_text(_b, -0.7, remind.D1_TEXT); assert "зараз −$7" in _d1 and "🔴 Stop Loss стоїть на 57" in _d1 and "окупають решту" in _d1 and "(−$10)" in _d1, _d1
 _d3 = remind.day_text(_b, 2.4, remind.D3_TEXT); assert "доходить до ціни 60" in _d3 and "(+$30) і далі" in _d3 and "6 зі 100" in _d3, _d3
 assert "закінчується на +$30 і більше" in remind.day_text(_b, 3.4, remind.D3_TEXT)
 assert "(це" not in remind.text(dict(_b, sig_id="TD|BTCUSDT|LONG|1"), 1.2) and "буде на ціні" not in remind.text(dict(_b, sig_id="TD|BTCUSDT|LONG|1"), 1.2)
