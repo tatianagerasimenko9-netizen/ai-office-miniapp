@@ -30,8 +30,16 @@ STRATS = {"TD": ("ІНТРАДЕЙ", "🟨", "#ffd500", "#2a2200", "15 хв · �
           "IM": ("ПРОБІЙ", "🟪", "#7C5CFF", "#ffffff", "1 год · угоди до 3 діб")}   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
 
 
+FLIP_STRAT = ("СВІНГ", "🟩", "#15803D", "#ffffff", "4 год · угоди до 10 діб · ПЕРЕВЕРНУТО")    # перевернутий СВІНГ (рішення власниці 05.12.2026: інший колір, не помаранчевий)
+
+
+def is_flip(row: Dict[str, Any]) -> bool:
+    return str(row.get("sig_id", "")).startswith("SW|") and bool(_td_hyp(row).get("flip"))
+
+
 def strat(row: Dict[str, Any]):
-    """(назва, емодзі, колір шапки, колір тексту на шапці, підпис) за префіксом sig_id: TD → ІНТРАДЕЙ, SW → СВІНГ."""
+    """(назва, емодзі, колір шапки, колір тексту на шапці, підпис) за префіксом sig_id: TD → ІНТРАДЕЙ, SW → СВІНГ (перевернутий — зелений)."""
+    if is_flip(row): return FLIP_STRAT
     return STRATS.get(str(row.get("sig_id", "")).split("|", 1)[0], STRATS["TD"])
 
 
@@ -164,7 +172,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     plain = lambda x: re.sub(r"[\s\u00a0\u202f]", "", _n(x, sym)).replace(",", ".")
     tg = json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets") or []
     L = [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",
-         ("📈 <b>LONG</b>" if d == "LONG" else "📉 <b>SHORT</b>"),                      # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
+         ("📈 <b>LONG</b>" if d == "LONG" else "📉 <b>SHORT</b>") + (" · 🔄 <b>ПЕРЕВЕРНУТО</b>" if is_flip(row) else ""),   # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
          f"🟡 Entry  <code>{plain(row['entry'])}</code> (ліміт)",
          f"🔴 Stop Loss  <code>{plain(row['sl'])}</code>"]
     if tg: L.append(f"🟢 Take Profit  <code>{plain(tg[0]['p'])}</code> (ліміт)")
@@ -187,6 +195,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     if n:
         syms = ", ".join((hy.get("cluster") or {}).get("syms") or [])
         if syms: L.append("➕ Разом із цим: " + html.escape(syms))
+    if hy.get("flip"): L.append("🔄 " + html.escape(str(hy["flip"])))
     if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
     if hy.get("note"): L.append("⚠️ " + html.escape(str(hy["note"])))
     if not str(row.get("sig_id", "")).startswith(("BN|", "IM|")): L.append("⏱ тримати " + html.escape(str(hy.get("hold") or hold_text(row))))   # ВІДСКОК: строк уже є на картинці (прохання власниці 27.11.2026)
