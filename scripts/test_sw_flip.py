@@ -34,5 +34,31 @@ def test_flip_shadow():
         print("ok flip_shadow + Звірка")
 
 
+def test_flip_live_card():
+    import json
+    from office_br import card
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, "t.db"); store.init(db)
+        assert swing.is_flip(1, ["rsi2"], True) and not swing.is_flip(1, ["rsi2", "breakout"], True) and not swing.is_flip(-1, ["rsi2"], True) and not swing.is_flip(1, ["rsi2"], None)
+        sid = swing.record(db, "ADAUSDT", -1, ["rsi2"], 1793000000.0, 1.0, 0.01, 1793014500.0, flip=True)
+        assert sid == "SW|ADAUSDT|SHORT|1793000000", sid
+        r = store.rows(db, "WHERE sig_id LIKE 'SW|%'")[0]; hy = json.loads(r["hyp_json"])
+        assert r["direction"] == "SHORT" and r["sl"] > r["entry"] and hy.get("flip") and "ПЕРЕВЕРНУТО" in hy.get("sub", "")
+        assert card.is_flip(r) and card.strat(r)[1] == "🟩" and card.strat(r)[0] == "СВІНГ" and card.head(r).startswith("СВІНГ №")
+        cap, pm = card.build_caption(r); assert pm == "HTML" and cap.startswith(("🟩", "⚠️", "⛔", "⭐", "✅")) or "🟩 <b>СВІНГ" in cap, cap
+        assert "🟩 <b>СВІНГ №" in cap and "ПЕРЕВЕРНУТО" in cap and "📉 <b>SHORT</b>" in cap, cap
+        r2 = dict(r, hyp_json=json.dumps({"why": "x"})); assert not card.is_flip(r2) and card.strat(r2)[1] == "🟦"
+        assert swing.flip_shadow(db, "ADAUSDT", 1, ["rsi2"], 1793000000.0, 1.0, 0.01, 1793014500.0, True, kind="SW_FLIP_L")
+        rs = _fetchall(db, "SELECT kind, direction FROM sw_shadow", ()); assert rs == [("SW_FLIP_L", "LONG")], rs
+        import office_lev as lv
+        z = lv.zvirka(db, prices={}, now=1793020000.0); assert any(m["name"].startswith("LONG, замість якого") for m in z["muted"]), [m["name"] for m in z["muted"]]
+        from office_br.td_image import render_td
+        import numpy as np
+        from datetime import datetime, timezone
+        rows = [dict(ts=datetime.fromtimestamp(1793000000 - (119 - i) * 14400, timezone.utc).isoformat(), open=1.0 + 0.01 * np.sin(i / 5), high=1.02 + 0.01 * np.sin(i / 5), low=0.98 + 0.01 * np.sin(i / 5), close=1.0 + 0.01 * np.sin((i + 1) / 5)) for i in range(120)]
+        png = render_td(r, rows); assert os.path.getsize(png) > 20000; print("картка:", png)
+        print("ok flip live card + SW_FLIP_L")
+
+
 if __name__ == "__main__":
-    test_flat(); test_flip_shadow()
+    test_flat(); test_flip_shadow(); test_flip_live_card()

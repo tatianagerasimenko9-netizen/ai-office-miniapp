@@ -161,7 +161,7 @@ def _trade(d: Dict[str, Any], price: Optional[float], now: float, R: float) -> D
     side = 1 if d["direction"] == "LONG" else -1; e, sl = float(d["entry"]), float(d["sl"]); risk = abs(e - sl); t_in = float(d["ev"]["ENTRY"][0]); hold = _hold_s(d["sig_id"])
     sw = d["sig_id"].startswith("SW|"); hy = _hyp(d); sym = d["symbol"].replace("USDT", "")
     t: Dict[str, Any] = {"sig_id": d["sig_id"], "seq": d["seq"], "sym": sym, "strat": _strat(d["sig_id"]), "dir": d["direction"], "dir_ua": "LONG" if side > 0 else "SHORT", "entry": _px(e), "sl": _px(sl),
-                         "tp": _px(d["tp"]) if d["tp"] else "—", "if_stop": -R, "exit_ts": t_in + hold, "exit_at": _dm(t_in + hold), "opened": _dm(t_in), "tp_usd": (_usd(R * abs(d["tp"] - e) / risk) if d["tp"] and risk > 0 else ""), "rep": bool(hy.get("rep")), "opp": hy.get("opp"), "pair": hy.get("pair")}
+                         "tp": _px(d["tp"]) if d["tp"] else "—", "if_stop": -R, "exit_ts": t_in + hold, "exit_at": _dm(t_in + hold), "opened": _dm(t_in), "tp_usd": (_usd(R * abs(d["tp"] - e) / risk) if d["tp"] and risk > 0 else ""), "rep": bool(hy.get("rep")), "opp": hy.get("opp"), "pair": hy.get("pair"), "flip": bool(hy.get("flip"))}
     t["age"] = (f"{int((now - t_in) // 86400) + 1}-й день із 10" if sw else f"{max(1, int((now - t_in) // 3600) + 1)}-та год із {int(hold // 3600)}")
     _dn, _dt = int((now - t_in) // 86400) + 1, max(1, int(round(hold / 86400)))
     t["day"] = f"день {min(_dn, _dt)}/{_dt}" if sw or hold >= 72 * 3600 else f"{max(1, int((now - t_in) // 3600) + 1)} год/{int(hold // 3600)}"   # на плитці (прохання власниці 01.12.2026)
@@ -327,7 +327,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
     signals = []
     for d in sorted((d for d in rows if d["created_ts"] >= now - 48 * 3600 or d["status"] == "SENT"), key=lambda d: (d["status"] != "SENT", -d["created_ts"]))[:90]:   # усі АКТИВНІ незалежно від віку (СВІНГ живе до 10 діб) + закриті за 48 год
         same = open_same[d["direction"]] - (1 if d["status"] == "SENT" and "ENTRY" in d["ev"] else 0); mins = int((now - d["created_ts"]) / 60)
-        signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": d["direction"],
+        signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "flip": bool(_hyp(d).get("flip")), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": d["direction"],
                         "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])), "tp": _px(d["tp"]) if d["tp"] else "—", "tp_usd": (_usd(R * abs(d["tp"] - float(d["entry"])) / abs(float(d["entry"]) - float(d["sl"]))) if d["tp"] else ""),
                         "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "marks": _marks(d), "g": _geo(d), "age_h": round((now - float((d["ev"].get("ENTRY") or (d["created_ts"], 0))[0])) / 3600.0, 1), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
     try:
@@ -389,10 +389,11 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
         s["closed_usd"] = round(s["closed_usd"], 0); s["open_usd"] = round(s["open_usd"], 0); out.append(s)
     muted = []
     try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
-        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа"), ("SW_FLIP", "перевернутий СВІНГ")):
+        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа"), ("SW_FLIP", "перевернутий СВІНГ"), ("SW_FLIP_L", "LONG, замість якого надіслано перевернутий SHORT")):
             rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts, entry, sl, tp, exit_px FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
             why = {"SW_HOT": "НЕ НАДІСЛАНО — перегрів: ціна вже дуже далеко від середньої в бік угоди. На історії −$1,11 на сигнал.",
                    "SW_REP": "НЕ НАДІСЛАНО — повтор у той самий бік менше ніж за добу після Stop Loss цієї ж монети. На історії ≈ $0 на сигнал.",
+                   "SW_FLIP_L": "НЕ НАДІСЛАНО — СВІНГ дав LONG на відкаті (RSI2), але біткоїн місяць іде боком, тому Офіс надіслав протилежну угоду SHORT (🟩 перевернутий СВІНГ). Тут видно, скільки дав би сам LONG. На історії −$2,23 на угоду.",
                    "SW_FLIP": "ТИХИЙ ЗАПИС — СВІНГ дав LONG на відкаті (RSI2), а біткоїн місяць іде боком. Офіс тихо записав протилежну угоду SHORT. На історії: LONG −$2,23, SHORT +$2,38 на угоду, плюс щороку. Якщо наживо так само — увімкнемо."}[kind]
             if rs:
                 closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
