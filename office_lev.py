@@ -389,13 +389,14 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
         s["closed_usd"] = round(s["closed_usd"], 0); s["open_usd"] = round(s["open_usd"], 0); out.append(s)
     muted = []
     try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
-        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа")):
+        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа"), ("SW_FLIP", "перевернутий СВІНГ")):
             rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts, entry, sl, tp, exit_px FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
             why = {"SW_HOT": "НЕ НАДІСЛАНО — перегрів: ціна вже дуже далеко від середньої в бік угоди. На історії −$1,11 на сигнал.",
-                   "SW_REP": "НЕ НАДІСЛАНО — повтор у той самий бік менше ніж за добу після Stop Loss цієї ж монети. На історії ≈ $0 на сигнал."}[kind]
+                   "SW_REP": "НЕ НАДІСЛАНО — повтор у той самий бік менше ніж за добу після Stop Loss цієї ж монети. На історії ≈ $0 на сигнал.",
+                   "SW_FLIP": "ТИХИЙ ЗАПИС — СВІНГ дав LONG на відкаті (RSI2), а біткоїн місяць іде боком. Офіс тихо записав протилежну угоду SHORT. На історії: LONG −$2,23, SHORT +$2,38 на угоду, плюс щороку. Якщо наживо так само — увімкнемо."}[kind]
             if rs:
                 closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
-                muted.append({"name": name, "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
+                muted.append({"name": name, **({"strat": "ТИХИЙ ЗАПИС"} if kind == "SW_FLIP" else {}), "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
                               "items": [_zi(r[2], r[3], _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4],
                                             {"why": why, "vk": "skip", "strat": "СВІНГ", "entry": _px(float(r[5])), "sl": _px(float(r[6])), "tp": _px(float(r[7])), "exit": _px(float(r[8])) if r[8] else None, "marks": []}) for r in rs[:60]]})
         rs = _fetchall(db, "SELECT status, r, symbol, side, entry_ts FROM mirror_shadow ORDER BY entry_ts DESC", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
