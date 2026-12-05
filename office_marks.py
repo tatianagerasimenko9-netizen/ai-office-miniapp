@@ -281,8 +281,9 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
         return out
     try:
         v = (hy or {}).get("btc24")
-        if v is not None and sid.startswith("BN|") and float(v) * (1 if d == "LONG" else -1) < -2:      # ВІДСКОК: лише ⛔ (журнал CQ: «BTC проти > 2%» гірше в кожному періоді)
-            out.append({"ico": "₿", "st": "stop", "title": f"Біткоїн проти нас ({_pct(v)} за добу). Не брати.", "hist": "На широкій історії відскоків у середньому −$1,03 на сигнал при ризику $10 (решта −$0,29)."})
+        if v is not None and sid.startswith("BN|") and float(v) * (1 if d == "LONG" else -1) < -2:      # ВІДСКОК: журнал DL — на ЖИВИХ правилах «BTC проти > 2%» НЕ гірше (ранішній ⛔ був з широкого журналу CQ) → лише довідка
+            out.append({"ico": "₿", "st": "warn", "title": f"Біткоїн за добу {_pct(v)}. Для ВІДСКОКУ це звично — він і ловить відскок після зливу. Рішення за вами.",
+                        "hist": "На історії саме цих правил такі сигнали в плюсі в 2020–2025 (+$2,40…+$4,50 на сигнал при ризику $10), але у 2026 — у мінусі (−$3,12), як і решта ВІДСКОКІВ 2026 року."})
         if v is not None and sid.startswith(("SW|", "TD|")):
             rel = float(v) * (1 if d == "LONG" else -1); pct = _pct(v)
             if sid.startswith("TD|"):
@@ -311,6 +312,10 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
             else: out.append({"ico": "👊", "st": "warn", "title": f"{who} тиснуть проти нас ({100 * share:.0f}% угод за годину на наш бік). Брати можна, але сигнал слабший.", "hist": "На історії в середньому +$0,35 на сигнал при ризику $10 (сильніші — +$1,29)."})
     except Exception:  # noqa: BLE001
         pass
+    if sid.startswith("SW|") and (hy or {}).get("flip"):               # перевернутий СВІНГ: правила днів і біткоїна звичайного СВІНГ до нього не підходять (журнал DL)
+        out = [m for m in out if m["ico"] not in ("📅", "₿")]
+        out.insert(0, {"ico": "🔄", "st": "ok", "title": "Перевернутий СВІНГ: беремо в будь-який день і незалежно від біткоїна за добу. Брати.",
+                       "hist": "На історії +$2,38 на угоду при ризику $10; у плюсі всі дні тижня, крім понеділка (−$0,70); біткоїн за добу на результат не впливає."})
     return out
 
 
@@ -370,8 +375,8 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
     try:
         if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return None
         sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
-        if sid.startswith("BN|"):
-            return ("stop", "НЕ БРАТИ — біткоїн за добу проти нас більш ніж на 2%") if any(m["ico"] == "₿" and m["st"] == "stop" for m in ms) else None
+        if sid.startswith("BN|"): return None                                      # ВІДСКОК: без верхнього «НЕ БРАТИ» (журнал DL)
+        if sid.startswith("SW|") and (hy or {}).get("flip"): return None           # перевернутий СВІНГ: днів тижня і біткоїна за добу не враховуємо (журнал DL)
         if not sid.startswith(("SW|", "TD|", "IM|")): return None
         if is_top(row, hy, ms): return "top", "TOP — БРАТИ"
         day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)

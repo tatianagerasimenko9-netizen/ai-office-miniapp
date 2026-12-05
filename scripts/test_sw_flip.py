@@ -60,5 +60,17 @@ def test_flip_live_card():
         print("ok flip live card + SW_FLIP_L")
 
 
+def test_marks_dl():
+    import office_marks as mk
+    bn = {"sig_id": "BN|CELOUSDT|LONG|1", "symbol": "CELOUSDT", "direction": "LONG", "created_ts": 1796493646.0}
+    ms = mk.signal_marks(bn, {"btc24": -11.5}); b = [m for m in ms if m["ico"] == "₿"]
+    assert b and b[0]["st"] == "warn" and "2026" in b[0]["hist"] and mk.verdict(bn, {"btc24": -11.5}) is None, ms
+    sw = {"sig_id": "SW|ADAUSDT|SHORT|1", "symbol": "ADAUSDT", "direction": "SHORT", "created_ts": 1796256000.0}   # понеділок, BTC за добу +3% (проти SHORT)
+    ms = mk.signal_marks(sw, {"btc24": 3.0, "flip": "x"})
+    assert ms and ms[0]["ico"] == "🔄" and not any(m["ico"] in ("📅", "₿") for m in ms) and mk.verdict(sw, {"btc24": 3.0, "flip": "x"}) is None, ms
+    ms2 = mk.signal_marks(sw, {"btc24": 3.0}); assert any(m["ico"] == "₿" for m in ms2) and mk.verdict(sw, {"btc24": 3.0}) is not None   # звичайний СВІНГ — як було
+    print("ok marks: ВІДСКОК без «НЕ БРАТИ», перевернутий СВІНГ без днів і біткоїна")
+
+
 if __name__ == "__main__":
-    test_flat(); test_flip_shadow(); test_flip_live_card()
+    test_flat(); test_flip_shadow(); test_flip_live_card(); test_marks_dl()
