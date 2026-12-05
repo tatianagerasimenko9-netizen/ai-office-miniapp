@@ -281,6 +281,11 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _mir.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[mirror-shadow] {type(exc).__name__}: {exc}", flush=True)
+    try:                                                   # тихий запис стакану раз на 15 хв (журнал DM; без повідомлень)
+        from office_td import book_shadow as _bk
+        _bk.cycle(db, now=now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[book] {type(exc).__name__}: {exc}", flush=True)
     try:                                                   # події рівнів раз на добу (нагадування; без сигналів)
         import office_day_levels as _ol
         _ol.daily(db, fetch, now)

@@ -314,8 +314,12 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
         pass
     if sid.startswith("SW|") and (hy or {}).get("flip"):               # перевернутий СВІНГ: правила днів і біткоїна звичайного СВІНГ до нього не підходять (журнал DL)
         out = [m for m in out if m["ico"] not in ("📅", "₿")]
-        out.insert(0, {"ico": "🔄", "st": "ok", "title": "Перевернутий СВІНГ: беремо в будь-який день і незалежно від біткоїна за добу. Брати.",
-                       "hist": "На історії +$2,38 на угоду при ризику $10; у плюсі всі дні тижня, крім понеділка (−$0,70); біткоїн за добу на результат не впливає."})
+        try: mon = time.gmtime(float(row.get("created_ts") or row.get("confirm_ts"))).tm_wday == 0
+        except Exception: mon = False
+        if mon: out.insert(0, {"ico": "🔄", "st": "warn", "title": "Перевернутий СВІНГ у понеділок. Пропустити.",       # рішення власниці 05.12.2026 (журнал DL: пн −$0,70 на 97 угодах; по роках НЕ ПІДТВЕРДЖЕНО)
+                               "hist": "На історії понеділок — єдиний мінусовий день (−$0,70 на угоду, 97 угод); інші дні +$1,46…+$4,48."})
+        else: out.insert(0, {"ico": "🔄", "st": "ok", "title": "Перевернутий СВІНГ: беремо в будь-який день, крім понеділка, і незалежно від біткоїна за добу. Брати.",
+                             "hist": "На історії +$2,38 на угоду при ризику $10; у плюсі всі дні тижня, крім понеділка (−$0,70); біткоїн за добу на результат не впливає."})
     return out
 
 
@@ -376,7 +380,8 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
         if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return None
         sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
         if sid.startswith("BN|"): return None                                      # ВІДСКОК: без верхнього «НЕ БРАТИ» (журнал DL)
-        if sid.startswith("SW|") and (hy or {}).get("flip"): return None           # перевернутий СВІНГ: днів тижня і біткоїна за добу не враховуємо (журнал DL)
+        if sid.startswith("SW|") and (hy or {}).get("flip"):                       # перевернутий СВІНГ: біткоїна за добу не враховуємо; понеділок — пропустити (журнал DL)
+            return ("skip", "ПРОПУСТИТИ — перевернутий СВІНГ у понеділок") if any(m["ico"] == "🔄" and m["st"] == "warn" for m in ms) else None
         if not sid.startswith(("SW|", "TD|", "IM|")): return None
         if is_top(row, hy, ms): return "top", "TOP — БРАТИ"
         day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)

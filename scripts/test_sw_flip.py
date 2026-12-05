@@ -65,12 +65,32 @@ def test_marks_dl():
     bn = {"sig_id": "BN|CELOUSDT|LONG|1", "symbol": "CELOUSDT", "direction": "LONG", "created_ts": 1796493646.0}
     ms = mk.signal_marks(bn, {"btc24": -11.5}); b = [m for m in ms if m["ico"] == "₿"]
     assert b and b[0]["st"] == "warn" and "2026" in b[0]["hist"] and mk.verdict(bn, {"btc24": -11.5}) is None, ms
-    sw = {"sig_id": "SW|ADAUSDT|SHORT|1", "symbol": "ADAUSDT", "direction": "SHORT", "created_ts": 1796256000.0}   # понеділок, BTC за добу +3% (проти SHORT)
+    import time as _t
+    mon = 1796256000.0 - 86400 * _t.gmtime(1796256000.0).tm_wday; tue = mon + 86400
+    sw = {"sig_id": "SW|ADAUSDT|SHORT|1", "symbol": "ADAUSDT", "direction": "SHORT", "created_ts": tue}   # вівторок, BTC за добу +3% (проти SHORT)
     ms = mk.signal_marks(sw, {"btc24": 3.0, "flip": "x"})
-    assert ms and ms[0]["ico"] == "🔄" and not any(m["ico"] in ("📅", "₿") for m in ms) and mk.verdict(sw, {"btc24": 3.0, "flip": "x"}) is None, ms
+    assert ms and ms[0]["ico"] == "🔄" and ms[0]["st"] == "ok" and not any(m["ico"] in ("📅", "₿") for m in ms) and mk.verdict(sw, {"btc24": 3.0, "flip": "x"}) is None, ms
+    swm = dict(sw, created_ts=mon); ms = mk.signal_marks(swm, {"btc24": 3.0, "flip": "x"})
+    assert ms[0]["st"] == "warn" and "понеділок" in ms[0]["title"] and mk.verdict(swm, {"btc24": 3.0, "flip": "x"})[0] == "skip", ms
     ms2 = mk.signal_marks(sw, {"btc24": 3.0}); assert any(m["ico"] == "₿" for m in ms2) and mk.verdict(sw, {"btc24": 3.0}) is not None   # звичайний СВІНГ — як було
     print("ok marks: ВІДСКОК без «НЕ БРАТИ», перевернутий СВІНГ без днів і біткоїна")
 
 
+def test_book():
+    from office_td import book_shadow as bk
+    raw = {"bids": [["100.00", "5"], ["99.95", "1"], ["99.50", "50"], ["98.00", "2"]], "asks": [["100.10", "3"], ["100.50", "40"], ["102.00", "1"]]}
+    w = bk.walls(raw); assert w and abs(w["mid"] - 100.05) < 1e-9 and w["lo"] == 98.0 and w["hi"] == 102.0
+    assert w["bids"][0][1] == round(99.5 * 50, 2) and w["bids"][0][0] < w["mid"] and w["asks"][0][1] == round(100.5 * 40, 2) and w["asks"][0][0] > w["mid"], w
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, "t.db"); store.init(db); bk._LAST["slot"] = 0
+        os.environ["BOOK_SYMBOLS"] = "BTCUSDT,ETHUSDT"
+        n = bk.cycle(db, now=1796256000.0 + 40, get=lambda url, params: raw); assert n == 2
+        assert bk.cycle(db, now=1796256000.0 + 100, get=lambda url, params: raw) == 0                 # той самий 15-хв слот
+        rs = _fetchall(db, "SELECT symbol, side, COUNT(*) FROM book_walls GROUP BY symbol, side ORDER BY symbol, side", ())
+        assert ("BTCUSDT", "M", 1) in [tuple(r) for r in rs] and ("ETHUSDT", "B", 3) in [tuple(r) for r in rs], rs
+        os.environ.pop("BOOK_SYMBOLS")
+    print("ok book_shadow")
+
+
 if __name__ == "__main__":
-    test_flat(); test_flip_shadow(); test_flip_live_card(); test_marks_dl()
+    test_flat(); test_flip_shadow(); test_flip_live_card(); test_marks_dl(); test_book()
