@@ -786,3 +786,29 @@ for r in g.itertuples():
 bd_ = BDD[(BDD.index >= int(pd.Timestamp('2026-06-01').timestamp() // 86400)) & (BDD.index <= int(pd.Timestamp('2026-08-05').timestamp() // 86400))]
 pr("  BTC по днях (закриття): " + " · ".join(f"{pd.Timestamp(int(d) * 86400, unit='s'):%m-%d} {c:,.0f}".replace(",", " ") + ("Б" if flat30(int(d)) else "") for d, c in bd_.c.items()))
 pr("  (Б = офіс вважав боковиком)")
+
+# ---------- НАМИСТИНКА: SHORT ПІСЛЯ ОБВАЛУ, КОЛИ BTC УЖЕ ВІДСКАКУЄ (07.12.2026, розбір липня 2026) ----------
+# Записано ДО запуску. Розбір v15: у червні BTC упав 71→61 тис., у липні відскочив; SHORT-и (rsi2, donchian, ІНТРАДЕЙ) масово ловили стопи.
+#  R5 «після обвалу»: за 30 днів до вчора BTC мав падіння від максимуму до мінімуму ≥15%, а вчорашнє закриття вже ≥5% вище того мінімуму → SHORT не беремо.
+#  R6 «монета ламається вниз, а BTC росте»: СВІНГ donchian SHORT, коли BTC за 20 днів ≥ +5% → не беремо.
+#  R7 «пізній SHORT»: будь-який SHORT, коли BTC за 20 днів уже ≤ −15% → не беремо.
+def btc_feat(t):
+    d = int(t // 86400) - 1
+    if d - 30 not in BDD.index or d not in BDD.index: return None
+    w = BDD.loc[d - 30:d]; im = int(np.argmin(w.l.to_numpy())); mx = w.h.to_numpy()[:im + 1].max(); mn = w.l.to_numpy()[im]
+    c20 = BDD.c.loc[d] / BDD.c.loc[d - 20] - 1 if d - 20 in BDD.index else 0.0
+    return {"crash": (mn / mx - 1) <= -0.15, "bounce": BDD.c.loc[d] / mn - 1 >= 0.05, "c20": c20}
+pr("\n=== НАМИСТИНКА: SHORT ПІСЛЯ ОБВАЛУ / ПРОТИ РОСТУ BTC (поверх кроків 1–4) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D)
+    F = [btc_feat(t) or {"crash": False, "bounce": False, "c20": 0.0} for t in k4.t_in]
+    sh = (k4.side < 0).to_numpy(); r5 = sh & np.array([f["crash"] and f["bounce"] for f in F])
+    r6 = sh & (k4.src == "СВІНГ").to_numpy() & (k4.sig.astype(str) == "donchian").to_numpy() & ~k4.flip.astype(bool).to_numpy() & np.array([f["c20"] >= 0.05 for f in F])
+    r7 = sh & np.array([f["c20"] <= -0.15 for f in F])
+    pr(f"  {lab}:")
+    for nm, m in (("кроки 1–4", np.zeros(len(k4), bool)), ("R5 без SHORT після обвалу на відскоку", r5), ("R6 без donchian SHORT, коли BTC росте", r6), ("R7 без пізніх SHORT", r7), ("R5 + R6", r5 | r6), ("R5 + R6 + R7", r5 | r6 | r7)):
+        g = k4[m]; d_ = k4[~m]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        e_ = g[g.t_in < pd.Timestamp("2025-01-01").timestamp()].u; l_ = g[g.t_in >= pd.Timestamp("2025-01-01").timestamp()].u
+        pr(f"    {nm} (прибрано {int(m.sum())}, вони ${g.u.sum():+.0f}; 2022–24 ${e_.mean() if len(e_) else 0:+.2f}/угоду, 2025–26 ${l_.mean() if len(l_) else 0:+.2f}/угоду): {fmt3(d_, days)} · 3 найгірші місяці: " + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
