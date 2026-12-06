@@ -692,3 +692,26 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
         pr(f"   {'SHORT' if sd < 0 else 'LONG'} (усього {len(g0)}, ${g0.u.mean():+.2f}):")
         for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"):
             pr(f"     {f}: " + " · ".join(f"{k} {len(g)} угод ${g.u.mean():+.2f} [{g[~g.late].u.mean():+.2f} / {g[g.late].u.mean():+.2f}]" for k, g in g0.groupby(f)))
+
+# ---------- НАМИСТИНКА: ПРИКМЕТИ ВИХОДУ → НЕ НАДСИЛАТИ (06.12.2026) ----------
+# Записано ДО запуску, з прогону v12 (знайдено на тих самих даних → чесність перевіряємо 2025–26 окремо; правило мале — ГІПОТЕЗА):
+#  R1: BTC у боковику і «сходинки угору» (мінімуми ростуть, стеля рівна) → SHORT не надсилати. (SHORT −$2.54: 2022–24 −0.61, 2025–26 −6.89; BTC далі вгору 46% / вниз 19%)
+#  R2: BTC у боковику і біля дна свого 20-денного коридору → СВІНГ/ВІДСКОК/ПОВТОР не надсилати (ІНТРАДЕЙ лишаємо: у нього там плюс).
+#  R3: R1 + «сходинки униз» → LONG не надсилати (дзеркально).
+pr("\n=== НАМИСТИНКА: ПРИКМЕТИ ВИХОДУ З БОКОВИКУ → НЕ НАДСИЛАТИ ===")
+def tagsig(df):
+    S_ = [signs(int(t // 86400) - 1) if regime3(t) == "боковик" else None for t in df.t_in]
+    return np.array([s["П3 сходинки"] if s else "" for s in S_]), np.array([s["П1 коридор"] if s else "" for s in S_])
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True).reset_index(drop=True)
+    st3, p1 = tagsig(best); sd_ = best.side.to_numpy(); nontd = (best.src != "ІНТРАДЕЙ").to_numpy()
+    r1 = (st3 == "тиск угору") & (sd_ < 0); r2 = (p1 == "біля дна") & nontd; r3 = r1 | ((st3 == "тиск униз") & (sd_ > 0))
+    pr(f"  {lab}:")
+    for nm, m in (("кращий набір", np.zeros(len(best), bool)), ("R1 без SHORT при «сходинках угору»", r1), ("R2 без сигналів біля дна коридору BTC", r2),
+                  ("R3 сходинки в обидва боки", r3), ("R1 + R2", r1 | r2)):
+        d_ = best[~m]; late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        pr(f"    {nm} (прибрано {int(m.sum())}): {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f} · 3 найгірші місяці: ".replace(",", " ") + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
