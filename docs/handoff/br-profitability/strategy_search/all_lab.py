@@ -530,3 +530,41 @@ if len(RT):
                        ("кращий + дотики (ціль протилежна межа)", pd.concat([best, rt[rt.kind == "RTB"]], ignore_index=True))):
             late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
             pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
+
+# ---------- НАМИСТИНКА: ЗАХИСТ ВІД НАЙГІРШИХ МІСЯЦІВ (06.12.2026) ----------
+# Записано ДО запуску. Розбір v9: найгірші місяці (2026-07, 2026-04, 2025-08) — серії стопів SHORT, коли BTC «у боковику» почав рости (+7%, +12%),
+# і дні з 10–16 стопами разом. Перевіряємо два гальма (кожне окремо і разом), поверх кращого набору (без boll у боковику + BOXF):
+#  G1 «BTC вийшов з боковику»: BTC у боковику (btc_flat30) і вчорашнє закриття вище максимуму 20 попередніх закриттів (або нижче мінімуму) —
+#     5 днів після цього не беремо нові угоди ПРОТИ виходу (вийшов угору → без SHORT; униз → без LONG).
+#  G2 «серія стопів»: якщо за останні 48 год закрилось 5+ мінусових угод в один бік — 72 год не беремо нові угоди в цей бік
+#     (рахуємо за угодами набору, наближено). Дивимось і 2025–26 окремо.
+BCl = BD.sort_index(); BH20 = BCl.rolling(20).max().shift(1); BL20 = BCl.rolling(20).min().shift(1)
+def btc_exit(d):
+    for q in range(d - 4, d + 1):
+        if q not in BCl.index or pd.isna(BH20.get(q, np.nan)) or not flat30(q): continue
+        if BCl.loc[q] > BH20.loc[q]: return 1
+        if BCl.loc[q] < BL20.loc[q]: return -1
+    return 0
+def g1(df):
+    ex = np.array([btc_exit(int(t // 86400) - 1) for t in df.t_in]); return df[~(ex * df.side.to_numpy() < 0)]
+def g2(df):
+    keep = np.ones(len(df), bool); df = df.reset_index(drop=True)
+    for sd in (1, -1):
+        lo_ = np.sort(df[(df.side == sd) & (df.u < 0)].t_out.to_numpy())
+        for i, r in enumerate(df.itertuples()):
+            if r.side != sd: continue
+            a_ = np.searchsorted(lo_, r.t_in - 72 * 3600); b_ = np.searchsorted(lo_, r.t_in)
+            w_ = lo_[a_:b_]
+            if len(w_) >= 5 and any(np.searchsorted(w_, x) - np.searchsorted(w_, x - 48 * 3600) >= 5 for x in w_): keep[i] = False
+    return df[keep]
+pr("\n=== НАМИСТИНКА: ГАЛЬМА ДЛЯ НАЙГІРШИХ МІСЯЦІВ (поверх кращого набору) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True).sort_values("t_in").reset_index(drop=True)
+    pr(f"  {lab}:")
+    for nm, d_ in (("кращий набір", best), ("+ G1 BTC вийшов з боковику", g1(best)), ("+ G2 серія стопів", g2(best)), ("+ G1 + G2", g2(g1(best)))):
+        late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f} · 3 найгірші місяці: ".replace(",", " ") + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
