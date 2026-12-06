@@ -440,3 +440,93 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
     for nm, d_ in V:
         late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
         pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
+
+# ---------- РОЗБІР НАЙГІРШИХ МІСЯЦІВ (06.12.2026, власниця: «чому найгірший місяць −434 не змінюється? що там відбувається, яка закономірність») ----------
+pr("\n=== РОЗБІР НАЙГІРШИХ МІСЯЦІВ (набір S3b, $10 на угоду, місяць — за датою закриття) ===")
+BDc = BD.copy()
+def btc_month(p):
+    d0 = int(pd.Timestamp(p.start_time).timestamp() // 86400); d1 = int(pd.Timestamp(p.end_time).timestamp() // 86400)
+    s_ = BDc[(BDc.index >= d0 - 1) & (BDc.index <= d1)]
+    return 100 * (s_.iloc[-1] / s_.iloc[0] - 1) if len(s_) > 1 else float("nan")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].copy()
+    base["m"] = pd.to_datetime(base.t_out, unit="s").dt.to_period("M")
+    base["nm"] = [f"{r.src}{' 🔄' if r.flip else ''}{(' ' + str(r.sig)) if r.src == 'СВІНГ' and isinstance(r.sig, str) else ''} {'LONG' if r.side > 0 else 'SHORT'}" for r in base.itertuples()]
+    base["rg"] = [regime3(t) for t in base.t_in]
+    mo = base.groupby("m").u.sum().sort_values()
+    pr(f"  {lab}: 5 найгірших місяців: " + " · ".join(f"{p}: ${v:+,.0f}".replace(",", " ") for p, v in mo.head(5).items()))
+    for p, v in mo.head(3).items():
+        g = base[base.m == p]
+        pr(f"   ▶ {p}: ${v:+,.0f} · угод {len(g)} · у плюсі {100*(g.u > 0).mean():.0f}% · BTC за місяць {btc_month(p):+.1f}% · LONG ${g[g.side > 0].u.sum():+,.0f} ({(g.side > 0).sum()}) · SHORT ${g[g.side < 0].u.sum():+,.0f} ({(g.side < 0).sum()})".replace(",", " "))
+        pr("      ринок при вході: " + " · ".join(f"{k} {n} угод ${g[g.rg == k].u.sum():+.0f}" for k, n in g.rg.value_counts().items()))
+        pr("      по сигналах: " + " · ".join(f"{k}: ${s_.sum():+.0f} ({len(s_)})" for k, s_ in sorted(g.groupby("nm").u, key=lambda x: x[1].sum())[:6]))
+        wk = g.groupby(pd.to_datetime(g.t_out, unit="s").dt.to_period("W")).u.sum()
+        pr("      по тижнях: " + " · ".join(f"{str(w.start_time)[:10]} ${x:+.0f}" for w, x in wk.items()))
+        dd = g.groupby(pd.to_datetime(g.t_out, unit="s").dt.date).u.agg(["sum", "size"]).sort_values("sum").head(3)
+        pr("      найгірші дні: " + " · ".join(f"{d} ${r['sum']:+.0f} ({int(r['size'])} угод)" for d, r in dd.iterrows()))
+        ent = g.groupby(pd.to_datetime(g.t_in, unit="s").dt.to_period("M")).u.sum()
+        pr("      коли відкривали ці угоди: " + " · ".join(f"{k} ${x:+.0f}" for k, x in ent.items()))
+
+# ---------- НАМИСТИНКА: ДОТИКИ ДО МЕЖ БОКОВИКА НА 1 ГОДИНІ (06.12.2026, власниця: «у боковику перейти на менший таймфрейм, дотики до меж, 4-й раз не входити») ----------
+# Записано ДО запуску. ЗОВНІШНЄ (range trading, mean reversion). Лише коли BTC іде боком (btc_flat30 на вчорашньому закритті).
+# Коробка монети — як у BOX: 30 денних свічок до сьогодні, ширина 8–35%, по 2+ дотики знизу і зверху з розривом 5+ днів, вчорашнє закриття всередині.
+# Вхід на 1 год: свічка торкнулась нижніх 10% коробки і закрилась над дном → LONG (дзеркально SHORT біля стелі).
+# Стоп: 10% ширини за межею. Ціль А: середина коробки; ціль Б: протилежні 10%. До 5 діб. Одна угода на монету в один бік.
+# Номер дотику: скільки окремих дотиків цієї межі за 30 днів (кластери з розривом 3+ дні) + цей. Перевіряємо ідею «на 4-му разі не входити».
+def range_touch():
+    rows = []
+    for s, a in H1.items():
+        if s == "BTCUSDT" or s not in B4: continue
+        t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+        dd_ = pd.DataFrame({"d": (t // 86400).astype(int), "h": h, "l": l, "c": c}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        ix = dd_.index.to_numpy(); dh = dd_.h.to_numpy(); dl = dd_.l.to_numpy(); dc = dd_.c.to_numpy()
+        hday = (t // 86400).astype(int); busy = {1: 0.0, -1: 0.0}
+        for k in range(31, len(ix)):
+            if not flat30(int(ix[k]) - 1): continue
+            top = dh[k - 30:k].max(); bot = dl[k - 30:k].min(); w = top - bot
+            if not (bot > 0 and 0.08 <= top / bot - 1 <= 0.35 and bot < dc[k - 1] < top): continue
+            ut = np.where(dh[k - 30:k] >= top - 0.15 * w)[0]; ub = np.where(dl[k - 30:k] <= bot + 0.15 * w)[0]
+            if not (len(ut) >= 2 and len(ub) >= 2 and ut[-1] - ut[0] >= 5 and ub[-1] - ub[0] >= 5): continue
+            nt = 1 + int((np.diff(ut) >= 3).sum()); nb = 1 + int((np.diff(ub) >= 3).sum())
+            i0 = int(np.searchsorted(hday, ix[k])); i1 = int(np.searchsorted(hday, ix[k] + 1))
+            for i in range(i0, min(i1, len(c) - 2)):
+                for sd in (1, -1):
+                    if t[i] < busy[sd]: continue
+                    if sd > 0 and l[i] <= bot + 0.10 * w and c[i] > bot: e = c[i]; slv = bot - 0.10 * w; tA = (top + bot) / 2; tB = top - 0.10 * w; n_ = nb + 1
+                    elif sd < 0 and h[i] >= top - 0.10 * w and c[i] < top: e = c[i]; slv = top + 0.10 * w; tA = (top + bot) / 2; tB = bot + 0.10 * w; n_ = nt + 1
+                    else: continue
+                    rp = abs(e - slv) / e
+                    if rp < 0.003 or sd * (tA - e) <= 0: continue
+                    for tg, tpv in (("A", tA), ("B", tB)):
+                        Rv, how, jx = walk2(h, l, c, i + 1, 120, sd, e, slv, tpv)
+                        rows.append(dict(src="БОКОВИК", kind=f"RT{tg}", touch=min(n_, 5), t_in=t[i] + 3600, t_out=t[jx] + 3600, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(t[i], unit="s").day_of_week, reg="боковик", pocket=False))
+                        if tg == "A": tA_out = t[jx] + 3600
+                    busy[sd] = tA_out
+    return pd.DataFrame(rows)
+RT = range_touch()
+pr("\n=== НАМИСТИНКА: ДОТИКИ ДО МЕЖ БОКОВИКА (1 год, лише коли BTC іде боком) ===")
+if len(RT):
+    yr = lambda g: " ".join(f"{y}:{v:+.0f}" for y, v in g.groupby(pd.to_datetime(g.t_in, unit='s').dt.year).u.sum().items())
+    for tg, nm in (("RTA", "ціль — середина коробки"), ("RTB", "ціль — протилежна межа")):
+        g0 = RT[RT.kind == tg]
+        pr(f"  {nm}: {len(g0)} угод · ${g0.u.mean():+.2f}/угоду · у плюсі {100*(g0.u > 0).mean():.0f}% · разом ${g0.u.sum():+,.0f} · по роках {yr(g0)}".replace(",", " "))
+        for sd in (1, -1):
+            g = g0[g0.side == sd]
+            if len(g): pr(f"     {'LONG від дна' if sd > 0 else 'SHORT від стелі'}: {len(g)} · ${g.u.mean():+.2f} · у плюсі {100*(g.u > 0).mean():.0f}% · 2022–24 ${g[pd.to_datetime(g.t_in, unit='s').dt.year <= 2024].u.mean():+.2f} / 2025–26 ${g[pd.to_datetime(g.t_in, unit='s').dt.year >= 2025].u.mean():+.2f}")
+        pr("     за номером дотику: " + " · ".join(f"{'5+' if k == 5 else k}-й: {len(g)} угод ${g.u.mean():+.2f} ({100*(g.u > 0).mean():.0f}% у плюсі)" for k, g in g0.groupby("touch")))
+    for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+        D = ALL if lo is None else ALL[ALL.t_in >= lo]
+        if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+        base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+        isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+        sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)
+        rt = RT[(RT.t_in >= D.t_in.min()) & (RT.t_in <= D.t_in.max())]
+        pr(f"  {lab}:")
+        for nm, d_ in (("наші сигнали (S3b)", base), ("кращий набір (без boll у боковику + BOXF)", best),
+                       ("кращий + дотики (ціль середина)", pd.concat([best, rt[rt.kind == "RTA"]], ignore_index=True)),
+                       ("кращий + дотики (ціль середина), без 4-го+ дотику", pd.concat([best, rt[(rt.kind == "RTA") & (rt.touch < 4)]], ignore_index=True)),
+                       ("кращий + дотики (ціль протилежна межа)", pd.concat([best, rt[rt.kind == "RTB"]], ignore_index=True))):
+            late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
+            pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
