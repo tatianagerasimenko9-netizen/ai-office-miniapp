@@ -180,7 +180,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
 def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
     """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
     from office_bridge import _execute, _fetchall
-    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON') AND symbol = ? AND status = 'OPEN'", (sym,)):
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS') AND symbol = ? AND status = 'OPEN'", (sym,)):
         sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
         if risk <= 0: continue
         for i in idx:
@@ -215,7 +215,7 @@ def _shadow_mute(db: str, kind: str, c: Dict[str, Any], now: float) -> None:
     print(f"[swing] {c['sym']} {'LONG' if sd > 0 else 'SHORT'}: {kind} — не надіслано, тихий запис", flush=True)
 
 
-def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable) -> int:
+def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, flat: Optional[Callable] = None) -> int:
     """Рішення власниці 06.12.2026 (RULES_V2, журнал DU–DV): СВІНГ надсилаємо в ср–пт (UTC, день закриття бару); у пн/вт/сб/нд — лише якщо на цьому барі 10+ СВІНГів в один бік (пачка);
     перевернутий СВІНГ — будь-коли, крім понеділка. Решта — тихий запис (sw_shadow: SW_DAY / SW_FLIP_MON). Без RULES_V2 — як було: надсилаємо всі."""
     from collections import Counter
@@ -231,6 +231,10 @@ def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable) -
             if v2:
                 if c["flip"] and time.gmtime(now).tm_wday == 0: _shadow_mute(db, "SW_FLIP_MON", c, now); continue
                 if not c["flip"] and time.gmtime(c["bar_open"] + PER).tm_wday not in (2, 3, 4) and k < PACK_N: _shadow_mute(db, "SW_DAY", c, now); continue
+                # кроки 1 і 4 (рішення власниці 07.12.2026, журнал EA/EB): у боковику BTC — без СВІНГ-болінджера; SHORT — не при «сходинках угору»
+                if not c["flip"] and set(c["keys"]) == {"bollinger"} and flat is not None and flat() and os.getenv("SW_MUTE_BOLL_FLAT", "1").strip().lower() in ("1", "true", "yes", "on"):
+                    _shadow_mute(db, "SW_BOLL_FLAT", c, now); continue
+                if c["side"] < 0 and _mk.steps_block("SHORT", now): _shadow_mute(db, "SW_STEPS", c, now); continue
             sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack)
             if sid: made += 1; print(f"[sw] СИГНАЛ {sid} entry={c['close']:.6g} atr={c['atr']:.6g} правила={c['keys']}" + (f" пачка №{pack['no']} ({k})" if pack else ""), flush=True)
         except Exception as exc:  # noqa: BLE001
@@ -304,7 +308,7 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
             cands.append(dict(sym=sym, side=side, keys=keys, bar_open=bar_open, close=close, atr=atr, hot=hot, flip=flip))
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
-    n += _decide(db, cands, now, _btc24)
+    n += _decide(db, cands, now, _btc24, _flat)
     if seen == 0: return -1
     print(f"[sw] H4-скан: перевірено {seen} із {len(symbols)} монет; нових сигналів {n}", flush=True)
     return n
@@ -344,6 +348,11 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _sq.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[sqz-shadow] {type(exc).__name__}: {exc}", flush=True)
+    try:                                                   # 🪤 ПАСТКА і 🟫 ПРЯМОКУТНИК (раз на добу; рішення власниці 07.12.2026)
+        from office_td import boxes as _bx
+        _bx.cycle(db, fetch, now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[boxes] {type(exc).__name__}: {exc}", flush=True)
     try:                                                   # тихий запис стакану раз на 15 хв (журнал DM; без повідомлень)
         from office_td import book_shadow as _bk
         _bk.cycle(db, now=now)

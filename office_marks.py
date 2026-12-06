@@ -427,7 +427,7 @@ def side30_usd(db: str, direction: str, now: Optional[float] = None) -> Optional
         now = time.time() if now is None else now; tot = 0.0; n = 0
         rows = _fetchall(db, "SELECT s.sig_id, s.entry, s.sl, s.targets_json, s.status, e.price, e.touched_ts FROM br_test_signal s JOIN br_test_event e ON e.sig_id = s.sig_id AND e.level = s.status "
                              "WHERE s.direction = ? AND s.status IN ('SL', 'TP1', 'TP3', 'TIMEOUT') AND s.msg_id > 0 AND e.touched_ts >= ? "
-                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%')", (direction, now - 30 * 86400))
+                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%' OR s.sig_id LIKE 'TR|%' OR s.sig_id LIKE 'PR|%')", (direction, now - 30 * 86400))
         for sid, e, sl, tj, st, px, _t in rows:
             e, sl = float(e), float(sl); risk = abs(e - sl); sd = 1 if direction == "LONG" else -1
             if risk <= 0: continue
@@ -445,3 +445,41 @@ def apply_half_risk(db: str, hyp: Dict[str, Any], direction: str, now: Optional[
     if not rules_v2() or os.getenv("HALF_AFTER_LOSS", "1").strip().lower() not in ("1", "true", "yes", "on"): return
     v = side30_usd(db, direction, now)
     if v is not None and v <= -300: hyp["risk_usd"] = 5; hyp["side30"] = v
+
+
+_STEPS: Dict[str, Any] = {"day": -1, "v": None}
+
+
+def btc_steps(now: Optional[float] = None, fetch=None) -> Optional[str]:
+    """«Сходинки» BTC у боковику (журнал EB, all_lab v12–v14): на останньому закритому дні BTC іде боком (btc_flat30) і за 10 днів
+    мінімуми ростуть, а максимуми майже рівні → 'up' (дзеркально 'down'); інакше ''. None — немає даних. Раз на добу (кеш)."""
+    now = time.time() if now is None else now; day = int(now // 86400)
+    if _STEPS["day"] == day: return _STEPS["v"]
+    v = None
+    try:
+        if fetch is None:
+            from office_market_data import fetch_candles_futures as fetch
+        r = fetch("BTCUSDT", "1d", 60, closed_only=True)
+        if isinstance(r, list) and len(r) >= 41:
+            import numpy as _np
+            from office_td.swing import btc_flat30
+            h = _np.array([float(x["high"]) for x in r]); l = _np.array([float(x["low"]) for x in r]); c = _np.array([float(x["close"]) for x in r])
+            flat = btc_flat30(list(c))
+            xs = _np.arange(10); ls = _np.polyfit(xs, l[-10:], 1)[0] / c[-1] * 10; hs = _np.polyfit(xs, h[-10:], 1)[0] / c[-1] * 10
+            v = ""
+            if flat:
+                if ls > 0.02 and abs(hs) < ls / 2: v = "up"
+                elif hs < -0.02 and abs(ls) < abs(hs) / 2: v = "down"
+    except Exception:  # noqa: BLE001
+        v = None
+    if v is not None: _STEPS.update({"day": day, "v": v})
+    return v
+
+
+STEPS_WHY = "НЕ НАДІСЛАНО — біткоїн стоїть боком, але його мінімуми ростуть, а стеля рівна («сходинки вгору»): часто виходить угору. SHORT у такі дні на історії −$2,54 на угоду."
+
+
+def steps_block(direction: str, now: Optional[float] = None) -> bool:
+    """Крок 4 (рішення власниці 07.12.2026): SHORT не надсилаємо, коли BTC у боковику робить «сходинки вгору». Вимкнути: STEPS_MUTE=0."""
+    if direction != "SHORT" or not rules_v2() or os.getenv("STEPS_MUTE", "1").strip().lower() not in ("1", "true", "yes", "on"): return False
+    return btc_steps(now) == "up"

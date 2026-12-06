@@ -1,0 +1,53 @@
+"""Кроки 1–4 (рішення власниці 07.12.2026): 🪤 ПАСТКА, 🟫 ПРЯМОКУТНИК, СВІНГ-болінджер у боковику і SHORT при «сходинках угору» — тихо."""
+import os, sys, tempfile, json, time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+os.environ.pop("DATABASE_URL", None); os.environ["RULES_V2"] = "1"
+import numpy as np
+import office_marks as mk
+from office_td import boxes, swing
+from office_bridge import _fetchall
+from office_br import card, store
+from office_td.live import mute_reason
+# --- прямокутник: 120 днів у коробці 100–120 з дотиками, потім пробій угору
+n = 200; c = np.full(n, 110.0)
+for i in range(0, 180): c[i] = 110 + 9.5 * np.sin(i / 6.0)
+h = c + 0.6; l = c - 0.6; c[-1] = 123.0; h[-1] = 123.5
+s = boxes.rect(h, l, c); assert s and s["kind"] == "E1" and s["side"] == 1 and s["nt"] >= 3, s
+assert abs(s["sl"] - (s["level"] - 0.25 * (s["top"] - s["bot"]))) < 1e-9 and s["tp"] > s["entry"]
+# другий вхід: пробій 5 днів тому, тепер повернулись до рівня й закрились вище
+c2 = c.copy(); h2 = h.copy(); l2 = l.copy()
+c2 = np.concatenate([c2[:-1], [123.0, 124.0, 125.0, 123.5, 122.0, 121.0]]); h2 = c2 + 0.6; l2 = c2 - 0.6
+l2[-1] = s["level"] + 0.2
+s2 = boxes.rect(h2, l2, c2); assert s2 and s2["kind"] == "E2" and s2["days_ago"] == 5, s2
+assert boxes.rect(h[:-1], l[:-1], c[:-1]) is None                                          # без пробою — нічого
+# --- запис і картка
+db = os.path.join(tempfile.mkdtemp(), "t.db"); store.init(db); now = 1796000000.0
+mk._STEPS.update({"day": int(now // 86400), "v": ""})
+sid = boxes._insert(db, "PR", "ADAUSDT", s, now - 86400, now, {"strategy": "RECT", "kind": "E1", "why": "x", "box": {"days": 120, "top": s["top"], "bot": s["bot"], "touches": s["nt"]}})
+assert sid and sid.startswith("PR|ADAUSDT|LONG|")
+cols = ("sig_id", "seq", "symbol", "direction", "entry", "sl", "targets_json", "hyp_json", "confirm_ts", "created_ts")
+r = dict(zip(cols, _fetchall(db, f"SELECT {', '.join(cols)} FROM br_test_signal WHERE sig_id = ?", (sid,))[0]))
+assert r["seq"] == 1 and card.is_td(r) and card.is_h4(r) and card.hold_hours(r) == 2880 and card.strat(r)[0] == "ПРЯМОКУТНИК"
+cap = card.build_td_caption_html(r); assert "🟫 <b>ПРЯМОКУТНИК №1</b>" in cap and "Пробій коробки 120 днів" in cap and "#ТЕСТ" not in cap and "до тейку або 120 діб" in cap, cap
+tr = dict(kind="BOXF", side=-1, entry=0.5, sl=0.55, tp=0.42, level=0.5)
+sid2 = boxes._insert(db, "TR", "XRPUSDT", tr, now - 86400, now, {"strategy": "TRAP", "why": "x"})
+r2 = dict(zip(cols, _fetchall(db, f"SELECT {', '.join(cols)} FROM br_test_signal WHERE sig_id = ?", (sid2,))[0]))
+cap2 = card.build_td_caption_html(r2); assert "🪤 <b>ПАСТКА №1</b>" in cap2 and "Хибний винос угору → вихід униз" in cap2 and card.hold_hours(r2) == 480, cap2
+assert boxes._insert(db, "TR", "XRPUSDT", tr, now - 86400, now, {}) is None                # без дублів
+# --- «сходинки вгору»: SHORT тихо (нові види без номера)
+mk._STEPS.update({"day": int(now // 86400), "v": "up"})
+assert mk.steps_block("SHORT", now) and not mk.steps_block("LONG", now)
+sid3 = boxes._insert(db, "TR", "DOTUSDT", tr, now - 86400, now, {"why": "x"})
+h3 = json.loads(_fetchall(db, "SELECT hyp_json, seq FROM br_test_signal WHERE sig_id = ?", (sid3,))[0][0]); assert h3["mute"] == "STEPS"
+mk._STEPS.update({"day": int(time.time() // 86400), "v": "up"}); assert mute_reason({"sig_id": "TD|X|SHORT|1", "symbol": "XUSDT", "direction": "SHORT", "created_ts": now}, {}) == "STEPS"
+PER = 14400; wed = 1796000000 - 1796000000 % PER
+while time.gmtime(wed + PER).tm_wday != 2: wed += PER
+C = lambda sym, side, keys: dict(sym=sym, side=side, keys=keys, bar_open=float(wed), close=100.0, atr=1.0, hot=False, flip=False)
+mk._STEPS.update({"day": int((wed + PER + 60) // 86400), "v": "up"})
+made = swing._decide(db, [C("AAUSDT", -1, ["breakout"]), C("BBUSDT", 1, ["bollinger"]), C("CCUSDT", 1, ["breakout"])], wed + PER + 60, lambda: 1.0, lambda: True)
+assert made == 1, made
+assert _fetchall(db, "SELECT 1 FROM sw_shadow WHERE kind = 'SW_STEPS'", ()) and _fetchall(db, "SELECT 1 FROM sw_shadow WHERE kind = 'SW_BOLL_FLAT'", ())
+mk._STEPS.update({"v": ""})
+assert swing._decide(db, [C("DDUSDT", 1, ["bollinger"])], wed + PER + 60, lambda: 1.0, lambda: False) == 1           # не боковик — болінджер надсилаємо
+os.environ["RULES_V2"] = "0"; assert not mk.steps_block("SHORT", now)
+print("OK test_boxes")

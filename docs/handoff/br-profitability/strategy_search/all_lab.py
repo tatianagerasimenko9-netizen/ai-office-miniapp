@@ -133,6 +133,7 @@ def flat30(d):
 SW["flat"] = [flat30(int(d)) for d in SW.d]; fl = (SW.sig == "rsi2") & (SW.side > 0) & SW.flat
 SW["side_f"] = np.where(fl, -1, SW.side); SW["uf"] = np.where(fl, SW.ur, SW.u); SW["flip"] = fl; SW["dow"] = pd.to_datetime(SW.t_in, unit="s").dt.day_of_week
 A = pd.DataFrame({"src": "СВІНГ", "t_in": SW.t_in, "t_out": SW.t_out, "side": SW.side_f, "u": SW.uf, "flip": SW.flip, "dow": SW.dow})
+A["sig"] = SW.sig.to_numpy(); A["sym"] = SW.sym.to_numpy(); A["volx"] = SW.volx.to_numpy(); A["risk_pct"] = SW.risk_pct.to_numpy(); A["rsi"] = SW.rsi.to_numpy()
 A["n"] = A.groupby([(A.t_in // 14400).astype(int), "side"]).u.transform("size")   # скільки СВІНГів в один бік на тому самому 4-год барі (пачка; журнал DV)
 E = BNF[(BNF.K >= 1) & (BNF.F == 2) & (BNF["T"] == 1) & BNF.grp.isin(["S", "C"])]
 B = pd.DataFrame({"src": "ВІДСКОК", "t_in": E.tf, "t_out": E.te, "side": 1, "u": E.usd, "flip": False, "dow": pd.to_datetime(E.tf, unit="s").dt.day_of_week})
@@ -346,3 +347,442 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
         ok = rule != "як є" and all(st[k] and b0[k] and st[k]["dd"] > b0[k]["dd"] and st[k]["ratio"] > b0[k]["ratio"] for k in ("2022–24", "2025–26") if b0[k])
         txt = " · ".join(f"{k}: ${v['tot']:+,.0f}, падіння ${v['dd']:,.0f}, приб/пад {v['ratio']:.1f}" for k, v in st.items() if v).replace(",", " ")
         pr(f"    {rule:7s} (на $5 {st['усі роки']['half']:.0f}% угод) · гірший місяць ${st['усі роки']['wm']:+,.0f} · {txt}".replace(",", " ") + ("   <<< КРАЩЕ" if ok else ""))
+
+# ---------- БОКОВИК ДО НАШИХ СИГНАЛІВ (06.12.2026, власниця: «покажи, як вплине, якщо додати боковик, за всі роки — прибуток і просадка») ----------
+# Записано ДО запуску. Три «намистинки» (журнал DZ) — лише коли BTC іде боком (правило btc_flat30 на вчорашньому закритті), денні свічки монет СВІНГу, вихід на 4-год, ризик $10:
+#  SQZ «стиск → вихід»; BOX3 «вихід з каналу на 3-й і далі спробі»; BOXF «вихід після хибного виносу з іншого боку». Стоп — середина каналу, ціль — висота каналу, до 20 днів.
+def side_beads():
+    rows = []
+    for s, (t4, H4, L4, C4) in B4.items():
+        if s == "BTCUSDT": continue
+        d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": H4, "l": L4, "c": C4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        ix = d.index.to_numpy(); h = d.h.to_numpy(); l = d.l.to_numpy(); c = d.c.to_numpy()
+        def add(kind, q, sd, e, slv, tpv):
+            if not flat30(int(ix[q]) - 1): return
+            rp = abs(e - slv) / e
+            if rp < 0.003 or sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: return
+            j0 = int(np.searchsorted(t4, (int(ix[q]) + 1) * 86400))
+            if j0 >= len(C4) - 2: return
+            Rv, how, jx = walk2(H4, L4, C4, j0, 120, sd, e, slv, tpv)
+            rows.append(dict(src="БОКОВИК", kind=kind, t_in=(int(ix[q]) + 1) * 86400, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp((int(ix[q]) + 1) * 86400, unit="s").day_of_week, reg="боковик", pocket=False))
+        # SQZ
+        mb = pd.Series(c).rolling(20).mean(); sb = pd.Series(c).rolling(20).std(); bw = (4 * sb / mb).to_numpy(); q10 = pd.Series(bw).rolling(180, min_periods=120).quantile(0.10).to_numpy()
+        hi20 = pd.Series(h).rolling(20).max().shift(1).to_numpy(); lo20 = pd.Series(l).rolling(20).min().shift(1).to_numpy(); last = -99
+        for k in range(200, len(c) - 2):
+            if not (bw[k] <= q10[k]) or k <= last: continue
+            for q in range(k + 1, min(len(c) - 1, k + 11)):
+                sd = 1 if c[q] > hi20[q] else (-1 if c[q] < lo20[q] else 0)
+                if not sd: continue
+                add("SQZ стиск → вихід", q, sd, c[q], (hi20[q] + lo20[q]) / 2, c[q] + sd * (hi20[q] - lo20[q])); last = q + 10; break
+        # BOX3 / BOXF
+        k = 31
+        while k < len(c) - 5:
+            top = h[k - 30:k].max(); bot = l[k - 30:k].min(); w = top - bot
+            ok = bot > 0 and 0.08 <= top / bot - 1 <= 0.35 and bot < c[k - 1] < top
+            if ok:
+                ut = np.where(h[k - 30:k] >= top - 0.15 * w)[0]; ub = np.where(l[k - 30:k] <= bot + 0.15 * w)[0]
+                ok = len(ut) >= 2 and len(ub) >= 2 and ut[-1] - ut[0] >= 5 and ub[-1] - ub[0] >= 5
+            if not ok: k += 1; continue
+            mid = (top + bot) / 2; end = min(len(c) - 1, k + 60); j = k; att = 0; last_false = 0
+            while j <= end:
+                sd = 1 if c[j] > top else (-1 if c[j] < bot else 0)
+                if sd:
+                    att += 1; tpv = top + w if sd > 0 else bot - w
+                    if last_false and last_false != sd: add("BOXF вихід після хибного з іншого боку", j, sd, c[j], mid, tpv)
+                    elif att >= 3: add("BOX3 вихід на 3-й+ спробі", j, sd, c[j], mid, tpv)
+                    back = next((q for q in range(j + 1, min(len(c), j + 4)) if bot <= c[q] <= top), None)
+                    if back is not None: last_false = sd; j = back + 1; continue
+                    break
+                j += 1
+            k = max(j, k) + 1
+    return pd.DataFrame(rows)
+SB = side_beads()
+pr("\n=== БОКОВИК ДО НАШИХ СИГНАЛІВ (лише коли BTC іде боком) ===")
+for kd, g in SB.groupby("kind"): pr(f"  {kd}: {len(g)} угод · ${g.u.mean():+.2f} на угоду · у плюсі {100*(g.u > 0).mean():.0f}% · разом ${g.u.sum():+,.0f} · по роках ".replace(",", " ") + " ".join(f"{y}:{v:+.0f}" for y, v in g.groupby(pd.to_datetime(g.t_in, unit='s').dt.year).u.sum().items()))
+def fmt2(df, lo=None):
+    o = df.sort_values("t_out"); e = o.u.cumsum().to_numpy(); dd = (e - np.maximum.accumulate(e)).min(); mo = o.u.groupby(pd.to_datetime(o.t_out, unit="s").dt.to_period("M")).sum()
+    yr_ = o.u.groupby(pd.to_datetime(o.t_out, unit="s").dt.year).sum()
+    return (f"УСЬОГО ${o.u.sum():+,.0f} · падіння ${dd:,.0f} · найгірший місяць ${mo.min():+,.0f} · місяців у плюсі {100*(mo > 0).mean():.0f}% · угод {len(o)} · у плюсі {100*(o.u > 0).mean():.0f}%\n        по роках "
+            + " ".join(f"{y}:{v:+,.0f}" for y, v in yr_.items())).replace(",", " ")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"]
+    sb = SB if lo is None else SB[SB.t_in >= lo]; sb = sb[(sb.t_in >= D.t_in.min()) & (sb.t_in <= D.t_in.max())]
+    pr(f"  {lab}:")
+    pr(f"    наші сигнали (набір S3b): {fmt2(base)}")
+    for nm, add_ in (("+ SQZ", sb[sb.kind.str.startswith("SQZ")]), ("+ BOX3", sb[sb.kind.str.startswith("BOX3")]), ("+ BOXF", sb[sb.kind.str.startswith("BOXF")]), ("+ УСІ ТРИ (БОКОВИК)", sb)):
+        pr(f"    {nm}: {fmt2(pd.concat([base, add_], ignore_index=True))}")
+    fl = base[[regime3(t) == "боковик" for t in base.t_in]]
+    fl = fl.assign(nm=[f"{r.src}{' 🔄 перевернутий' if r.flip else ''}{(' ' + str(r.sig)) if r.src == 'СВІНГ' and isinstance(r.sig, str) else ''} {'LONG' if r.side > 0 else 'SHORT'}" for r in fl.itertuples()])
+    pr("    наші сигнали ЛИШЕ в дні, коли BTC іде боком:")
+    for k, g in sorted(fl.groupby("nm"), key=lambda x: -x[1].u.mean()):
+        if len(g) >= 15: pr(f"       {k}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100*(g.u > 0).mean():.0f}% · 2022–24 ${g[pd.to_datetime(g.t_in, unit='s').dt.year <= 2024].u.mean():+.2f} / 2025–26 ${g[pd.to_datetime(g.t_in, unit='s').dt.year >= 2025].u.mean():+.2f}")
+
+# ---------- НАМИСТИНКА: прибрати слабкі СВІНГи в боковику (06.12.2026) ----------
+# Записано ДО запуску. З попереднього прогону: у боковику СВІНГ boll LONG мінус і в 2022–24, і в 2025–26 (стабільно);
+# boll SHORT і rsi2 SHORT — нестабільно. Тому перевіряємо варіанти й окремо дивимось 2025–26 (дані, на яких правило не вибиралось).
+pr("\n=== НАМИСТИНКА: ПРИБРАТИ СЛАБКІ СВІНГи, КОЛИ BTC ІДЕ БОКОМ ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    sb = SB if lo is None else SB[SB.t_in >= lo]; sb = sb[(sb.t_in >= D.t_in.min()) & (sb.t_in <= D.t_in.max())]
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); sw = (base.src == "СВІНГ") & ~base.flip.astype(bool)
+    sig = base.sig.astype(str)
+    V = [("наші сигнали (S3b)", base),
+         ("без boll LONG у боковику", base[~(isfl & sw & (sig == "boll") & (base.side > 0))]),
+         ("без усіх boll у боковику", base[~(isfl & sw & (sig == "boll"))]),
+         ("без boll + rsi2 SHORT у боковику", base[~(isfl & sw & ((sig == "boll") | ((sig == "rsi2") & (base.side < 0))))])]
+    V.append(("без усіх boll у боковику + BOXF", pd.concat([V[2][1], sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)))
+    V.append(("без усіх boll у боковику + BOX3 + BOXF", pd.concat([V[2][1], sb[sb.kind.str.startswith("BOX")]], ignore_index=True)))
+    pr(f"  {lab}:")
+    for nm, d_ in V:
+        late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
+        pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
+
+# ---------- РОЗБІР НАЙГІРШИХ МІСЯЦІВ (06.12.2026, власниця: «чому найгірший місяць −434 не змінюється? що там відбувається, яка закономірність») ----------
+pr("\n=== РОЗБІР НАЙГІРШИХ МІСЯЦІВ (набір S3b, $10 на угоду, місяць — за датою закриття) ===")
+BDc = BD.copy()
+def btc_month(p):
+    d0 = int(pd.Timestamp(p.start_time).timestamp() // 86400); d1 = int(pd.Timestamp(p.end_time).timestamp() // 86400)
+    s_ = BDc[(BDc.index >= d0 - 1) & (BDc.index <= d1)]
+    return 100 * (s_.iloc[-1] / s_.iloc[0] - 1) if len(s_) > 1 else float("nan")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].copy()
+    base["m"] = pd.to_datetime(base.t_out, unit="s").dt.to_period("M")
+    base["nm"] = [f"{r.src}{' 🔄' if r.flip else ''}{(' ' + str(r.sig)) if r.src == 'СВІНГ' and isinstance(r.sig, str) else ''} {'LONG' if r.side > 0 else 'SHORT'}" for r in base.itertuples()]
+    base["rg"] = [regime3(t) for t in base.t_in]
+    mo = base.groupby("m").u.sum().sort_values()
+    pr(f"  {lab}: 5 найгірших місяців: " + " · ".join(f"{p}: ${v:+,.0f}".replace(",", " ") for p, v in mo.head(5).items()))
+    for p, v in mo.head(3).items():
+        g = base[base.m == p]
+        pr(f"   ▶ {p}: ${v:+,.0f} · угод {len(g)} · у плюсі {100*(g.u > 0).mean():.0f}% · BTC за місяць {btc_month(p):+.1f}% · LONG ${g[g.side > 0].u.sum():+,.0f} ({(g.side > 0).sum()}) · SHORT ${g[g.side < 0].u.sum():+,.0f} ({(g.side < 0).sum()})".replace(",", " "))
+        pr("      ринок при вході: " + " · ".join(f"{k} {n} угод ${g[g.rg == k].u.sum():+.0f}" for k, n in g.rg.value_counts().items()))
+        pr("      по сигналах: " + " · ".join(f"{k}: ${s_.sum():+.0f} ({len(s_)})" for k, s_ in sorted(g.groupby("nm").u, key=lambda x: x[1].sum())[:6]))
+        wk = g.groupby(pd.to_datetime(g.t_out, unit="s").dt.to_period("W")).u.sum()
+        pr("      по тижнях: " + " · ".join(f"{str(w.start_time)[:10]} ${x:+.0f}" for w, x in wk.items()))
+        dd = g.groupby(pd.to_datetime(g.t_out, unit="s").dt.date).u.agg(["sum", "size"]).sort_values("sum").head(3)
+        pr("      найгірші дні: " + " · ".join(f"{d} ${r['sum']:+.0f} ({int(r['size'])} угод)" for d, r in dd.iterrows()))
+        ent = g.groupby(pd.to_datetime(g.t_in, unit="s").dt.to_period("M")).u.sum()
+        pr("      коли відкривали ці угоди: " + " · ".join(f"{k} ${x:+.0f}" for k, x in ent.items()))
+
+# ---------- НАМИСТИНКА: ДОТИКИ ДО МЕЖ БОКОВИКА НА 1 ГОДИНІ (06.12.2026, власниця: «у боковику перейти на менший таймфрейм, дотики до меж, 4-й раз не входити») ----------
+# Записано ДО запуску. ЗОВНІШНЄ (range trading, mean reversion). Лише коли BTC іде боком (btc_flat30 на вчорашньому закритті).
+# Коробка монети — як у BOX: 30 денних свічок до сьогодні, ширина 8–35%, по 2+ дотики знизу і зверху з розривом 5+ днів, вчорашнє закриття всередині.
+# Вхід на 1 год: свічка торкнулась нижніх 10% коробки і закрилась над дном → LONG (дзеркально SHORT біля стелі).
+# Стоп: 10% ширини за межею. Ціль А: середина коробки; ціль Б: протилежні 10%. До 5 діб. Одна угода на монету в один бік.
+# Номер дотику: скільки окремих дотиків цієї межі за 30 днів (кластери з розривом 3+ дні) + цей. Перевіряємо ідею «на 4-му разі не входити».
+def range_touch():
+    rows = []
+    for s, a in H1.items():
+        if s == "BTCUSDT" or s not in B4: continue
+        t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+        dd_ = pd.DataFrame({"d": (t // 86400).astype(int), "h": h, "l": l, "c": c}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        ix = dd_.index.to_numpy(); dh = dd_.h.to_numpy(); dl = dd_.l.to_numpy(); dc = dd_.c.to_numpy()
+        hday = (t // 86400).astype(int); busy = {1: 0.0, -1: 0.0}
+        for k in range(31, len(ix)):
+            if not flat30(int(ix[k]) - 1): continue
+            top = dh[k - 30:k].max(); bot = dl[k - 30:k].min(); w = top - bot
+            if not (bot > 0 and 0.08 <= top / bot - 1 <= 0.35 and bot < dc[k - 1] < top): continue
+            ut = np.where(dh[k - 30:k] >= top - 0.15 * w)[0]; ub = np.where(dl[k - 30:k] <= bot + 0.15 * w)[0]
+            if not (len(ut) >= 2 and len(ub) >= 2 and ut[-1] - ut[0] >= 5 and ub[-1] - ub[0] >= 5): continue
+            nt = 1 + int((np.diff(ut) >= 3).sum()); nb = 1 + int((np.diff(ub) >= 3).sum())
+            i0 = int(np.searchsorted(hday, ix[k])); i1 = int(np.searchsorted(hday, ix[k] + 1))
+            for i in range(i0, min(i1, len(c) - 2)):
+                for sd in (1, -1):
+                    if t[i] < busy[sd]: continue
+                    if sd > 0 and l[i] <= bot + 0.10 * w and c[i] > bot: e = c[i]; slv = bot - 0.10 * w; tA = (top + bot) / 2; tB = top - 0.10 * w; n_ = nb + 1
+                    elif sd < 0 and h[i] >= top - 0.10 * w and c[i] < top: e = c[i]; slv = top + 0.10 * w; tA = (top + bot) / 2; tB = bot + 0.10 * w; n_ = nt + 1
+                    else: continue
+                    rp = abs(e - slv) / e
+                    if rp < 0.003 or sd * (tA - e) <= 0: continue
+                    for tg, tpv in (("A", tA), ("B", tB)):
+                        Rv, how, jx = walk2(h, l, c, i + 1, 120, sd, e, slv, tpv)
+                        rows.append(dict(src="БОКОВИК", kind=f"RT{tg}", touch=min(n_, 5), t_in=t[i] + 3600, t_out=t[jx] + 3600, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(t[i], unit="s").day_of_week, reg="боковик", pocket=False))
+                        if tg == "A": tA_out = t[jx] + 3600
+                    busy[sd] = tA_out
+    return pd.DataFrame(rows)
+RT = range_touch()
+pr("\n=== НАМИСТИНКА: ДОТИКИ ДО МЕЖ БОКОВИКА (1 год, лише коли BTC іде боком) ===")
+if len(RT):
+    yr = lambda g: " ".join(f"{y}:{v:+.0f}" for y, v in g.groupby(pd.to_datetime(g.t_in, unit='s').dt.year).u.sum().items())
+    for tg, nm in (("RTA", "ціль — середина коробки"), ("RTB", "ціль — протилежна межа")):
+        g0 = RT[RT.kind == tg]
+        pr(f"  {nm}: {len(g0)} угод · ${g0.u.mean():+.2f}/угоду · у плюсі {100*(g0.u > 0).mean():.0f}% · разом ${g0.u.sum():+,.0f} · по роках {yr(g0)}".replace(",", " "))
+        for sd in (1, -1):
+            g = g0[g0.side == sd]
+            if len(g): pr(f"     {'LONG від дна' if sd > 0 else 'SHORT від стелі'}: {len(g)} · ${g.u.mean():+.2f} · у плюсі {100*(g.u > 0).mean():.0f}% · 2022–24 ${g[pd.to_datetime(g.t_in, unit='s').dt.year <= 2024].u.mean():+.2f} / 2025–26 ${g[pd.to_datetime(g.t_in, unit='s').dt.year >= 2025].u.mean():+.2f}")
+        pr("     за номером дотику: " + " · ".join(f"{'5+' if k == 5 else k}-й: {len(g)} угод ${g.u.mean():+.2f} ({100*(g.u > 0).mean():.0f}% у плюсі)" for k, g in g0.groupby("touch")))
+    for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+        D = ALL if lo is None else ALL[ALL.t_in >= lo]
+        if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+        base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+        isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+        sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)
+        rt = RT[(RT.t_in >= D.t_in.min()) & (RT.t_in <= D.t_in.max())]
+        pr(f"  {lab}:")
+        for nm, d_ in (("наші сигнали (S3b)", base), ("кращий набір (без boll у боковику + BOXF)", best),
+                       ("кращий + дотики (ціль середина)", pd.concat([best, rt[rt.kind == "RTA"]], ignore_index=True)),
+                       ("кращий + дотики (ціль середина), без 4-го+ дотику", pd.concat([best, rt[(rt.kind == "RTA") & (rt.touch < 4)]], ignore_index=True)),
+                       ("кращий + дотики (ціль протилежна межа)", pd.concat([best, rt[rt.kind == "RTB"]], ignore_index=True))):
+            late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
+            pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
+
+# ---------- НАМИСТИНКА: ЗАХИСТ ВІД НАЙГІРШИХ МІСЯЦІВ (06.12.2026) ----------
+# Записано ДО запуску. Розбір v9: найгірші місяці (2026-07, 2026-04, 2025-08) — серії стопів SHORT, коли BTC «у боковику» почав рости (+7%, +12%),
+# і дні з 10–16 стопами разом. Перевіряємо два гальма (кожне окремо і разом), поверх кращого набору (без boll у боковику + BOXF):
+#  G1 «BTC вийшов з боковику»: BTC у боковику (btc_flat30) і вчорашнє закриття вище максимуму 20 попередніх закриттів (або нижче мінімуму) —
+#     5 днів після цього не беремо нові угоди ПРОТИ виходу (вийшов угору → без SHORT; униз → без LONG).
+#  G2 «серія стопів»: якщо за останні 48 год закрилось 5+ мінусових угод в один бік — 72 год не беремо нові угоди в цей бік
+#     (рахуємо за угодами набору, наближено). Дивимось і 2025–26 окремо.
+BCl = BD.sort_index(); BH20 = BCl.rolling(20).max().shift(1); BL20 = BCl.rolling(20).min().shift(1)
+def btc_exit(d):
+    for q in range(d - 4, d + 1):
+        if q not in BCl.index or pd.isna(BH20.get(q, np.nan)) or not flat30(q): continue
+        if BCl.loc[q] > BH20.loc[q]: return 1
+        if BCl.loc[q] < BL20.loc[q]: return -1
+    return 0
+def g1(df):
+    ex = np.array([btc_exit(int(t // 86400) - 1) for t in df.t_in]); return df[~(ex * df.side.to_numpy() < 0)]
+def g2(df):
+    keep = np.ones(len(df), bool); df = df.reset_index(drop=True)
+    for sd in (1, -1):
+        lo_ = np.sort(df[(df.side == sd) & (df.u < 0)].t_out.to_numpy())
+        for i, r in enumerate(df.itertuples()):
+            if r.side != sd: continue
+            a_ = np.searchsorted(lo_, r.t_in - 72 * 3600); b_ = np.searchsorted(lo_, r.t_in)
+            w_ = lo_[a_:b_]
+            if len(w_) >= 5 and any(np.searchsorted(w_, x) - np.searchsorted(w_, x - 48 * 3600) >= 5 for x in w_): keep[i] = False
+    return df[keep]
+pr("\n=== НАМИСТИНКА: ГАЛЬМА ДЛЯ НАЙГІРШИХ МІСЯЦІВ (поверх кращого набору) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True).sort_values("t_in").reset_index(drop=True)
+    pr(f"  {lab}:")
+    for nm, d_ in (("кращий набір", best), ("+ G1 BTC вийшов з боковику", g1(best)), ("+ G2 серія стопів", g2(best)), ("+ G1 + G2", g2(g1(best)))):
+        late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f} · 3 найгірші місяці: ".replace(",", " ") + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
+
+# ---------- НАМИСТИНКА: ВЕЛИКИЙ ПРЯМОКУТНИК (06.12.2026, скриншоти власниці: Viktor Trade — WTRG, EURUSD, CADCHF, BTC) ----------
+# Джерело: скриншоти каналу (прямокутник місяцями, багато дотиків стелі → пробій; «другий вхід» — повернення до пробитого рівня;
+# EURUSD — нижчі вершини всередині (трикутник) → пробій униз). Пороги на скриншотах НЕ ПІДТВЕРДЖЕНО → наші числа = ГІПОТЕЗА, записано ДО запуску:
+#  коробка: L = 60 / 120 / 250 денних свічок до вчора, ширина 10–60%, 3+ окремі дотики стелі і 2+ дна (зона 10% ширини, розрив 5+ днів), вчорашнє закриття всередині.
+#  E1 «пробій»: закриття дня за межею → вхід на закритті; стоп — чверть коробки всередину; ціль — висота коробки; до 120 днів (на 4 год).
+#  E2 «другий вхід»: після пробою протягом 20 днів ціна повертається до рівня (мін ≤ рівень + 5% ширини) і закривається за ним → вхід; стоп і ціль ті самі.
+#  «Тиск» (трикутник): нахил денних макс і мін за останні 40 днів коробки; вершини падають, а дно рівне → тиск униз (дзеркально вгору).
+#  Усі режими ринку (окремо показуємо боковик BTC). Одна угода на коробку в кожному типі входу.
+def big_box():
+    rows = []
+    for s, (t4, H4, L4, C4) in B4.items():
+        if s == "BTCUSDT": continue
+        d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": H4, "l": L4, "c": C4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        ix = d.index.to_numpy(); h = d.h.to_numpy(); l = d.l.to_numpy(); c = d.c.to_numpy()
+        for L in (60, 120, 250):
+            k = L + 1; done_until = -1
+            while k < len(c) - 2:
+                top = h[k - L:k].max(); bot = l[k - L:k].min(); w = top - bot
+                ok = bot > 0 and 0.10 <= top / bot - 1 <= 0.60 and bot < c[k - 1] < top and k > done_until
+                if ok:
+                    ut = np.where(h[k - L:k] >= top - 0.10 * w)[0]; ub = np.where(l[k - L:k] <= bot + 0.10 * w)[0]
+                    nt = 1 + int((np.diff(ut) >= 5).sum()) if len(ut) else 0; nb = 1 + int((np.diff(ub) >= 5).sum()) if len(ub) else 0
+                    ok = nt >= 3 and nb >= 2
+                if not ok or not (c[k] > top or c[k] < bot): k += 1; continue
+                sd = 1 if c[k] > top else -1; lvl = top if sd > 0 else bot
+                xs = np.arange(40); hs = np.polyfit(xs, h[k - 40:k], 1)[0] / w * 40; ls = np.polyfit(xs, l[k - 40:k], 1)[0] / w * 40
+                press = -1 if (hs < -0.15 and abs(ls) < abs(hs) / 2) else (1 if (ls > 0.15 and abs(hs) < ls / 2) else 0)
+                tag = "за тиском" if press == sd else ("проти тиску" if press == -sd else "без тиску")
+                def go(kind, q, e):
+                    slv = lvl - sd * 0.25 * w; tpv = lvl + sd * w; rp = abs(e - slv) / e
+                    if rp < 0.003 or sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: return
+                    j0 = int(np.searchsorted(t4, (int(ix[q]) + 1) * 86400))
+                    if j0 >= len(C4) - 2: return
+                    Rv, how, jx = walk2(H4, L4, C4, j0, 720, sd, e, slv, tpv)
+                    tin = (int(ix[q]) + 1) * 86400
+                    rows.append(dict(src="ПРЯМОКУТНИК", kind=kind, L=L, tag=tag, touches=nt, t_in=tin, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin), pocket=False))
+                go("E1", k, c[k])
+                for q in range(k + 1, min(len(c) - 1, k + 21)):
+                    if sd * (c[q] - (lvl - sd * 0.25 * w)) <= 0: break
+                    if (l[q] <= lvl + 0.05 * w if sd > 0 else h[q] >= lvl - 0.05 * w) and sd * (c[q] - lvl) > 0: go("E2", q, c[q]); break
+                done_until = k + L // 2; k += 1
+    return pd.DataFrame(rows)
+BB = big_box()
+pr("\n=== НАМИСТИНКА: ВЕЛИКИЙ ПРЯМОКУТНИК (як на скриншотах Viktor Trade) ===")
+if len(BB):
+    yrs = lambda g: " ".join(f"{y}:{v:+.0f}" for y, v in g.groupby(pd.to_datetime(g.t_in, unit='s').dt.year).u.sum().items())
+    st = lambda g: f"{len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100*(g.u > 0).mean():.0f}% · разом ${g.u.sum():+,.0f}".replace(",", " ")
+    for kd, nm in (("E1", "вхід на пробої"), ("E2", "другий вхід (повернення до рівня)")):
+        g0 = BB[BB.kind == kd]; pr(f"  {nm}: {st(g0)} · по роках {yrs(g0)}")
+        for L, g in g0.groupby("L"): pr(f"     коробка {L} днів: {st(g)}")
+        for sd in (1, -1):
+            g = g0[g0.side == sd]
+            if len(g): pr(f"     {'вгору LONG' if sd > 0 else 'вниз SHORT'}: {st(g)} · 2022–24 ${g[pd.to_datetime(g.t_in, unit='s').dt.year <= 2024].u.mean():+.2f} / 2025–26 ${g[pd.to_datetime(g.t_in, unit='s').dt.year >= 2025].u.mean():+.2f}")
+        pr("     тиск (трикутник): " + " · ".join(f"{k}: {st(g)}" for k, g in g0.groupby("tag")))
+        pr("     ринок BTC: " + " · ".join(f"{k}: {st(g)}" for k, g in g0.groupby("reg")))
+        pr("     дотиків стелі: " + " · ".join(f"{k if k < 6 else '6+'}: {st(g)}" for k, g in g0.assign(tc=g0.touches.clip(upper=6)).groupby("tc")).replace("k", "k"))
+    for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+        D = ALL if lo is None else ALL[ALL.t_in >= lo]
+        if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+        base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+        isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+        sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)
+        bb = BB[(BB.t_in >= D.t_in.min()) & (BB.t_in <= D.t_in.max())]
+        pr(f"  {lab}:")
+        for nm, d_ in (("кращий набір", best), ("+ пробій (E1)", pd.concat([best, bb[bb.kind == "E1"]], ignore_index=True)),
+                       ("+ другий вхід (E2)", pd.concat([best, bb[bb.kind == "E2"]], ignore_index=True)), ("+ E1 + E2", pd.concat([best, bb], ignore_index=True))):
+            late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
+            pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
+
+# ---------- ЧИ МОЖНА ЗАЗДАЛЕГІДЬ ПОБАЧИТИ, ЩО BTC ВИХОДИТЬ З БОКОВИКУ (06.12.2026, власниця: «офіс має бачити, що він уже виходить») ----------
+# Записано ДО запуску. ЗОВНІШНЄ/ГІПОТЕЗА. Для кожного дня, коли BTC «у боковику» (btc_flat30), рахуємо прикмети на вчорашньому закритті:
+#  П1 де ціна в 20-денному коридорі: біля дна (<20%), середина, біля стелі (>80%);
+#  П2 стиск: ширина Боллінджера 20 у нижніх 20% за 180 днів;
+#  П3 «сходинки»: за 10 днів мінімуми ростуть, а максимуми майже рівні (тиск угору) або дзеркально (тиск униз);
+#  П4 серія: 3+ зелені / 3+ червоні дні поспіль.
+# Що далі (10 днів): «вийшов угору» = +5% раніше ніж −5%, «вниз» — навпаки, інакше «лишився».
+# І головне: скільки заробляли наші угоди SHORT і LONG, відкриті в боковику, при кожній прикметі ($ на угоду, 2022–24 / 2025–26).
+bt4, bh4, bl4, bc4 = B4["BTCUSDT"]
+BDD = pd.DataFrame({"d": (bt4 // 86400).astype(int), "h": bh4, "l": bl4, "c": bc4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+_c = BDD.c; _h20 = BDD.h.rolling(20).max(); _l20 = BDD.l.rolling(20).min(); _m = _c.rolling(20).mean(); _bw = 4 * _c.rolling(20).std() / _m
+_bq = _bw.rolling(180, min_periods=120).quantile(0.20); _up = (_c > _c.shift(1)).astype(int); _dn = (_c < _c.shift(1)).astype(int)
+_g3 = _up.rolling(3).sum() == 3; _r3 = _dn.rolling(3).sum() == 3
+def _slope(x): return np.polyfit(np.arange(len(x)), x, 1)[0]
+_ls = BDD.l.rolling(10).apply(_slope, raw=True) / _c * 10; _hs = BDD.h.rolling(10).apply(_slope, raw=True) / _c * 10
+def signs(d):
+    if d not in BDD.index or pd.isna(_bq.get(d, np.nan)): return None
+    p = (_c[d] - _l20[d]) / max(_h20[d] - _l20[d], 1e-9)
+    st = "тиск угору" if (_ls[d] > 0.02 and abs(_hs[d]) < _ls[d] / 2) else ("тиск униз" if (_hs[d] < -0.02 and abs(_ls[d]) < abs(_hs[d]) / 2) else "без тиску")
+    return {"П1 коридор": "біля стелі" if p > 0.8 else ("біля дна" if p < 0.2 else "середина"), "П2 стиск": "стиск" if _bw[d] <= _bq[d] else "без стиску",
+            "П3 сходинки": st, "П4 серія": "3+ зелені" if _g3[d] else ("3+ червоні" if _r3[d] else "без серії")}
+pr("\n=== ЧИ ВИДНО ЗАЗДАЛЕГІДЬ, ЩО BTC ВИХОДИТЬ З БОКОВИКУ ===")
+cc = _c.to_numpy(); ixd = BDD.index.to_numpy(); ev = []
+for q in range(len(ixd) - 11):
+    d = int(ixd[q])
+    if not flat30(d): continue
+    s_ = signs(d)
+    if s_ is None: continue
+    out = "лишився"
+    for j in range(q + 1, q + 11):
+        r = cc[j] / cc[q] - 1
+        if r >= 0.05: out = "вгору"; break
+        if r <= -0.05: out = "вниз"; break
+    ev.append(dict(d=d, out=out, yr=pd.Timestamp(d * 86400, unit="s").year, **s_))
+EV = pd.DataFrame(ev)
+if len(EV):
+    vc = lambda g: f"{len(g)} днів: вгору {100*(g.out == 'вгору').mean():.0f}% · вниз {100*(g.out == 'вниз').mean():.0f}% · лишився {100*(g.out == 'лишився').mean():.0f}%"
+    pr(f"  усі дні боковику: {vc(EV)}")
+    for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"):
+        for k, g in EV.groupby(f): pr(f"   {f} = {k}: {vc(g)} │ 2022–24: {vc(g[g.yr <= 2024])} │ 2025–26: {vc(g[g.yr >= 2025])}")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    fl = base[[regime3(t) == "боковик" for t in base.t_in]].copy()
+    S_ = [signs(int(t // 86400) - 1) for t in fl.t_in]; fl = fl[[s is not None for s in S_]]; S_ = [s for s in S_ if s is not None]
+    for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"): fl[f] = [s[f] for s in S_]
+    fl["late"] = fl.t_in >= pd.Timestamp("2025-01-01").timestamp()
+    pr(f"  {lab}: наші угоди, відкриті в боковику BTC — $ на угоду при кожній прикметі:")
+    for sd in (-1, 1):
+        g0 = fl[fl.side == sd]
+        pr(f"   {'SHORT' if sd < 0 else 'LONG'} (усього {len(g0)}, ${g0.u.mean():+.2f}):")
+        for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"):
+            pr(f"     {f}: " + " · ".join(f"{k} {len(g)} угод ${g.u.mean():+.2f} [{g[~g.late].u.mean():+.2f} / {g[g.late].u.mean():+.2f}]" for k, g in g0.groupby(f)))
+
+# ---------- НАМИСТИНКА: ПРИКМЕТИ ВИХОДУ → НЕ НАДСИЛАТИ (06.12.2026) ----------
+# Записано ДО запуску, з прогону v12 (знайдено на тих самих даних → чесність перевіряємо 2025–26 окремо; правило мале — ГІПОТЕЗА):
+#  R1: BTC у боковику і «сходинки угору» (мінімуми ростуть, стеля рівна) → SHORT не надсилати. (SHORT −$2.54: 2022–24 −0.61, 2025–26 −6.89; BTC далі вгору 46% / вниз 19%)
+#  R2: BTC у боковику і біля дна свого 20-денного коридору → СВІНГ/ВІДСКОК/ПОВТОР не надсилати (ІНТРАДЕЙ лишаємо: у нього там плюс).
+#  R3: R1 + «сходинки униз» → LONG не надсилати (дзеркально).
+pr("\n=== НАМИСТИНКА: ПРИКМЕТИ ВИХОДУ З БОКОВИКУ → НЕ НАДСИЛАТИ ===")
+def tagsig(df):
+    S_ = [signs(int(t // 86400) - 1) if regime3(t) == "боковик" else None for t in df.t_in]
+    return np.array([s["П3 сходинки"] if s else "" for s in S_]), np.array([s["П1 коридор"] if s else "" for s in S_])
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True).reset_index(drop=True)
+    st3, p1 = tagsig(best); sd_ = best.side.to_numpy(); nontd = (best.src != "ІНТРАДЕЙ").to_numpy()
+    r1 = (st3 == "тиск угору") & (sd_ < 0); r2 = (p1 == "біля дна") & nontd; r3 = r1 | ((st3 == "тиск униз") & (sd_ > 0))
+    pr(f"  {lab}:")
+    for nm, m in (("кращий набір", np.zeros(len(best), bool)), ("R1 без SHORT при «сходинках угору»", r1), ("R2 без сигналів біля дна коридору BTC", r2),
+                  ("R3 сходинки в обидва боки", r3), ("R1 + R2", r1 | r2)):
+        d_ = best[~m]; late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        pr(f"    {nm} (прибрано {int(m.sum())}): {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f} · 3 найгірші місяці: ".replace(",", " ") + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
+
+# ---------- УСЕ РАЗОМ: прибуток, падіння і скільки угод на день (06.12.2026, власниця: «з урахуванням усього, і як вплине на кількість угод у день») ----------
+pr("\n=== УСЕ РАЗОМ: ЗНАХІДКИ ДНЯ ПО КРОКАХ ($10 на угоду) ===")
+def fmt3(d_, days):
+    o = d_.sort_values("t_out"); e = o.u.cumsum().to_numpy(); dd = (e - np.maximum.accumulate(e)).min(); mo = o.u.groupby(pd.to_datetime(o.t_out, unit="s").dt.to_period("M")).sum()
+    perday = o.groupby(pd.to_datetime(o.t_in, unit="s").dt.date).size()
+    late = o[o.t_in >= pd.Timestamp("2025-01-01").timestamp()].u.sum()
+    return (f"УСЬОГО ${o.u.sum():+,.0f} · падіння ${dd:,.0f} · найгірший місяць ${mo.min():+,.0f} · місяців у плюсі {100*(mo > 0).mean():.0f}% · угод {len(o)} · "
+            f"на день у середньому {len(o)/days:.1f} · у день з сигналами {perday.mean():.1f} · найбільше за день {perday.max()} · лише 2025–26 ${late:+,.0f}").replace(",", " ")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; bb = BB[(BB.t_in >= D.t_in.min()) & (BB.t_in <= D.t_in.max())]
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); k1 = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    k2 = pd.concat([k1, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)
+    k3 = pd.concat([k2, bb], ignore_index=True).reset_index(drop=True)
+    st3, p1 = tagsig(k3); sd_ = k3.side.to_numpy(); nontd = (k3.src != "ІНТРАДЕЙ").to_numpy()
+    k4 = k3[~((st3 == "тиск угору") & (sd_ < 0))]; k5 = k3[~(((st3 == "тиск угору") & (sd_ < 0)) | ((p1 == "біля дна") & nontd))]
+    pr(f"  {lab} ({days:.0f} днів):")
+    for nm, d_ in (("0. як зараз (S3b)", base), ("1. + без болінджера в боковику", k1), ("2. + BOXF", k2), ("3. + великий прямокутник", k3),
+                   ("4. + без SHORT при «сходинках угору»", k4), ("5. + без СВІНГ/ВІДСКОК біля дна коридору BTC", k5)):
+        pr(f"    {nm}: {fmt3(d_, days)}")
+
+# ---------- ПАЧКА: ЛИШЕ 10 НАЙКРАЩИХ + РОЗБІР ЛИПНЯ 2026 (07.12.2026, власниця) ----------
+# Записано ДО запуску. Набір = кроки 1–4 (увімкнено власницею 07.12). Якщо на одному 4-год барі більше 10 СВІНГів в один бік — беремо лише 10:
+#  Т0 усі (як зараз) · Т1 випадкові 10 (контроль, середнє з 20 спроб) · Т2 10 з найбільшим сплеском обсягу (volx) · Т3 10 з найвужчим стопом (risk_pct)
+#  · Т4 10 з найширшим стопом · Т5 спершу donchian, потім перевернуті, rsi2, boll; всередині — більший volx.
+def best4(D):
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; bb = BB[(BB.t_in >= D.t_in.min()) & (BB.t_in <= D.t_in.max())]
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); k1 = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    k3 = pd.concat([k1, sb[sb.kind.str.startswith("BOXF")], bb], ignore_index=True).reset_index(drop=True)
+    st3, p1 = tagsig(k3); return k3[~((st3 == "тиск угору") & (k3.side.to_numpy() < 0))].reset_index(drop=True)
+def cap10(df, key, seed=None):
+    sw = df[df.src == "СВІНГ"].copy(); oth = df[df.src != "СВІНГ"]; sw["bar"] = (sw.t_in // 14400).astype(int)
+    if seed is not None: sw["k"] = np.random.default_rng(seed).random(len(sw))
+    else: sw["k"] = key(sw)
+    sw = sw.sort_values("k", ascending=False).groupby(["bar", "side"]).head(10)
+    return pd.concat([oth, sw.drop(columns=["bar", "k"])], ignore_index=True)
+prio = {"donchian": 3, "rsi2": 1, "boll": 0}
+pr("\n=== ПАЧКА: ЛИШЕ 10 НАЙКРАЩИХ СВІНГів НА БАРІ (поверх кроків 1–4) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D)
+    big = k4[k4.src == "СВІНГ"].groupby([(k4[k4.src == "СВІНГ"].t_in // 14400).astype(int), "side"]).size()
+    pr(f"  {lab}: барів, де більше 10 СВІНГів в один бік: {(big > 10).sum()} (угод у них {big[big > 10].sum()}, понад 10 — {(big[big > 10] - 10).sum()})")
+    pr(f"    Т0 усі: {fmt3(k4, days)}")
+    rs = [cap10(k4, None, seed=s_) for s_ in range(20)]
+    tot = np.mean([r.u.sum() for r in rs]); dds = np.mean([((r.sort_values('t_out').u.cumsum()) - r.sort_values('t_out').u.cumsum().cummax()).min() for r in rs])
+    pr(f"    Т1 випадкові 10 (середнє з 20): УСЬОГО ${tot:+,.0f} · падіння ${dds:,.0f}".replace(",", " "))
+    for nm, key in (("Т2 найбільший сплеск обсягу", lambda d: d.volx.fillna(0)), ("Т3 найвужчий стоп", lambda d: -d.risk_pct.fillna(1)),
+                    ("Т4 найширший стоп", lambda d: d.risk_pct.fillna(0)), ("Т5 donchian → перевернуті → rsi2 → boll, далі обсяг", lambda d: np.array([prio.get(str(s_), 0) + (2 if f else 0) for s_, f in zip(d.sig, d.flip)]) + d.volx.fillna(0).to_numpy() / 100)):
+        pr(f"    {nm}: {fmt3(cap10(k4, key), days)}")
+
+pr("\n=== РОЗБІР ЛИПНЯ 2026: КОЖНА SHORT-УГОДА (набір кроків 1–4, $10) ===")
+k4 = best4(ALL[ALL.t_in >= pd.Timestamp("2024-01-01").timestamp()])
+k4["m"] = pd.to_datetime(k4.t_out, unit="s").dt.to_period("M")
+g = k4[(k4.m == pd.Period("2026-07")) & (k4.side < 0)].sort_values("t_in")
+def bch(t, n):
+    d = int(t // 86400) - 1
+    return 100 * (BD.loc[d] / BD.loc[d - n] - 1) if (d in BD.index and d - n in BD.index) else float("nan")
+pr(f"  SHORT, що закрились у липні 2026: {len(g)} угод · ${g.u.sum():+.0f} · у плюсі {100*(g.u > 0).mean():.0f}%")
+for r in g.itertuples():
+    s_ = signs(int(r.t_in // 86400) - 1) or {}
+    pr(f"   {pd.Timestamp(r.t_in, unit='s'):%m-%d %H} {r.src}{' 🔄' if r.flip else ''} {getattr(r, 'sig', '') if isinstance(getattr(r, 'sig', ''), str) else ''} {getattr(r, 'sym', '') if isinstance(getattr(r, 'sym', ''), str) else ''} · ринок {regime3(r.t_in)} · BTC за 3д {bch(r.t_in, 3):+.1f}% 7д {bch(r.t_in, 7):+.1f}% 20д {bch(r.t_in, 20):+.1f}% · {s_.get('П1 коридор', '')} · {s_.get('П3 сходинки', '')} · {s_.get('П4 серія', '')} → ${r.u:+.1f} (закрито {pd.Timestamp(r.t_out, unit='s'):%m-%d})")
+bd_ = BDD[(BDD.index >= int(pd.Timestamp('2026-06-01').timestamp() // 86400)) & (BDD.index <= int(pd.Timestamp('2026-08-05').timestamp() // 86400))]
+pr("  BTC по днях (закриття): " + " · ".join(f"{pd.Timestamp(int(d) * 86400, unit='s'):%m-%d} {c:,.0f}".replace(",", " ") + ("Б" if flat30(int(d)) else "") for d, c in bd_.c.items()))
+pr("  (Б = офіс вважав боковиком)")

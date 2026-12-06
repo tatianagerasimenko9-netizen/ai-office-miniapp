@@ -2997,7 +2997,7 @@ async def run() -> None:
             from office_br.telegram_ui import markup
             photo_btn = markup(int(scenario_id), os.getenv("OFFICE_MINI_PUBLIC_URL", "https://ai-office-miniapp.onrender.com"), test=intent == "BR_LIVE_TEST", sig_id=link_scenario_id)
         if token:
-            _dk = delivery_key("PHOTO|" + str(event_type or intent or ""), (link_scenario_id if str(link_scenario_id).startswith(("TD|", "SW|", "IM|", "BN|", "RP|")) else scenario_id) or ("n" + os.urandom(6).hex()), office_chat_id, thread_id, "" if scenario_id else cap)   # номери повторюються між стратегіями — ключ за sig_id
+            _dk = delivery_key("PHOTO|" + str(event_type or intent or ""), (link_scenario_id if str(link_scenario_id).startswith(("TD|", "SW|", "IM|", "BN|", "RP|", "TR|", "PR|")) else scenario_id) or ("n" + os.urandom(6).hex()), office_chat_id, thread_id, "" if scenario_id else cap)   # номери повторюються між стратегіями — ключ за sig_id
 
             async def _photo_attempt():
                 return await send_via_bot_photo(
@@ -7811,7 +7811,7 @@ EV позитивне: {prob.get('ev_positive', '')}
             scenario_id=str(row["seq"]), link_scenario_id=str(row.get("sig_id", "")),
             intent="BR_LIVE_EXPERIMENT", event_type=EVENT_TRADE_UPDATE,
             symbol=row["symbol"], direction=row["direction"], skip_gate=True,
-            parse_mode="HTML" if str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|")) else None,
+            parse_mode="HTML" if str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|", "TR|", "PR|")) else None,
         )
 
     async def _monitor_br_observation() -> None:

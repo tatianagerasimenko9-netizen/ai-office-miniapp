@@ -22,13 +22,15 @@ TD_TAG = "#ТЕСТ"
 
 
 def is_td(row: Dict[str, Any]) -> bool:
-    return str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|"))
+    return str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|", "TR|", "PR|"))
 
 
 STRATS = {"TD": ("ІНТРАДЕЙ", "🟨", "#ffd500", "#2a2200", "15 хв · угоди до 2 діб"), "SW": ("СВІНГ", "🟦", "#0057b7", "#ffffff", "4 год · угоди до 10 діб"),
           "BN": ("ВІДСКОК", "🩷", "#EC4899", "#ffffff", "1 год · угоди до 2 діб"),     # рожевий (прохання власниці 06.12.2026: золотий плутався з жовтим ІНТРАДЕЄМ)
           "IM": ("ПРОБІЙ", "🟪", "#7C5CFF", "#ffffff", "1 год · угоди до 3 діб"),
-          "RP": ("ПОВТОР", "🟥", "#E11D48", "#ffffff", "4 год · угоди до 60 діб")}   # п'ятий вид (рішення власниці 06.12.2026: новий колір): SHORT після видихлого відскоку сильного СВІНГу   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
+          "RP": ("ПОВТОР", "🟥", "#E11D48", "#ffffff", "4 год · угоди до 60 діб"),
+          "TR": ("ПАСТКА", "🪤", "#0891B2", "#ffffff", "1 день · угоди до 20 діб"),        # рішення власниці 07.12.2026: вихід після хибного виносу (колишній BOXF), бірюзовий
+          "PR": ("ПРЯМОКУТНИК", "🟫", "#8B5E34", "#ffffff", "1 день · угоди до 120 діб")}   # рішення власниці 07.12.2026: пробій великої коробки / другий вхід, коричневий   # п'ятий вид (рішення власниці 06.12.2026: новий колір): SHORT після видихлого відскоку сильного СВІНГу   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
 
 
 FLIP_STRAT = ("СВІНГ", "🟩", "#15803D", "#ffffff", "4 год · угоди до 10 діб · ПЕРЕВЕРНУТО")    # перевернутий СВІНГ (рішення власниці 05.12.2026: інший колір, не помаранчевий)
@@ -50,17 +52,21 @@ def is_swing(row: Dict[str, Any]) -> bool:
 
 def is_h4(row: Dict[str, Any]) -> bool:
     """Сигнали на 4-год свічках (СВІНГ і ПОВТОР): вхід на закритті 4-год бару, картинка на 4-год свічках."""
-    return str(row.get("sig_id", "")).startswith(("SW|", "RP|"))
+    return str(row.get("sig_id", "")).startswith(("SW|", "RP|", "TR|", "PR|"))
 
 
 def hold_hours(row: Dict[str, Any]) -> int:
     """Скільки тримати: ІНТРАДЕЙ — до 48 год, СВІНГ — до 10 діб."""
     if str(row.get("sig_id", "")).startswith("RP|"): return 1440
+    if str(row.get("sig_id", "")).startswith("TR|"): return 480
+    if str(row.get("sig_id", "")).startswith("PR|"): return 2880
     return 240 if is_swing(row) else (72 if str(row.get("sig_id", "")).startswith("IM|") else 48)
 
 
 def hold_text(row: Dict[str, Any]) -> str:
     if str(row.get("sig_id", "")).startswith("RP|"): return "до 60 діб"
+    if str(row.get("sig_id", "")).startswith("TR|"): return "до 20 діб"
+    if str(row.get("sig_id", "")).startswith("PR|"): return "до 120 діб"
     return "до 10 діб" if is_swing(row) else ("до 3 діб" if str(row.get("sig_id", "")).startswith("IM|") else "до 48 год")
 
 
@@ -185,7 +191,8 @@ def r_levels(row: Dict[str, Any]) -> list:
 
 
 HOLD_V2 = {"SW": "до тейку або 10 діб · стоп у беззбиток не переносити", "TD": "до тейку або 48 год",
-           "BN": "до тейку або 2 доби · не закривати рано і не ставити беззбиток", "IM": "до тейку або 3 доби", "RP": "до тейку або 60 діб"}
+           "BN": "до тейку або 2 доби · не закривати рано і не ставити беззбиток", "IM": "до тейку або 3 доби", "RP": "до тейку або 60 діб",
+           "TR": "до тейку або 20 діб · стоп у беззбиток не переносити", "PR": "до тейку або 120 діб · стоп у беззбиток не переносити"}
 
 
 def build_caption_v2(row: Dict[str, Any]) -> str:
@@ -219,8 +226,12 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
         L.append("💪 На історії 70% таких угод у плюсі")
+    if pfx == "TR": L.append("🪤 Хибний винос " + ("униз → вихід угору" if d == "LONG" else "угору → вихід униз"))
+    if pfx == "PR":
+        bx = hy.get("box") or {}
+        L.append(("📦 Пробій коробки " if hy.get("kind") != "E2" else "📦 Другий вхід · коробка ") + f"{int(bx.get('days') or 0)} днів: <code>{plain(bx.get('bot', 0))}</code>–<code>{plain(bx.get('top', 0))}</code>")
     L.append("⏱ тримати " + html.escape(HOLD_V2.get(pfx, hold_text(row))))
-    L.append(TD_TAG)
+    if pfx not in ("TR", "PR"): L.append(TD_TAG)       # нові види — без #ТЕСТ (прохання власниці 07.12.2026)
     return "\n".join(L)
 
 
