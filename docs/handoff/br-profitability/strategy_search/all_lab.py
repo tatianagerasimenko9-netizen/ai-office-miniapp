@@ -830,3 +830,69 @@ for hd in (3, 5, 10, 20):
 for hd in (10, 20, 30, 60, 120):
     HB_BB = hd * 6; bb_ = big_box()
     hold_rep(bb_[bb_.kind == "E1"], f"ПРЯМОКУТНИК пробій до {hd} дн"); hold_rep(bb_[bb_.kind == "E2"], f"ПРЯМОКУТНИК другий вхід до {hd} дн")
+
+# ---------- ЧОМУ ОФІС «СЛІПИЙ» ПІСЛЯ ОБВАЛУ: ІНДИКАТОРИ BTC І НАШІ SHORT/LONG (07.12.2026, власниця: «майже 2 місяці помилок підряд — знайди закономірність; RSI, ковзні, усі лінії») ----------
+# Записано ДО запуску. ЗОВНІШНЄ (класичні індикатори), ГІПОТЕЗИ. BTC, денні, на вчорашньому закритті:
+#  RSI14 · ціна над/під MA20, MA50, MA200 · MA20 росте/падає (за 5 днів) · MACD 12/26/9: гістограма >0/<0 і росте/падає · ADX14 і хто сильніший (+DI/−DI)
+#  · від 30-денного мінімуму (%) · скільки днів минуло від 30-денного мінімуму («завмер») · обвал (≥15% за 30 днів) · наша власна серія: результат останніх 30 закритих угод у цей бік.
+# Чесність: правило ВИБИРАЄМО лише на 2022–24 (кошик, де SHORT ≤ −$1 на угоду і ≥ 50 угод), ПЕРЕВІРЯЄМО на 2025–26, яких при виборі не бачили.
+_c = BDD.c; _h = BDD.h; _l = BDD.l
+_rsi = (lambda d: 100 - 100 / (1 + d.clip(lower=0).ewm(alpha=1/14, adjust=False).mean() / (-d.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()))(_c.diff())
+_m20, _m50, _m200 = _c.rolling(20).mean(), _c.rolling(50).mean(), _c.rolling(200).mean()
+_macd = _c.ewm(span=12, adjust=False).mean() - _c.ewm(span=26, adjust=False).mean(); _hist = _macd - _macd.ewm(span=9, adjust=False).mean()
+_tr = pd.concat([_h - _l, (_h - _c.shift()).abs(), (_l - _c.shift()).abs()], axis=1).max(axis=1); _atr = _tr.ewm(alpha=1/14, adjust=False).mean()
+_up = _h.diff(); _dn = -_l.diff(); _pdm = _up.where((_up > _dn) & (_up > 0), 0.0); _mdm = _dn.where((_dn > _up) & (_dn > 0), 0.0)
+_pdi = 100 * _pdm.ewm(alpha=1/14, adjust=False).mean() / _atr; _mdi = 100 * _mdm.ewm(alpha=1/14, adjust=False).mean() / _atr
+_adx = (100 * (_pdi - _mdi).abs() / (_pdi + _mdi)).ewm(alpha=1/14, adjust=False).mean()
+_lo30 = _l.rolling(30).min(); _hi30 = _h.rolling(30).max()
+_dsl = _l.rolling(30).apply(lambda x: 29 - int(np.argmin(x)), raw=True)
+def ind(t):
+    d = int(t // 86400) - 1
+    if d not in BDD.index or pd.isna(_m200.get(d, np.nan)): return None
+    q = lambda b, edges, names: names[int(np.searchsorted(edges, b, side="right"))]
+    return {"RSI14": q(_rsi[d], [30, 45, 55, 70], ["<30", "30–45", "45–55", "55–70", ">70"]),
+            "ціна vs MA20": "над" if _c[d] > _m20[d] else "під", "ціна vs MA50": "над" if _c[d] > _m50[d] else "під", "ціна vs MA200": "над" if _c[d] > _m200[d] else "під",
+            "MA20 за 5 днів": "росте" if _m20[d] > _m20.get(d - 5, np.nan) else "падає",
+            "MACD": ("гіст>0" if _hist[d] > 0 else "гіст<0") + (" і росте" if _hist[d] > _hist.get(d - 1, np.nan) else " і падає"),
+            "ADX": ("слабкий <20" if _adx[d] < 20 else ("сильний >30" if _adx[d] > 30 else "20–30")) + (" вгору" if _pdi[d] > _mdi[d] else " вниз"),
+            "від 30д мінімуму": q(100 * (_c[d] / _lo30[d] - 1), [3, 8, 15], ["0–3%", "3–8%", "8–15%", ">15%"]),
+            "днів від 30д мінімуму": q(_dsl[d], [3, 10, 20], ["0–3", "4–10", "11–20", ">20"]),
+            "обвал 30д ≥15%": "так" if (_lo30[d] / _hi30[d] - 1) <= -0.15 else "ні",
+            "обвал і дно 7+ днів": "так" if ((_lo30[d] / _hi30[d] - 1) <= -0.15 and _dsl[d] >= 7) else "ні",
+            "MA20 росте, ціна під MA50": "так" if (_m20[d] > _m20.get(d - 5, np.nan) and _c[d] < _m50[d]) else "ні"}
+pr("\n=== ІНДИКАТОРИ BTC І НАШІ УГОДИ (кроки 1–4, 2022–26 без ІНТРАДЕЮ і 2024–26 з ним) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D).sort_values("t_in").reset_index(drop=True)
+    I = [ind(t) for t in k4.t_in]; ok = np.array([i is not None for i in I]); k4 = k4[ok].reset_index(drop=True); I = [i for i in I if i is not None]
+    for f in I[0]: k4[f] = [i[f] for i in I]
+    # власна серія: сума останніх 30 закритих угод у цей бік (лише закриті ДО входу)
+    ser = []
+    for sd in (1, -1):
+        g = k4[k4.side == sd]; o = g.sort_values("t_out"); to = o.t_out.to_numpy(); cu = np.concatenate([[0], np.cumsum(o.u.to_numpy())])
+        for i, r in g.iterrows():
+            j = int(np.searchsorted(to, r.t_in)); ser.append((i, cu[j] - cu[max(0, j - 30)] if j >= 10 else 0.0))
+    s_ = dict(ser); k4["наші 30 останніх у цей бік"] = [("≤ −$150" if s_[i] <= -150 else ("−150…0" if s_[i] < 0 else "≥ 0")) for i in k4.index]
+    k4["late"] = k4.t_in >= pd.Timestamp("2025-01-01").timestamp(); k4["early"] = ~k4.late
+    pr(f"  {lab}:")
+    feats = [c for c in I[0]] + ["наші 30 останніх у цей бік"]
+    for sd in (-1, 1):
+        g0 = k4[k4.side == sd]; pr(f"   {'SHORT' if sd < 0 else 'LONG'} ({len(g0)} угод, ${g0.u.mean():+.2f}) — $ на угоду [2022–24 / 2025–26]:")
+        for f in feats:
+            pr(f"     {f}: " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f} [{g[g.early].u.mean():+.2f}/{g[g.late].u.mean():+.2f}]" for k, g in g0.groupby(f)))
+    if lo is None:
+        # чесний вибір: SHORT-кошики, де 2022–24 ≤ −$1/угоду і ≥ 50 угод (лише ранні дані) → перевірка на 2025–26
+        sh = k4[k4.side < 0]; pick = []
+        for f in feats:
+            for k, g in sh[sh.early].groupby(sh[sh.early][f]):
+                if len(g) >= 50 and g.u.mean() <= -1.0: pick.append((f, k))
+        pr(f"   ВИБРАНО на 2022–24 (SHORT ≤ −$1, ≥50 угод): " + (" · ".join(f"{f} = {k}" for f, k in pick) or "нічого"))
+        for f, k in pick:
+            m = (k4.side < 0) & (k4[f] == k); g = k4[m]
+            pr(f"     {f} = {k}: 2025–26 ці SHORT ${g[g.late].u.mean():+.2f}/угоду ({int(g.late.sum())}) · без них: {fmt3(k4[~m], days)}")
+        if pick:
+            m = np.zeros(len(k4), bool)
+            for f, k in pick: m |= ((k4.side < 0) & (k4[f] == k)).to_numpy()
+            pr(f"     УСІ ВИБРАНІ РАЗОМ: прибрано {int(m.sum())} · {fmt3(k4[~m], days)}")
+        pr(f"     для порівняння кроки 1–4: {fmt3(k4, days)}")
