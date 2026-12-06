@@ -896,3 +896,21 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
             for f, k in pick: m |= ((k4.side < 0) & (k4[f] == k)).to_numpy()
             pr(f"     УСІ ВИБРАНІ РАЗОМ: прибрано {int(m.sum())} · {fmt3(k4[~m], days)}")
         pr(f"     для порівняння кроки 1–4: {fmt3(k4, days)}")
+
+# ---------- ТРИ НОВІ ФІЛЬТРИ РАЗОМ (07.12.2026) ----------
+# Записано ДО запуску; кожен був мінусом в ОБОХ періодах (v16, v18):
+#  R7 SHORT, коли BTC за 20 днів уже ≤ −15% («пізній SHORT»);  R8 SHORT, коли RSI14 BTC > 70 («біткоїн перегрітий угору»);
+#  R9 LONG, коли MA20 BTC росте, а ціна під MA50 («відскок у ведмежому ринку»).
+pr("\n=== ТРИ НОВІ ФІЛЬТРИ (R7 пізній SHORT, R8 SHORT при RSI>70, R9 LONG на відскоку під MA50) поверх кроків 1–4 ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D).reset_index(drop=True)
+    I = [ind(t) for t in k4.t_in]; F = [btc_feat(t) or {"c20": 0.0} for t in k4.t_in]
+    sh = (k4.side < 0).to_numpy(); lg = ~sh
+    r7 = sh & np.array([f["c20"] <= -0.15 for f in F]); r8 = sh & np.array([bool(i) and i["RSI14"] == ">70" for i in I])
+    r9 = lg & np.array([bool(i) and i["MA20 росте, ціна під MA50"] == "так" for i in I])
+    pr(f"  {lab}:")
+    for nm, m in (("кроки 1–4", np.zeros(len(k4), bool)), ("+ R7", r7), ("+ R8", r8), ("+ R9", r9), ("+ R7 + R8 + R9", r7 | r8 | r9)):
+        g = k4[m]; d_ = k4[~m]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        pr(f"    {nm} (прибрано {int(m.sum())}, вони ${g.u.sum():+.0f}): {fmt3(d_, days)} · 3 найгірші місяці: " + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
