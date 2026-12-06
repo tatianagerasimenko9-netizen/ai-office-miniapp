@@ -956,3 +956,59 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
     m = (k4.e30 == "проти виходу").to_numpy()
     pr(f"   якщо прибрати всі угоди ПРОТИ виходу з 30-денного каналу (прибрано {int(m.sum())}, вони ${k4[m].u.sum():+.0f}): {fmt3(k4[~m], days)}")
     pr(f"   кроки 1–4: {fmt3(k4, days)}")
+
+# ---------- ТОП-МОНЕТИ ДНЯ (найбільше виросли / впали за 24 год, як вкладка Binance) (07.12.2026, ідея власниці) ----------
+# Записано ДО запуску. ЗОВНІШНЄ/ГІПОТЕЗА. Всесвіт — монети СВІНГу (≈60 великих; дрібних пампів тут немає — обмеження).
+# 1) Наші угоди: чи була монета в ТОП-5 зростання / ТОП-5 падіння за 24 год (4-год свічки, до входу) — $ на угоду [2022–24 / 2025–26].
+# 2) Окремі входи щодня о 00:00 UTC у ТОП-3 зростання і ТОП-3 падіння (крок 24 год ≥ 8%): продовження (за рухом) або розворот (проти руху);
+#    стоп 1,5 × ATR14 денного, ціль 2 стопи, до 3 діб; окремо в бик / ведмідь / боковик BTC.
+C4 = {s: pd.Series(v[3], index=v[0].astype(int)) for s, v in B4.items()}
+CH24 = pd.DataFrame({s: (c / c.shift(6) - 1) for s, c in C4.items() if s != "BTCUSDT"})
+def mover_tag(df, n=5):
+    out = []
+    for r in df.itertuples():
+        sy = getattr(r, "sym", None); b = int(r.t_in // 14400 * 14400) - 14400
+        if not isinstance(sy, str) or sy not in CH24.columns or b not in CH24.index: out.append("—"); continue
+        row = CH24.loc[b].dropna()
+        if sy not in row.index or len(row) < 20: out.append("—"); continue
+        rk = row.rank(ascending=False); k = rk[sy]
+        out.append("ТОП зростання" if k <= n else ("ТОП падіння" if k > len(row) - n else "решта"))
+    return out
+pr("\n=== ТОП-МОНЕТИ ДНЯ (найбільше виросли / впали за 24 год) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    k4 = best4(D).reset_index(drop=True); k4["mv"] = mover_tag(k4); k4["late"] = k4.t_in >= pd.Timestamp("2025-01-01").timestamp()
+    pr(f"  {lab}: наші угоди, коли монета була в ТОП-5 за 24 год:")
+    for (src, sd), g0 in k4.groupby(["src", "side"]):
+        if len(g0) < 60: continue
+        pr(f"   {src} {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f} [{g[~g.late].u.mean():+.2f}/{g[g.late].u.mean():+.2f}]" for k, g in g0.groupby("mv")))
+# 2) окремі входи в топ-монети
+mv_rows = []
+for s, (t4, H4, L4, Cc) in B4.items():
+    if s == "BTCUSDT": continue
+    d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": H4, "l": L4, "c": Cc}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+    tr_ = pd.concat([d.h - d.l, (d.h - d.c.shift()).abs(), (d.l - d.c.shift()).abs()], axis=1).max(axis=1); d["atr"] = tr_.rolling(14).mean(); d["ch"] = d.c / d.c.shift(1) - 1
+    d["sym"] = s; mv_rows.append(d.reset_index())
+MV = pd.concat(mv_rows, ignore_index=True).dropna()
+MV["rk_up"] = MV.groupby("d").ch.rank(ascending=False); MV["rk_dn"] = MV.groupby("d").ch.rank(ascending=True)
+trades = []
+for r in MV[((MV.rk_up <= 3) & (MV.ch >= 0.08)) | ((MV.rk_dn <= 3) & (MV.ch <= -0.08))].itertuples():
+    t4, H4, L4, Cc = B4[r.sym]; j0 = int(np.searchsorted(t4, (r.d + 1) * 86400))
+    if j0 >= len(Cc) - 2: continue
+    mvd = 1 if r.ch > 0 else -1
+    for mode, sd in (("продовження", mvd), ("розворот", -mvd)):
+        e = r.c; risk = 1.5 * r.atr; slv = e - sd * risk; tpv = e + sd * 2 * risk; rp = risk / e
+        if rp < 0.003: continue
+        Rv, how, jx = walk2(H4, L4, Cc, j0, 18, sd, e, slv, tpv)
+        trades.append(dict(src="ТОП-МОНЕТИ", kind=f"{'зростання' if mvd > 0 else 'падіння'} → {mode}", side=sd, t_in=(r.d + 1) * 86400, t_out=t4[jx] + 14400, u=10 * (Rv - cost(how, rp)), reg=regime3((r.d + 1) * 86400), ch=r.ch))
+TM = pd.DataFrame(trades)
+if len(TM):
+    TM["late"] = TM.t_in >= pd.Timestamp("2025-01-01").timestamp()
+    pr("  окремі входи (ТОП-3 за добу, рух ≥ 8%; стоп 1,5 ATR, ціль 2 стопи, до 3 діб):")
+    for k, g in TM.groupby("kind"):
+        pr(f"   {k}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100*(g.u > 0).mean():.0f}% · [2022–24 ${g[~g.late].u.mean():+.2f} / 2025–26 ${g[g.late].u.mean():+.2f}] · "
+           + " · ".join(f"{rg} {len(x)} ${x.u.mean():+.2f}" for rg, x in g.groupby("reg")))
+        for lo_, hi_ in ((0.08, 0.15), (0.15, 0.30), (0.30, 9)):
+            x = g[(g.ch.abs() >= lo_) & (g.ch.abs() < hi_)]
+            if len(x) >= 20: pr(f"      рух {int(lo_*100)}–{int(hi_*100) if hi_ < 9 else '∞'}%: {len(x)} угод ${x.u.mean():+.2f} [{x[~x.late].u.mean():+.2f}/{x[x.late].u.mean():+.2f}]")

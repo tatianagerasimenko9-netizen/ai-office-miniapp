@@ -59,6 +59,21 @@ def rect(h: np.ndarray, l: np.ndarray, c: np.ndarray) -> Optional[dict]:
     return None
 
 
+def exit_up(h: np.ndarray, l: np.ndarray, c: np.ndarray, L: int = 120, win: int = 20) -> bool:
+    """За останні win денних закриттів монета вийшла вгору з коробки L днів (ширина 10–60%, напередодні всередині) — як у all_lab v20 (EVBIG)."""
+    n = len(c)
+    for k in range(max(L + 1, n - win), n):
+        top = float(h[k - L:k].max()); bot = float(l[k - L:k].min())
+        if bot > 0 and 0.10 <= top / bot - 1 <= 0.60 and bot < c[k - 1] < top and c[k] > top: return True
+    return False
+
+
+def big_exit_up(fetch: Callable, sym: str) -> bool:
+    from office_td.shadow_squeeze import _rows
+    d = _rows(fetch, sym, 160)
+    return bool(d) and exit_up(d[1], d[2], d[3])
+
+
 def _sig(kind: str, sd: int, e: float, lvl: float, b: dict, days_ago: int = 0) -> Optional[dict]:
     sl = lvl - sd * 0.25 * b["w"]; tp = lvl + sd * b["w"]
     if abs(e - sl) / e < 0.003 or sd * (e - sl) <= 0 or sd * (tp - e) <= 0: return None
@@ -74,7 +89,9 @@ def _insert(db: str, pfx: str, sym: str, sig: dict, day_ts: float, now: float, h
     try:
         import office_marks as _mk
         _mk.apply_half_risk(db, hyp, direction, now)
-        if _mk.steps_block(direction, now): hyp["mute"] = "STEPS"
+        _br = _mk.block_reason(direction, now)
+        if _br: hyp["mute"] = _br
+        if pfx == "PR" and direction == "SHORT" and os.getenv("PR_SHORT_LIVE", "0").strip() != "1": hyp["mute"] = hyp.get("mute") or "PR_SHORT"   # 07.12.2026: ПРЯМОКУТНИК лише LONG (SHORT 2022–24 у мінусі)
     except Exception:  # noqa: BLE001
         pass
     seq = 0

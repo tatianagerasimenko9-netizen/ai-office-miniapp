@@ -128,7 +128,7 @@ def flip_shadow(db: str, sym: str, side: int, why_keys: List[str], bar_open: flo
     return sid
 
 
-def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False, btc24: Optional[float] = None, flip: bool = False, pack: Optional[Dict[str, int]] = None) -> Optional[str]:
+def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False, btc24: Optional[float] = None, flip: bool = False, pack: Optional[Dict[str, int]] = None, bigbox: bool = False) -> Optional[str]:
     from office_bridge import _execute, _fetchone
     direction = "LONG" if side > 0 else "SHORT"; sid = f"SW|{sym}|{direction}|{int(bar_open)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
@@ -140,6 +140,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
     hyp = {"strategy": "SW_TEST", "rules": why_keys, "why": why, "hold": "до 10 діб", "tf_s": PER, "stop_atr": STOP_ATR, "tp_r": TP_R, "atr": atr, "model": "SWING_H4_TREND"}
     if flip:
         hyp.update({"flip": FLIP_WHY, "why": "Перевернуто: сигнал був LONG «RSI(2) повернення», біткоїн 30 днів іде боком.", "sub": "4 год · до 10 діб · ПЕРЕВЕРНУТО"})
+    if bigbox: hyp["bigbox"] = True                                                          # 07.12.2026: монета нещодавно пробила велику коробку вгору (LONG +$4,80 проти +$2,57; журнал EF)
     if pack: hyp["pack"] = pack                                                              # пачка СВІНГу: номер і скільки в один бік (журнал DV)
     if sym in CAUTION: hyp["caution"] = [CAUTION[sym]]
     if btc24 is not None: hyp["btc24"] = round(float(btc24), 2)                               # BTC за добу до сигналу, % (журнал CJ, розділ G) — лише для рядка-підказки на картці
@@ -180,7 +181,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
 def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
     """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
     from office_bridge import _execute, _fetchall
-    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS') AND symbol = ? AND status = 'OPEN'", (sym,)):
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY') AND symbol = ? AND status = 'OPEN'", (sym,)):
         sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
         if risk <= 0: continue
         for i in idx:
@@ -234,8 +235,9 @@ def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, f
                 # кроки 1 і 4 (рішення власниці 07.12.2026, журнал EA/EB): у боковику BTC — без СВІНГ-болінджера; SHORT — не при «сходинках угору»
                 if not c["flip"] and set(c["keys"]) == {"bollinger"} and flat is not None and flat() and os.getenv("SW_MUTE_BOLL_FLAT", "1").strip().lower() in ("1", "true", "yes", "on"):
                     _shadow_mute(db, "SW_BOLL_FLAT", c, now); continue
-                if c["side"] < 0 and _mk.steps_block("SHORT", now): _shadow_mute(db, "SW_STEPS", c, now); continue
-            sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack)
+                _br = _mk.block_reason("SHORT" if c["side"] < 0 else "LONG", now)
+                if _br: _shadow_mute(db, "SW_" + _br, c, now); continue          # крок 4, R7, R9 (07.12.2026)
+            sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack, bigbox=bool(c.get("bigbox")))
             if sid: made += 1; print(f"[sw] СИГНАЛ {sid} entry={c['close']:.6g} atr={c['atr']:.6g} правила={c['keys']}" + (f" пачка №{pack['no']} ({k})" if pack else ""), flush=True)
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] decide {c.get('sym')}: {type(exc).__name__}: {exc}", flush=True)
@@ -305,7 +307,14 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
             except Exception as exc:  # noqa: BLE001
                 print(f"[swing] flip {sym}: {type(exc).__name__}: {exc}", flush=True)
             if flip: side, hot = -1, False                                                   # ПЕРЕВЕРНУТИЙ СВІНГ: SHORT замість LONG (журнал DI)
-            cands.append(dict(sym=sym, side=side, keys=keys, bar_open=bar_open, close=close, atr=atr, hot=hot, flip=flip))
+            bigbox = False
+            if side > 0 and not flip:
+                try:
+                    from office_td import boxes as _bxx
+                    bigbox = _bxx.big_exit_up(fetch, sym)
+                except Exception:  # noqa: BLE001
+                    bigbox = False
+            cands.append(dict(sym=sym, side=side, keys=keys, bar_open=bar_open, close=close, atr=atr, hot=hot, flip=flip, bigbox=bigbox))
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
     n += _decide(db, cands, now, _btc24, _flat)
