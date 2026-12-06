@@ -26,7 +26,7 @@ def is_td(row: Dict[str, Any]) -> bool:
 
 
 STRATS = {"TD": ("ІНТРАДЕЙ", "🟨", "#ffd500", "#2a2200", "15 хв · угоди до 2 діб"), "SW": ("СВІНГ", "🟦", "#0057b7", "#ffffff", "4 год · угоди до 10 діб"),
-          "BN": ("ВІДСКОК", "🟧", "#D8B66A", "#17140E", "1 год · угоди до 2 діб"),
+          "BN": ("ВІДСКОК", "🩷", "#EC4899", "#ffffff", "1 год · угоди до 2 діб"),     # рожевий (прохання власниці 06.12.2026: золотий плутався з жовтим ІНТРАДЕЄМ)
           "IM": ("ПРОБІЙ", "🟪", "#7C5CFF", "#ffffff", "1 год · угоди до 3 діб"),
           "RP": ("ПОВТОР", "🟥", "#E11D48", "#ffffff", "4 год · угоди до 60 діб")}   # п'ятий вид (рішення власниці 06.12.2026: новий колір): SHORT після видихлого відскоку сильного СВІНГу   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
 
@@ -178,9 +178,53 @@ def r_levels(row: Dict[str, Any]) -> list:
         return []
 
 
+HOLD_V2 = {"SW": "до тейку або 10 діб · стоп у беззбиток не переносити", "TD": "до тейку або 48 год",
+           "BN": "до тейку або 2 доби · не закривати рано і не ставити беззбиток", "IM": "до тейку або 3 доби", "RP": "до тейку або 60 діб"}
+
+
+def build_caption_v2(row: Dict[str, Any]) -> str:
+    """Картка без пояснень (рішення власниці 06.12.2026): назва, напрям, ⭐ TOP, пачка, вхід/стоп/тейк, орієнтири, попередження про протилежні угоди, «як тримати».
+    Пояснення (чому, позначки, історія) — лише в апці."""
+    import html, re
+    hy = _td_hyp(row); sym, d = row["symbol"], row["direction"]; pfx = str(row.get("sig_id", "")).split("|", 1)[0]
+    plain = lambda x: re.sub(r"[\s\u00a0\u202f]", "", _n(x, sym)).replace(",", ".")
+    tg = json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets") or []
+    L = []
+    try:
+        import office_marks as _mk
+        _vd = _mk.verdict(row, hy, _mk.signal_marks(row, hy))
+        if _vd and _vd[0] == "top":
+            L.append("⭐⭐⭐ <b>TOP — БРАТИ</b> ⭐⭐⭐")
+            if pfx == "TD": L.append("<i>На історії такі ІНТРАДЕЇ: +$7 на угоду</i>")
+    except Exception:  # noqa: BLE001
+        pass
+    L += [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",
+          ("📈 <b>LONG</b>" if d == "LONG" else "📉 <b>SHORT</b>") + (" · 🔄 <b>ПЕРЕВЕРНУТО</b>" if is_flip(row) else "")]
+    pk = hy.get("pack") or {}
+    if pk.get("no"): L.append(f"📦 <b>ПАЧКА №{int(pk['no'])}</b> · {int(pk.get('n') or 0)} СВІНГів в один бік")
+    L += [f"🟡 Entry  <code>{plain(row['entry'])}</code> (ліміт)", f"🔴 Stop Loss  <code>{plain(row['sl'])}</code>"]
+    if tg: L.append(f"🟢 Take Profit  <code>{plain(tg[0]['p'])}</code> (ліміт)")
+    lv = r_levels(row)
+    if lv: L.append("📍 орієнтири: " + " · ".join(f"+${10 * k} → <code>{plain(p)}</code>" for k, p in lv))
+    for k_ in ("opp", "pair", "rep"):
+        if hy.get(k_): L.append("⚠️ " + linkify(hy[k_], hy))
+    if pfx == "BN": L.append("📉 Після різкого падіння")
+    if pfx == "RP":
+        if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
+        L.append("💪 На історії 70% таких угод у плюсі")
+    L.append("⏱ тримати " + html.escape(HOLD_V2.get(pfx, hold_text(row))))
+    L.append(TD_TAG)
+    return "\n".join(L)
+
+
 def build_td_caption_html(row: Dict[str, Any]) -> str:
     """Підпис під картинкою (HTML): назва, вхід/стоп/ціль стовпчиком із кружечками (ціни копіюються дотиком), «ще монети», скільки тримати, #ТЕСТ.
     Попередження «слабкий сигнал», сума та $/% — на картинці, не дублюються."""
+    try:
+        import office_marks as _mk0
+        if _mk0.rules_v2(): return build_caption_v2(row)
+    except Exception:  # noqa: BLE001
+        pass
     import html, re
     hy = _td_hyp(row); sym, d = row["symbol"], row["direction"]
     plain = lambda x: re.sub(r"[\s\u00a0\u202f]", "", _n(x, sym)).replace(",", ".")

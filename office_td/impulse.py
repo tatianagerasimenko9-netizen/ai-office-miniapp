@@ -58,6 +58,13 @@ def signal(db: str, sym: str, d: Dict[str, Any], now: float) -> Optional[str]:
     hyp = {"strategy": "IMPULSE", "tf_s": 900, "hold": "до 3 діб", "speed_atr": round(d["speed"], 1),
            "why": f"ціна ривком пробила {'максимум' if d['side'] > 0 else 'мінімум'} за 10 діб і закрилась за ним",
            "note": "На історії 5 з 10 у плюс; виграш удвічі більший за стоп"}
+    try:                                                                              # RULES_V2: ПРОБІЙ лише ср–пт; інші дні — тихий запис з результатом
+        import office_marks as _mk
+        if _mk.rules_v2():
+            _vd = _mk.verdict({"sig_id": sid, "symbol": sym, "direction": direction, "created_ts": now}, hyp)
+            if _vd and _vd[0] == "skip": hyp["mute"] = "DAY"
+    except Exception:  # noqa: BLE001
+        pass
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, sym, direction, d["level"], d["bar_ts"], te, te - 900, d["entry"], d["sl"], json.dumps([{"p": d["tp"], "src": "IM"}]), json.dumps(hyp, ensure_ascii=False), now, "NEW"))
     print(f"[imp] СИГНАЛ {sid} №{seq} entry={d['entry']:.6g} sl={d['sl']:.6g} tp={d['tp']:.6g} швидкість={d['speed']:.1f} ATR", flush=True)
