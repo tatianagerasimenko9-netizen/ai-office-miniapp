@@ -2,6 +2,9 @@
 import os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
+os.environ.pop("BR4_SHADOW", None)
+from office_td import shadow_br4 as _sb; assert not _sb.enabled()   # рішення власниці 06.12.2026: типово вимкнено
+os.environ["BR4_SHADOW"] = "1"
 from office_br import detect
 from office_td import shadow_br4 as sh
 from office_bridge import _fetchall

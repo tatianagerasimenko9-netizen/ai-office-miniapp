@@ -16,7 +16,7 @@ KIND = "BR4"; HOLD = 60; PER = 14400; FEE = 0.001; STOP_X = 3.0; TP_R = 3.0; LOO
 
 
 def enabled() -> bool:
-    return os.getenv("BR4_SHADOW", "1").strip().lower() in ("1", "true", "yes", "on")
+    return os.getenv("BR4_SHADOW", "0").strip().lower() in ("1", "true", "yes", "on")      # рішення власниці 06.12.2026: тихий запис B&R вимкнено
 
 
 def candidate(b: Dict[str, np.ndarray]) -> Optional[Dict[str, float]]:

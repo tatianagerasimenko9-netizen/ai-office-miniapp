@@ -224,6 +224,13 @@ _steer_books: Dict[str, ManageBook] = {}
 _reentry_done: Set[str] = set()
 
 
+
+def _old_lev_on() -> bool:
+    """Старий «Лев» / Офіс 2 / радар і скаут (рішення власниці 06.12.2026: вимкнути — нічого не надсилали, а тягнули дані 223 монет і гальмували робота).
+    Нові сигнали (СВІНГ, ІНТРАДЕЙ, ПРОБІЙ, ВІДСКОК) і їхній супровід від цього не залежать. Увімкнути назад: OFFICE_OLD_LEV=1."""
+    return os.getenv("OFFICE_OLD_LEV", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _ensure_steer_book(
     *,
     signal_id: str,
@@ -2537,7 +2544,7 @@ async def run() -> None:
     try:
         from office2 import live as _office2_live
 
-        if _office2_live.start_background(db_path):
+        if _old_lev_on() and _office2_live.start_background(db_path):
             print("[relay] office2 shadow: потік запущено (спостереження, без сигналів)")
     except Exception as exc_o2:  # noqa: BLE001
         print(f"[relay] office2 shadow не запущено: {exc_o2!r}")
@@ -5334,7 +5341,7 @@ EV позитивне: {prob.get('ev_positive', '')}
             await proactive_market_scan()
             await asyncio.sleep(3600)
 
-    asyncio.create_task(monitor_proactive_scanner())
+    if _old_lev_on(): asyncio.create_task(monitor_proactive_scanner())
 
     _victor_sl_streak_prev = -1
 
@@ -6244,7 +6251,7 @@ EV позитивне: {prob.get('ev_positive', '')}
                 print(f"[signals] monitor failed: {exc}")
             await asyncio.sleep(120 if fast_poll else 900)
 
-    asyncio.create_task(monitor_active_signals())
+    if _old_lev_on(): asyncio.create_task(monitor_active_signals())
 
     async def monitor_trade_radar() -> None:
         """T6: радар BTC. T8: боковик + всесвіт альтів/золота без копіювання BTC."""
@@ -7290,7 +7297,7 @@ EV позитивне: {prob.get('ev_positive', '')}
             fast = (480 <= minute_of_day < 660) or (780 <= minute_of_day < 960)
             await asyncio.sleep(180 if fast else 600)
 
-    asyncio.create_task(monitor_trade_radar())
+    if _old_lev_on(): asyncio.create_task(monitor_trade_radar())
     asyncio.create_task(run_btc_force_order_loop(BTC_FORCE_ORDER_BOOK))
     try:   # карта ліквідацій по всьому ринку (безкоштовний потік !forceOrder@arr); OFFICE_LIQ_MAP=0 вимикає
         import office_liq_map as _liq_map
@@ -7635,7 +7642,7 @@ EV позитивне: {prob.get('ev_positive', '')}
                 print(f"[lev-watch][WARN] tick failed: {type(exc).__name__}: {exc}")
             await asyncio.sleep(int(os.getenv("OFFICE_LEV_WATCH_POLL_SEC", "300") or "300"))
 
-    asyncio.create_task(monitor_lev_watches())
+    if _old_lev_on(): asyncio.create_task(monitor_lev_watches())
 
     async def _launch_once() -> None:   # одноразова діагностика запуску (календар, replay журналу, потік ліквідацій); результат — у БД (LAUNCH_DIAG), без змінних
         await asyncio.sleep(240)
@@ -7704,7 +7711,7 @@ EV позитивне: {prob.get('ev_positive', '')}
                 print(f"[track][WARN] tick failed: {type(exc).__name__}: {exc}")
             await asyncio.sleep(600)
 
-    asyncio.create_task(monitor_signal_tracks())
+    if _old_lev_on(): asyncio.create_task(monitor_signal_tracks())
 
     async def monitor_scenario_milestones(scope: str = "other", pause: int = 45, first: int = 150) -> None:
         """Подія рівня для КОЖНОГО доставленого «Плану готовий»: ціна досягла TP1/TP2/TP3 або стоп-рівня сценарію.
@@ -7738,7 +7745,7 @@ EV позитивне: {prob.get('ev_positive', '')}
 
     # Legacy signal follow-up is retired. Do not scan hundreds of historical
     # plans on the user-facing worker; only numbered Office2 plans get TP/SL.
-    asyncio.create_task(monitor_scenario_milestones("o2", 15, 20))   # Office2: окремий швидкий цикл (кілька планів), не чекає на огляд сотень старих планів
+    if _old_lev_on(): asyncio.create_task(monitor_scenario_milestones("o2", 15, 20))   # Office2: окремий швидкий цикл (кілька планів), не чекає на огляд сотень старих планів
 
     async def monitor_office2_delivery() -> None:
         """Office2 LIVE BETA: доставка READY з outbox (office2_live_signal) через send_proactive і запис плану в lifecycle. Лише за OFFICE2_LIVE_DELIVERY=1."""
@@ -7817,7 +7824,7 @@ EV позитивне: {prob.get('ev_positive', '')}
 
     asyncio.create_task(_monitor_br_observation())
 
-    asyncio.create_task(monitor_office2_delivery())
+    if _old_lev_on(): asyncio.create_task(monitor_office2_delivery())
 
     async def monitor_office2_radar() -> None:
         """WATCH/PAPER-радар Office2: короткі картки «не вхід» (ARMED 3/3 і BLOCKED лімітом) з графіком + follow-up за віхами paper. Окремо від READY, антиспам у radar_watch.
@@ -7843,7 +7850,7 @@ EV позитивне: {prob.get('ev_positive', '')}
                 print(f"[radar][WARN] pass failed: {type(exc_rw).__name__}: {exc_rw}")
             await asyncio.sleep(30)
 
-    asyncio.create_task(monitor_office2_radar())
+    if _old_lev_on(): asyncio.create_task(monitor_office2_radar())
 
     async def monitor_manual_trades() -> None:
         """Ведення угод, які власниця позначила відкритими: TP1/TP2/TP3/стоп — короткий рядок з дією, один раз, відповіддю на сигнал.
