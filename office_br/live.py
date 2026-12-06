@@ -97,6 +97,11 @@ def trend_text(fetch: Callable, symbol: str, direction: str) -> str | None:
         return None
 
 
+def br_scan() -> bool:
+    """Пошук НОВИХ сигналів B&R (тихий запис). Рішення власниці 06.12.2026: вимкнено (BR_SCAN=1 — увімкнути). Відкриті B&R супроводжуються до закриття."""
+    return os.getenv("BR_SCAN", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
 def br_silent() -> bool:
     """Рішення власниці 01.12.2026: B&R у Telegram НЕ надсилати (на історії мінус у кожному році, фільтр біткоїна не допомагає — журнал CQ).
     Сигнали й далі записуються та відстежуються «тихо» (msg_id = SILENT_ID): результати лишаються для звірки. Повернути надсилання: BR_SEND_TG=1."""
@@ -476,9 +481,9 @@ async def monitor(db: str, send: Callable, fetch: Callable, send_image: Callable
                 # During an exchange IP ban, don't fan out historical REST
                 # requests every minute. Delivery/tracking still run safely
                 # (tracking keeps its own fail-closed data-gap protection).
-                scan_batch = symbols() if hard_ban <= 0 else ()
+                scan_batch = symbols() if (hard_ban <= 0 and br_scan()) else ()
                 dynamic = os.getenv("BR_LIVE_DYNAMIC_UNIVERSE", "0").strip() == "1"
-                if dynamic:
+                if dynamic and br_scan():
                     from office_market_data import _http_get_json, source_health
                     weight = source_health().get("used_weight_1m")
                     if hard_ban > 0 or (isinstance(weight, (int, float)) and weight >= 1000):
