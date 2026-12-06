@@ -351,6 +351,7 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
 # ---------- БОКОВИК ДО НАШИХ СИГНАЛІВ (06.12.2026, власниця: «покажи, як вплине, якщо додати боковик, за всі роки — прибуток і просадка») ----------
 # Записано ДО запуску. Три «намистинки» (журнал DZ) — лише коли BTC іде боком (правило btc_flat30 на вчорашньому закритті), денні свічки монет СВІНГу, вихід на 4-год, ризик $10:
 #  SQZ «стиск → вихід»; BOX3 «вихід з каналу на 3-й і далі спробі»; BOXF «вихід після хибного виносу з іншого боку». Стоп — середина каналу, ціль — висота каналу, до 20 днів.
+HB_SB = 120; HB_BB = 720
 def side_beads():
     rows = []
     for s, (t4, H4, L4, C4) in B4.items():
@@ -363,8 +364,8 @@ def side_beads():
             if rp < 0.003 or sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: return
             j0 = int(np.searchsorted(t4, (int(ix[q]) + 1) * 86400))
             if j0 >= len(C4) - 2: return
-            Rv, how, jx = walk2(H4, L4, C4, j0, 120, sd, e, slv, tpv)
-            rows.append(dict(src="БОКОВИК", kind=kind, t_in=(int(ix[q]) + 1) * 86400, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp((int(ix[q]) + 1) * 86400, unit="s").day_of_week, reg="боковик", pocket=False))
+            Rv, how, jx = walk2(H4, L4, C4, j0, HB_SB, sd, e, slv, tpv)
+            rows.append(dict(src="БОКОВИК", kind=kind, rp=rp, t_in=(int(ix[q]) + 1) * 86400, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp((int(ix[q]) + 1) * 86400, unit="s").day_of_week, reg="боковик", pocket=False))
         # SQZ
         mb = pd.Series(c).rolling(20).mean(); sb = pd.Series(c).rolling(20).std(); bw = (4 * sb / mb).to_numpy(); q10 = pd.Series(bw).rolling(180, min_periods=120).quantile(0.10).to_numpy()
         hi20 = pd.Series(h).rolling(20).max().shift(1).to_numpy(); lo20 = pd.Series(l).rolling(20).min().shift(1).to_numpy(); last = -99
@@ -602,9 +603,9 @@ def big_box():
                     if rp < 0.003 or sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: return
                     j0 = int(np.searchsorted(t4, (int(ix[q]) + 1) * 86400))
                     if j0 >= len(C4) - 2: return
-                    Rv, how, jx = walk2(H4, L4, C4, j0, 720, sd, e, slv, tpv)
+                    Rv, how, jx = walk2(H4, L4, C4, j0, HB_BB, sd, e, slv, tpv)
                     tin = (int(ix[q]) + 1) * 86400
-                    rows.append(dict(src="ПРЯМОКУТНИК", kind=kind, L=L, tag=tag, touches=nt, t_in=tin, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin), pocket=False))
+                    rows.append(dict(src="ПРЯМОКУТНИК", kind=kind, L=L, rp=rp, tag=tag, touches=nt, t_in=tin, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin), pocket=False))
                 go("E1", k, c[k])
                 for q in range(k + 1, min(len(c) - 1, k + 21)):
                     if sd * (c[q] - (lvl - sd * 0.25 * w)) <= 0: break
@@ -812,3 +813,20 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
         g = k4[m]; d_ = k4[~m]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
         e_ = g[g.t_in < pd.Timestamp("2025-01-01").timestamp()].u; l_ = g[g.t_in >= pd.Timestamp("2025-01-01").timestamp()].u
         pr(f"    {nm} (прибрано {int(m.sum())}, вони ${g.u.sum():+.0f}; 2022–24 ${e_.mean() if len(e_) else 0:+.2f}/угоду, 2025–26 ${l_.mean() if len(l_) else 0:+.2f}/угоду): {fmt3(d_, days)} · 3 найгірші місяці: " + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
+
+
+# ---------- СКІЛЬКИ ТРИМАТИ ПАСТКУ/ПРЯМОКУТНИК І ФАНДИНГ (07.12.2026, власниця: «120 і 20 діб на ф'ючерсі — ти впевнений?») ----------
+# Записано ДО запуску. Ті самі сигнали, різний найдовший строк (закриваємо за ринком, якщо не стоп і не тейк).
+# Фандинг ф'ючерсів — ГІПОТЕЗА: 0,03% позиції на добу (≈0,01% кожні 8 год), завжди як витрата; позиція = $10 / відстань до стопу.
+FUND = 0.0003
+pr("\n=== СКІЛЬКИ ТРИМАТИ: ПАСТКА (BOXF) І ПРЯМОКУТНИК, З ФАНДИНГОМ ===")
+def hold_rep(df, nm):
+    if not len(df): return
+    dd_ = (df.t_out - df.t_in) / 86400; f_ = 10 * FUND * dd_ / df.rp; net = df.u - f_
+    pr(f"    {nm}: {len(df)} угод · ${df.u.mean():+.2f}/угоду без фандингу · фандинг ${f_.mean():.2f} · ЧИСТИМИ ${net.mean():+.2f}/угоду, разом ${net.sum():+,.0f} · у плюсі {100*(net > 0).mean():.0f}% · ".replace(",", " ")
+       + f"тримали в середньому {dd_.mean():.1f} дн (половина угод ≤ {dd_.median():.1f} дн, 90% ≤ {dd_.quantile(.9):.0f} дн) · 2022–24 ${net[df.t_in < pd.Timestamp('2025-01-01').timestamp()].mean():+.2f} / 2025–26 ${net[df.t_in >= pd.Timestamp('2025-01-01').timestamp()].mean():+.2f}")
+for hd in (3, 5, 10, 20):
+    HB_SB = hd * 6; sb_ = side_beads(); hold_rep(sb_[sb_.kind.str.startswith("BOXF")], f"ПАСТКА до {hd} дн")
+for hd in (10, 20, 30, 60, 120):
+    HB_BB = hd * 6; bb_ = big_box()
+    hold_rep(bb_[bb_.kind == "E1"], f"ПРЯМОКУТНИК пробій до {hd} дн"); hold_rep(bb_[bb_.kind == "E2"], f"ПРЯМОКУТНИК другий вхід до {hd} дн")
