@@ -136,7 +136,7 @@ A = pd.DataFrame({"src": "СВІНГ", "t_in": SW.t_in, "t_out": SW.t_out, "side
 A["sig"] = SW.sig.to_numpy(); A["sym"] = SW.sym.to_numpy(); A["volx"] = SW.volx.to_numpy(); A["risk_pct"] = SW.risk_pct.to_numpy(); A["rsi"] = SW.rsi.to_numpy()
 A["n"] = A.groupby([(A.t_in // 14400).astype(int), "side"]).u.transform("size")   # скільки СВІНГів в один бік на тому самому 4-год барі (пачка; журнал DV)
 E = BNF[(BNF.K >= 1) & (BNF.F == 2) & (BNF["T"] == 1) & BNF.grp.isin(["S", "C"])]
-B = pd.DataFrame({"src": "ВІДСКОК", "t_in": E.tf, "t_out": E.te, "side": 1, "u": E.usd, "flip": False, "dow": pd.to_datetime(E.tf, unit="s").dt.day_of_week})
+B = pd.DataFrame({"src": "ВІДСКОК", "sym": E.sym, "t_in": E.tf, "t_out": E.te, "side": 1, "u": E.usd, "flip": False, "dow": pd.to_datetime(E.tf, unit="s").dt.day_of_week})
 # ---------- ПОВТОР ----------
 B4 = {}
 for s, a_ in H1.items():
@@ -181,10 +181,10 @@ for r in SWo.itertuples():
             ent = C4[q]; slv = Z + 0.25 * imp; tpv = (ent + mm) / 2; rp = (slv - ent) / ent
             if rp < 0.003: break
             Rv, how, jx = walk2(H4, L4, C4, q + 1, 360, -1, ent, slv, tpv); tin = t4[q] + 14400
-            rp_rows.append(dict(src="ПОВТОР", t_in=tin, t_out=t4[jx] + 14400, side=-1, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin)))
+            rp_rows.append(dict(src="ПОВТОР", sym=r.sym, t_in=tin, t_out=t4[jx] + 14400, side=-1, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin)))
             break
 RPd = pd.DataFrame(rp_rows); pr(f"ПОВТОР: {len(RPd)} угод · ${RPd.u.mean():+.2f} · виграшних {100*(RPd.u > 0).mean():.0f}% · без п'ятниці {len(RPd[RPd.dow != 4])} (${RPd[RPd.dow != 4].u.mean():+.2f})")
-C_ = pd.DataFrame({"src": "ІНТРАДЕЙ", "t_in": SENT.ts, "t_out": SENT.ts + 48 * 3600, "side": SENT.side, "u": SENT.u, "flip": False, "dow": pd.to_datetime(SENT.ts, unit="s").dt.day_of_week, "pocket": SENT.pocket})
+C_ = pd.DataFrame({"src": "ІНТРАДЕЙ", "sym": SENT.sym, "t_in": SENT.ts, "t_out": SENT.ts + 48 * 3600, "side": SENT.side, "u": SENT.u, "flip": False, "dow": pd.to_datetime(SENT.ts, unit="s").dt.day_of_week, "pocket": SENT.pocket})
 ALL = pd.concat([A.assign(reg="", pocket=False), B.assign(reg="", pocket=False), RPd.assign(pocket=False), C_.assign(reg="")], ignore_index=True)
 ALL = ALL[(ALL.t_in >= A.t_in.min()) & (ALL.t_in <= A.t_in.max())].sort_values("t_in").reset_index(drop=True)
 pr("сигналів: " + " · ".join(f"{k} {v}" for k, v in ALL.src.value_counts().items()))
@@ -896,3 +896,63 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
             for f, k in pick: m |= ((k4.side < 0) & (k4[f] == k)).to_numpy()
             pr(f"     УСІ ВИБРАНІ РАЗОМ: прибрано {int(m.sum())} · {fmt3(k4[~m], days)}")
         pr(f"     для порівняння кроки 1–4: {fmt3(k4, days)}")
+
+# ---------- ТРИ НОВІ ФІЛЬТРИ РАЗОМ (07.12.2026) ----------
+# Записано ДО запуску; кожен був мінусом в ОБОХ періодах (v16, v18):
+#  R7 SHORT, коли BTC за 20 днів уже ≤ −15% («пізній SHORT»);  R8 SHORT, коли RSI14 BTC > 70 («біткоїн перегрітий угору»);
+#  R9 LONG, коли MA20 BTC росте, а ціна під MA50 («відскок у ведмежому ринку»).
+pr("\n=== ТРИ НОВІ ФІЛЬТРИ (R7 пізній SHORT, R8 SHORT при RSI>70, R9 LONG на відскоку під MA50) поверх кроків 1–4 ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D).reset_index(drop=True)
+    I = [ind(t) for t in k4.t_in]; F = [btc_feat(t) or {"c20": 0.0} for t in k4.t_in]
+    sh = (k4.side < 0).to_numpy(); lg = ~sh
+    r7 = sh & np.array([f["c20"] <= -0.15 for f in F]); r8 = sh & np.array([bool(i) and i["RSI14"] == ">70" for i in I])
+    r9 = lg & np.array([bool(i) and i["MA20 росте, ціна під MA50"] == "так" for i in I])
+    pr(f"  {lab}:")
+    for nm, m in (("кроки 1–4", np.zeros(len(k4), bool)), ("+ R7", r7), ("+ R8", r8), ("+ R9", r9), ("+ R7 + R8 + R9", r7 | r8 | r9)):
+        g = k4[m]; d_ = k4[~m]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
+        pr(f"    {nm} (прибрано {int(m.sum())}, вони ${g.u.sum():+.0f}): {fmt3(d_, days)} · 3 найгірші місяці: " + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
+
+
+# ---------- ВИХІД МОНЕТИ З КАНАЛУ/КОРОБКИ ЯК ПІДКАЗКА ДЛЯ ІНШИХ СИГНАЛІВ (07.12.2026, ідея власниці) ----------
+# Записано ДО запуску. Для кожної монети на денних: подія «вихід з каналу» = закриття за межею коробки з 30 днів (ширина 8–60%, вчора всередині),
+# вгору або вниз. Для кожної нашої угоди: чи був такий вихід цієї монети за останні 10 днів до входу, і в який бік відносно угоди
+# (за виходом / проти виходу / не було). Окремо великі коробки 60–250 днів (як ПРЯМОКУТНИК). ГІПОТЕЗА. Дивимось $ на угоду [2022–24 / 2025–26].
+def exits(L, wmin, wmax):
+    ev = {}
+    for s_, (t4, H4, L4, C4) in B4.items():
+        d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": H4, "l": L4, "c": C4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        ix = d.index.to_numpy(); h = d.h.to_numpy(); l = d.l.to_numpy(); c = d.c.to_numpy(); out = []
+        for k in range(L + 1, len(c)):
+            top = h[k - L:k].max(); bot = l[k - L:k].min()
+            if not (bot > 0 and wmin <= top / bot - 1 <= wmax and bot < c[k - 1] < top): continue
+            if c[k] > top: out.append((int(ix[k]), 1))
+            elif c[k] < bot: out.append((int(ix[k]), -1))
+        ev[s_] = (np.array([o[0] for o in out]), np.array([o[1] for o in out]))
+    return ev
+EV30 = exits(30, 0.08, 0.60); EVBIG = exits(120, 0.10, 0.60)
+def tag_exit(df, ev, win=10):
+    out = []
+    for r in df.itertuples():
+        sy = getattr(r, "sym", None)
+        if not isinstance(sy, str) or sy not in ev: out.append("—"); continue
+        dd, ss = ev[sy]; d0 = int(r.t_in // 86400) - 1; j = int(np.searchsorted(dd, d0, side="right")) - 1
+        if j < 0 or d0 - dd[j] > win: out.append("не було"); continue
+        out.append("за виходом" if ss[j] == r.side else "проти виходу")
+    return out
+pr("\n=== ВИХІД МОНЕТИ З КАНАЛУ ЯК ПІДКАЗКА (кроки 1–4) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D).reset_index(drop=True)
+    k4["e30"] = tag_exit(k4, EV30); k4["ebig"] = tag_exit(k4, EVBIG, 20); k4["late"] = k4.t_in >= pd.Timestamp("2025-01-01").timestamp()
+    pr(f"  {lab}:")
+    for col, nm in (("e30", "канал 30 днів, вихід за 10 днів"), ("ebig", "коробка 120 днів, вихід за 20 днів")):
+        for (src, sd), g0 in k4.groupby(["src", "side"]):
+            if len(g0) < 60: continue
+            pr(f"   {nm} · {src} {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f} [{g[~g.late].u.mean():+.2f}/{g[g.late].u.mean():+.2f}]" for k, g in g0.groupby(col)))
+    m = (k4.e30 == "проти виходу").to_numpy()
+    pr(f"   якщо прибрати всі угоди ПРОТИ виходу з 30-денного каналу (прибрано {int(m.sum())}, вони ${k4[m].u.sum():+.0f}): {fmt3(k4[~m], days)}")
+    pr(f"   кроки 1–4: {fmt3(k4, days)}")
