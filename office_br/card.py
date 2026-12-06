@@ -22,12 +22,13 @@ TD_TAG = "#ТЕСТ"
 
 
 def is_td(row: Dict[str, Any]) -> bool:
-    return str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|"))
+    return str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|"))
 
 
 STRATS = {"TD": ("ІНТРАДЕЙ", "🟨", "#ffd500", "#2a2200", "15 хв · угоди до 2 діб"), "SW": ("СВІНГ", "🟦", "#0057b7", "#ffffff", "4 год · угоди до 10 діб"),
           "BN": ("ВІДСКОК", "🟧", "#D8B66A", "#17140E", "1 год · угоди до 2 діб"),
-          "IM": ("ПРОБІЙ", "🟪", "#7C5CFF", "#ffffff", "1 год · угоди до 3 діб")}   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
+          "IM": ("ПРОБІЙ", "🟪", "#7C5CFF", "#ffffff", "1 год · угоди до 3 діб"),
+          "RP": ("ПОВТОР", "🟥", "#E11D48", "#ffffff", "4 год · угоди до 60 діб")}   # п'ятий вид (рішення власниці 06.12.2026: новий колір): SHORT після видихлого відскоку сильного СВІНГу   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
 
 
 FLIP_STRAT = ("СВІНГ", "🟩", "#15803D", "#ffffff", "4 год · угоди до 10 діб · ПЕРЕВЕРНУТО")    # перевернутий СВІНГ (рішення власниці 05.12.2026: інший колір, не помаранчевий)
@@ -47,12 +48,19 @@ def is_swing(row: Dict[str, Any]) -> bool:
     return str(row.get("sig_id", "")).startswith("SW|")
 
 
+def is_h4(row: Dict[str, Any]) -> bool:
+    """Сигнали на 4-год свічках (СВІНГ і ПОВТОР): вхід на закритті 4-год бару, картинка на 4-год свічках."""
+    return str(row.get("sig_id", "")).startswith(("SW|", "RP|"))
+
+
 def hold_hours(row: Dict[str, Any]) -> int:
     """Скільки тримати: ІНТРАДЕЙ — до 48 год, СВІНГ — до 10 діб."""
+    if str(row.get("sig_id", "")).startswith("RP|"): return 1440
     return 240 if is_swing(row) else (72 if str(row.get("sig_id", "")).startswith("IM|") else 48)
 
 
 def hold_text(row: Dict[str, Any]) -> str:
+    if str(row.get("sig_id", "")).startswith("RP|"): return "до 60 діб"
     return "до 10 діб" if is_swing(row) else ("до 3 діб" if str(row.get("sig_id", "")).startswith("IM|") else "до 48 год")
 
 
@@ -159,7 +167,13 @@ def r_levels(row: Dict[str, Any]) -> list:
         if risk <= 0: return []
         side = 1 if row["direction"] == "LONG" else -1
         top = 3 if is_swing(row) else 2
-        return [(k, e + side * k * risk) for k in range(1, top + 1)]
+        out = [(k, e + side * k * risk) for k in range(1, top + 1)]
+        try:                                                                                   # орієнтир за ціллю не показуємо (ПОВТОР: ціль ≈ 1 стоп)
+            tp = float((json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets_json") or [{}])[0]["p"])
+            out = [(k, p) for k, p in out if side * (p - tp) <= 1e-12]
+        except Exception:  # noqa: BLE001
+            pass
+        return out
     except Exception:  # noqa: BLE001
         return []
 

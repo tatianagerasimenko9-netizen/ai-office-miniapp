@@ -230,6 +230,11 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
                 _dv.step(db, sym, b, now)
             except Exception as exc:  # noqa: BLE001
                 print(f"[div-shadow] {sym}: {type(exc).__name__}: {exc}", flush=True)
+            try:                                                                            # «ПОВТОР» (RP): SHORT після видихлого відскоку сильного СВІНГу (рішення власниці 06.12.2026)
+                from office_td import repeat as _rp
+                _rp.step(db, sym, b, now)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[rp] {sym}: {type(exc).__name__}: {exc}", flush=True)
             sg, atr, close = signals(b)
             if not sg or not atr > 0 or (STOP_ATR * atr) / close < MIN_SP: continue
             sides = {s for s, _ in sg}
