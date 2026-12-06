@@ -1,0 +1,217 @@
+"""READ-ONLY. УСІ СИГНАЛИ РАЗОМ НА ІСТОРІЇ З НОВИМИ ПРАВИЛАМИ (06.12.2026, власниця: «візьми всі мої сигнали з урахуванням нових можливостей і прорахуй на всій історії:
+скільки заробили б, яка просадка — з днями, рівнями, відскоками, режимом ринку»). Записано ДО запуску. ГІПОТЕЗИ; ризик $10 на сигнал; витрати 0,10% + 0,05% (+0,05% на стопах).
+СИГНАЛИ: СВІНГ (swmfe_trades, перераховано на годинних; LONG RSI2 у боковику BTC → перевернутий SHORT, як живий Офіс) · ВІДСКОК (живі правила, bounce_feat_wide) ·
+  ІНТРАДЕЙ (12 монет, 2024–2026, лише ті, що надсилаються: без «BTC за добу проти > 2%» і без пачок) · ПОВТОР (правило office_td/repeat.py: СВІНГ SHORT ≥5R, 0,618, повернення ≤3 дн,
+  стоп +0,25, ціль пів шляху, до 60 дн).
+НАБОРИ ПРАВИЛ (кожен додає одне до попереднього):
+  S0 «як було до 06.12»: СВІНГ (з перевернутим) + ВІДСКОК + ІНТРАДЕЙ.
+  S1 + ПОВТОР без п'ятниці (як зараз у коді).
+  S2 + СВІНГ лише ср–пт (перевернутий завжди) — журнал DO.
+  S3 + ІНТРАДЕЙ без двох підтверджених кишень (монета за 24 год уже +2,1…4,0% у бік угоди; BTC за 4 год проти > 0,3%) — журнал DO.
+  S4 + не більше 20 відкритих угод в один бік.
+  S5 + ПОВТОР не на бичачому ринку (BTC вище 200-денної і не боковик).
+Два періоди: 2022-02…2026-11 (без ІНТРАДЕЮ — історії немає) і 2024-01…2026-11 (усі чотири). Показуємо: угод/міс, $ на угоду, виграшних %, усього, найбільше падіння (закриті угоди),
+  найгірший місяць, мінусових місяців %, по роках; окремо внесок кожного сигналу.
+Використання: all_lab.py SW_TRADES BOUNCE_FEAT_WIDE TD_SIG CANDLES_15M_DIR"""
+import io, os, sys, zipfile, time, urllib.request, datetime as dt
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np, pandas as pd
+SW = pd.read_csv(sys.argv[1]); BNF = pd.read_csv(sys.argv[2]); TDS = pd.read_csv(sys.argv[3]); CD15 = sys.argv[4]; pr = lambda *a: print(*a, flush=True)
+FEE, SLP = 0.001, 0.0005; SYMS = sorted(set(SW.sym) | {"BTCUSDT"})
+
+
+def get(url):
+    for k in range(5):
+        try: return urllib.request.urlopen(url, timeout=60).read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404: return None
+            time.sleep(2 * (k + 1))
+        except Exception: time.sleep(2 * (k + 1))
+def kl(j):
+    s, ym = j; raw = get(f"https://data.binance.vision/data/futures/um/monthly/klines/{s}/1h/{s}-1h-{ym}.zip"); out = []
+    if raw:
+        for ln in zipfile.ZipFile(io.BytesIO(raw)).read(f"{s}-1h-{ym}.csv").decode().splitlines():
+            p = ln.split(",")
+            try: out.append((int(p[0]) // 1000, float(p[2]), float(p[3]), float(p[4])))
+            except Exception: pass
+    return s, out
+jobs = []
+for s in SYMS:
+    d = dt.date(2021, 9, 1)
+    while d <= dt.date(2026, 11, 1): jobs.append((s, d.strftime("%Y-%m"))); d = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+H1 = {}
+if os.environ.get("RF_FAKE"):
+    rg = np.random.default_rng(1); jobs = []
+    for s_ in SYMS:
+        n_ = 24 * 365 * 5 + 24 * 150; t_ = 1630454400 + 3600 * np.arange(n_); c_ = 100 * np.exp(np.cumsum(rg.normal(0, 0.007, n_))); H1[s_] = list(zip(t_, c_ * 1.003, c_ * 0.997, c_))
+with ThreadPoolExecutor(32) as ex:
+    for s, r in ex.map(kl, jobs): H1.setdefault(s, []).extend(r)
+H1 = {s: np.array(sorted(set(v))) for s, v in H1.items() if v}
+pr(f"годинні свічки: {len(H1)} монет")
+
+
+def walk(h, l, c, i0, n, side, e, sl, tp):
+    risk = abs(e - sl)
+    for j in range(i0, min(len(c), i0 + n)):
+        if (l[j] <= sl) if side > 0 else (h[j] >= sl): return -1.0, "sl"
+        if (h[j] >= tp) if side > 0 else (l[j] <= tp): return side * (tp - e) / risk, "tp"
+    j = min(len(c), i0 + n) - 1; return side * (c[j] - e) / risk, "time"
+cost = lambda how, rp: (FEE + SLP + (SLP if how == "sl" else 0.0)) / rp
+
+
+
+b = H1["BTCUSDT"]; BT, BCL = b[:, 0], b[:, 3]
+def btc_ch(ts, hrs):
+    i = int(np.searchsorted(BT, ts, side="right")) - 1
+    return np.nan if i < hrs else 100 * (BCL[i] / BCL[i - hrs] - 1)
+def rsi_at(c, i, n=14):
+    if i < n * 3: return np.nan
+    d = np.diff(c[i - n * 3:i + 1]); up = pd.Series(np.maximum(d, 0)).ewm(alpha=1 / n, adjust=False).mean().iloc[-1]; dn = pd.Series(np.maximum(-d, 0)).ewm(alpha=1 / n, adjust=False).mean().iloc[-1]
+    return 100 - 100 / (1 + up / dn) if dn > 0 else 100.0
+def feat(t, h, l, c, v, i, sd):
+    g = lambda k: sd * 100 * (c[i - 1] / c[i - 1 - k] - 1) if i - 1 - k >= 0 else np.nan
+    vh = v[max(0, i - 4):i].sum(); v24 = v[max(0, i - 96):i].sum() / 24 if i >= 96 else np.nan
+    return {"r1": g(4), "r4": g(16), "r24": g(96), "rsi": rsi_at(c, i - 1), "volx": vh / v24 if v24 and v24 > 0 else np.nan}
+# ---------- ІНТРАДЕЙ ----------
+trows = []
+for s, G in TDS.groupby("sym"):
+    try: d = pd.read_csv(f"{CD15}/{s}/15m.csv").drop_duplicates("open_time").sort_values("open_time")
+    except Exception: continue
+    t = d.open_time.to_numpy(float); h, l, c = (d[k].to_numpy(float) for k in ("high", "low", "close")); v = d["volume"].to_numpy(float) if "volume" in d else np.ones(len(c)); busy = 0.0
+    for q in G.sort_values("ts").itertuples(index=False):
+        if q.ts < busy: continue
+        i = int(np.searchsorted(t, q.ts))
+        if i >= len(t) - 2 or abs(t[i] - q.ts) > 900: continue
+        sd = int(q.side); risk = sd * (q.e - q.sl); rp = risk / q.e; tR = abs(q.tp - q.e) / risk
+        R, how = walk(h, l, c, i, 192, sd, q.e, q.sl, q.tp); Rr, hr = walk(h, l, c, i, 192, -sd, q.e, q.e + sd * risk, q.e - sd * tR * risk)
+        busy = t[min(len(t) - 1, i + 191)]
+        trows.append(dict(sym=s, side=sd, ts=q.ts, i=i, rp=rp, y=pd.Timestamp(q.ts, unit="s").year, u=10 * (R - cost(how, rp)), feat=feat(t, h, l, c, v, i, sd)))
+
+TD = pd.DataFrame(trows); F = pd.json_normalize(TD.feat); TD = pd.concat([TD.drop(columns="feat"), F], axis=1)
+TD["b4"] = [btc_ch(x, 4) for x in TD.ts]; TD["b24"] = [btc_ch(x, 24) for x in TD.ts]; TD["b4s"] = TD.side * TD.b4; TD["b24s"] = TD.side * TD.b24
+TD["hr"] = TD.groupby([TD.ts // 3600, TD.side]).sym.transform("size"); TD["btceth"] = TD.groupby([TD.ts // 3600, TD.side]).sym.transform(lambda x: int({"BTCUSDT", "ETHUSDT"} <= set(x)))
+SENT = TD[(TD.b24s > -2) & (TD.hr < 4) & (TD.btceth == 0)].copy()
+SENT["dow"] = pd.to_datetime(SENT.ts, unit="s").dt.day_of_week; SENT["blk"] = (pd.to_datetime(SENT.ts, unit="s").dt.hour // 4) * 4; SENT["stop"] = 100 * SENT.rp; SENT["sd"] = np.where(SENT.side > 0, "LONG", "SHORT")
+pr(f"ЧАСТИНА 1. ІНТРАДЕЙ: усього {len(TD)} угод (${TD.u.mean():+.2f}); надсилаються {len(SENT)} (${SENT.u.mean():+.2f}, виграшних {100*(SENT.u > 0).mean():.0f}%) · по роках " + " ".join(f"{y}:{SENT[SENT.y == y].u.mean():+.2f} ({(SENT.y == y).sum()})" for y in sorted(SENT.y.unique())))
+TD = TD.copy(); TD["pocket"] = ((TD.r24 > 2.1) & (TD.r24 <= 4.0)) | (TD.b4s < -0.3)
+SENT = TD[(TD.b24s > -2) & (TD.hr < 4) & (TD.btceth == 0)].copy()
+pr(f"ІНТРАДЕЙ: надсилаються {len(SENT)} (${SENT.u.mean():+.2f}); з них у двох кишенях {int(SENT.pocket.sum())} (${SENT[SENT.pocket].u.mean():+.2f}), решта ${SENT[~SENT.pocket].u.mean():+.2f}")
+
+# ---------- ЧАСТИНА 2 ----------
+# ---------- СВІНГ: перерахунок як є / перевернуто / лімітний вхід ----------
+SW["t_in"] = SW.ts + 14400; rows = []
+for s, G in SW.groupby("sym"):
+    if s not in H1: continue
+    a = H1[s]; t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+    for q in G.itertuples():
+        i = int(np.searchsorted(t, q.t_in))
+        if i < 1 or i + 2 >= len(t) or abs(t[i] - q.t_in) > 60: continue
+        sd = int(q.side); e = c[i - 1]; risk = e * q.risk_pct; sl = e - sd * risk; tp = e + sd * 6 * risk; rp = q.risk_pct
+        R, how = walk(h, l, c, i, 240, sd, e, sl, tp); Rr, hr = walk(h, l, c, i, 240, -sd, e, e + sd * risk, e - sd * 6 * risk)
+        lim = {}
+        for k in (0.25, 0.5):
+            L = e - sd * k * risk; fill = None
+            for j in range(i, min(len(c), i + 72)):
+                if (h[j] >= tp) if sd > 0 else (l[j] <= tp): break
+                if (l[j] <= L) if sd > 0 else (h[j] >= L): fill = j; break
+            if fill is None: lim[k] = np.nan; continue
+            r2 = (L - sl) * sd / L
+            if (l[fill] <= sl) if sd > 0 else (h[fill] >= sl): lim[k] = 10 * (-1.0 - cost("sl", r2)); continue
+            R2, h2 = walk(h, l, c, fill + 1, 240 - (fill - i), sd, L, sl, tp); lim[k] = 10 * (R2 - cost(h2, r2))
+        rows.append(dict(idx=q.Index, u=10 * (R - cost(how, rp)), ur=10 * (Rr - cost(hr, rp)), ul25=lim[0.25], ul50=lim[0.5], t_out=t[min(len(t) - 1, i + 239)] if how == "time" else np.nan))
+P = pd.DataFrame(rows).set_index("idx"); SW = SW.join(P, how="inner"); SW["uo"] = 10 * (SW.r - (SLP + np.where(SW.why == "SL", SLP, 0.0)) / SW.risk_pct)
+SW["t_out"] = SW.t_in + SW.hold * 14400; SW["d"] = (SW.t_in // 86400).astype(int) - 1
+pr(f"СВІНГ: {len(SW)} угод; перерахунок на годинних ${SW.u.mean():+.2f} на угоду (у файлі ${SW.uo.mean():+.2f}; кореляція {SW.u.corr(SW.uo):.2f})")
+
+
+BD = pd.Series(BCL, index=(BT // 86400).astype(int)).groupby(level=0).last()
+def flat30(d):
+    if (d - 30) not in BD.index or d not in BD.index: return False
+    c_ = BD.loc[d - 30:d].to_numpy(); ch = c_[-1] / c_[0] - 1; er = abs(np.log(c_[-1] / c_[0])) / max(1e-12, np.abs(np.diff(np.log(c_))).sum())
+    return abs(ch) < 0.08 or er < 0.15
+SW["flat"] = [flat30(int(d)) for d in SW.d]; fl = (SW.sig == "rsi2") & (SW.side > 0) & SW.flat
+SW["side_f"] = np.where(fl, -1, SW.side); SW["uf"] = np.where(fl, SW.ur, SW.u); SW["flip"] = fl; SW["dow"] = pd.to_datetime(SW.t_in, unit="s").dt.day_of_week
+A = pd.DataFrame({"src": "СВІНГ", "t_in": SW.t_in, "t_out": SW.t_out, "side": SW.side_f, "u": SW.uf, "flip": SW.flip, "dow": SW.dow})
+E = BNF[(BNF.K >= 1) & (BNF.F == 2) & (BNF["T"] == 1) & BNF.grp.isin(["S", "C"])]
+B = pd.DataFrame({"src": "ВІДСКОК", "t_in": E.tf, "t_out": E.te, "side": 1, "u": E.usd, "flip": False, "dow": pd.to_datetime(E.tf, unit="s").dt.day_of_week})
+# ---------- ПОВТОР ----------
+B4 = {}
+for s, a_ in H1.items():
+    g = pd.DataFrame(a_, columns=["t", "h", "l", "c"]); g["b"] = (g.t // 14400) * 14400
+    q_ = g.groupby("b").agg(h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index(); B4[s] = (q_.b.to_numpy(float), q_.h.to_numpy(), q_.l.to_numpy(), q_.c.to_numpy())
+def walk2(h, l, c, i0, n, sd, e, sl, tp):
+    risk = abs(e - sl)
+    for j in range(i0, min(len(c), i0 + n)):
+        if (l[j] <= sl) if sd > 0 else (h[j] >= sl): return -1.0, "sl", j
+        if (h[j] >= tp) if sd > 0 else (l[j] <= tp): return sd * (tp - e) / risk, "tp", j
+    j = min(len(c), i0 + n) - 1; return sd * (c[j] - e) / risk, "time", j
+BMA = BD.rolling(200, min_periods=150).mean()
+def regime3(ts):
+    d = int(ts // 86400) - 1
+    if d not in BD.index or pd.isna(BMA.get(d, np.nan)): return "—"
+    if flat30(d): return "боковик"
+    return "бик" if BD.loc[d] > BMA.loc[d] else "ведмідь"
+rp_rows = []; busy = {}
+SWo = pd.read_csv(sys.argv[1]).sort_values("ts")
+for r in SWo.itertuples():
+    if r.sym not in B4 or int(r.side) != -1: continue
+    t4, H4, L4, C4 = B4[r.sym]; i = int(np.searchsorted(t4, r.ts))
+    if i >= len(C4) - 10 or abs(t4[i] - r.ts) > 1 or busy.get(r.sym, -1) >= i: continue
+    sd = -1; e = C4[i]; R = e * r.risk_pct; sl0 = e + R; tp0 = e - 6 * R; end = min(len(C4) - 1, i + 60)
+    for j in range(i + 1, min(len(C4), i + 61)):
+        if H4[j] >= sl0 or L4[j] <= tp0: end = j; break
+    busy[r.sym] = end; m = e; jk = None
+    for j in range(i + 1, end + 1):
+        m = min(m, L4[j])
+        if (e - m) / R >= 5: jk = j; break
+    if jk is None: continue
+    jm, mm = jk, m
+    for j in range(jk + 1, end + 1):
+        if L4[j] < mm: mm, jm = L4[j], j
+    imp = e - mm; Z = mm + 0.618 * imp; jb = None; W1 = min(len(C4), jm + 361)
+    for j in range(jm + 1, W1):
+        if L4[j] < mm: break
+        if C4[j] > Z: jb = j; break
+    if jb is None: continue
+    for q in range(jb + 1, min(W1, jb + 19)):
+        if C4[q] < Z:
+            ent = C4[q]; slv = Z + 0.25 * imp; tpv = (ent + mm) / 2; rp = (slv - ent) / ent
+            if rp < 0.003: break
+            Rv, how, jx = walk2(H4, L4, C4, q + 1, 360, -1, ent, slv, tpv); tin = t4[q] + 14400
+            rp_rows.append(dict(src="ПОВТОР", t_in=tin, t_out=t4[jx] + 14400, side=-1, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin)))
+            break
+RPd = pd.DataFrame(rp_rows); pr(f"ПОВТОР: {len(RPd)} угод · ${RPd.u.mean():+.2f} · виграшних {100*(RPd.u > 0).mean():.0f}% · без п'ятниці {len(RPd[RPd.dow != 4])} (${RPd[RPd.dow != 4].u.mean():+.2f})")
+C_ = pd.DataFrame({"src": "ІНТРАДЕЙ", "t_in": SENT.ts, "t_out": SENT.ts + 48 * 3600, "side": SENT.side, "u": SENT.u, "flip": False, "dow": pd.to_datetime(SENT.ts, unit="s").dt.day_of_week, "pocket": SENT.pocket})
+ALL = pd.concat([A.assign(reg="", pocket=False), B.assign(reg="", pocket=False), RPd.assign(pocket=False), C_.assign(reg="")], ignore_index=True)
+ALL = ALL[(ALL.t_in >= A.t_in.min()) & (ALL.t_in <= A.t_in.max())].sort_values("t_in").reset_index(drop=True)
+pr("сигналів: " + " · ".join(f"{k} {v}" for k, v in ALL.src.value_counts().items()))
+
+
+def run(df, cap=None):
+    open_ = []; took = []; mx = {1: 0, -1: 0}
+    for r in df.itertuples():
+        open_ = [o for o in open_ if o[0] > r.t_in]; same = sum(1 for o in open_ if o[1] == r.side)
+        if cap is not None and same >= cap: continue
+        open_.append((r.t_out, r.side)); took.append(r.Index); mx[r.side] = max(mx[r.side], same + 1)
+    Z = df.loc[took].copy(); o = np.argsort(Z.t_out.to_numpy()); eq = np.cumsum(Z.u.to_numpy()[o]); dd = (eq - np.maximum.accumulate(eq)).min()
+    mo = Z.u.groupby(pd.to_datetime(Z.t_out, unit="s").dt.to_period("M")).sum(); months = (df.t_in.max() - df.t_in.min()) / 86400 / 30.44
+    yr = Z.u.groupby(pd.to_datetime(Z.t_out, unit="s").dt.year).sum()
+    return dict(n=len(Z), nm=len(Z) / months, per=Z.u.mean(), win=100 * (Z.u > 0).mean(), tot=Z.u.sum(), dd=dd, worst=mo.min(), neg=100 * (mo < 0).mean(), mx=max(mx.values()),
+                yr=" ".join(f"{y}:{v:+,.0f}" for y, v in yr.items()).replace(",", " "), by=" · ".join(f"{k} {len(g)} угод ${g.u.sum():+,.0f}" for k, g in Z.groupby("src")).replace(",", " "))
+fmt = lambda s: (f"угод {s['n']} ({s['nm']:.0f}/міс) · ${s['per']:+.2f}/угоду · виграшних {s['win']:.0f}% · УСЬОГО ${s['tot']:+,.0f} · ПАДІННЯ ${s['dd']:,.0f} · прибуток/падіння {s['tot']/abs(s['dd']):.1f}"
+                 f" · найгірший місяць ${s['worst']:+,.0f} · мінусових міс. {s['neg']:.0f}% · одночасно в один бік до {s['mx']}\n      по роках {s['yr']}\n      внесок: {s['by']}").replace(",", " ")
+def sets(D):
+    S0 = D[D.src != "ПОВТОР"]
+    S1 = D[(D.src != "ПОВТОР") | (D.dow != 4)]
+    S2 = S1[(S1.src != "СВІНГ") | S1.flip | S1.dow.isin([2, 3, 4])]
+    S3 = S2[~((S2.src == "ІНТРАДЕЙ") & S2.pocket.astype(bool))]
+    S5 = S3[~((S3.src == "ПОВТОР") & (S3.reg == "бик"))]
+    return [("S0 як було до 06.12", S0, None), ("S1 + ПОВТОР без п'ятниці", S1, None), ("S2 + СВІНГ лише ср–пт", S2, None), ("S3 + ІНТРАДЕЙ без двох кишень", S3, None),
+            ("S4 + не більше 20 в один бік", S3, 20), ("S5 + ПОВТОР не на бичачому ринку", S5, 20)]
+for lab, lo in (("2022-02…2026-11 (СВІНГ, ВІДСКОК, ПОВТОР; ІНТРАДЕЮ на цій історії немає)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    pr(f"\n=== {lab} ===")
+    for nm, df, cap in sets(D.reset_index(drop=True)):
+        pr(f"  {nm}: {fmt(run(df.reset_index(drop=True), cap=cap))}")
+pr("\nОКРЕМО ПОВТОР за режимом і днем: " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f}" for k, g in RPd.groupby("reg")) + " | " + " · ".join(f"{['пн','вт','ср','чт','пт','сб','нд'][k]} {len(g)} ${g.u.mean():+.2f}" for k, g in RPd.groupby("dow")))
