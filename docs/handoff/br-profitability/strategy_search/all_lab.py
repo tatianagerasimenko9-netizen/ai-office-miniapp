@@ -715,3 +715,27 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
                   ("R3 сходинки в обидва боки", r3), ("R1 + R2", r1 | r2)):
         d_ = best[~m]; late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
         pr(f"    {nm} (прибрано {int(m.sum())}): {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f} · 3 найгірші місяці: ".replace(",", " ") + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
+
+# ---------- УСЕ РАЗОМ: прибуток, падіння і скільки угод на день (06.12.2026, власниця: «з урахуванням усього, і як вплине на кількість угод у день») ----------
+pr("\n=== УСЕ РАЗОМ: ЗНАХІДКИ ДНЯ ПО КРОКАХ ($10 на угоду) ===")
+def fmt3(d_, days):
+    o = d_.sort_values("t_out"); e = o.u.cumsum().to_numpy(); dd = (e - np.maximum.accumulate(e)).min(); mo = o.u.groupby(pd.to_datetime(o.t_out, unit="s").dt.to_period("M")).sum()
+    perday = o.groupby(pd.to_datetime(o.t_in, unit="s").dt.date).size()
+    late = o[o.t_in >= pd.Timestamp("2025-01-01").timestamp()].u.sum()
+    return (f"УСЬОГО ${o.u.sum():+,.0f} · падіння ${dd:,.0f} · найгірший місяць ${mo.min():+,.0f} · місяців у плюсі {100*(mo > 0).mean():.0f}% · угод {len(o)} · "
+            f"на день у середньому {len(o)/days:.1f} · у день з сигналами {perday.mean():.1f} · найбільше за день {perday.max()} · лише 2025–26 ${late:+,.0f}").replace(",", " ")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; bb = BB[(BB.t_in >= D.t_in.min()) & (BB.t_in <= D.t_in.max())]
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); k1 = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    k2 = pd.concat([k1, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)
+    k3 = pd.concat([k2, bb], ignore_index=True).reset_index(drop=True)
+    st3, p1 = tagsig(k3); sd_ = k3.side.to_numpy(); nontd = (k3.src != "ІНТРАДЕЙ").to_numpy()
+    k4 = k3[~((st3 == "тиск угору") & (sd_ < 0))]; k5 = k3[~(((st3 == "тиск угору") & (sd_ < 0)) | ((p1 == "біля дна") & nontd))]
+    pr(f"  {lab} ({days:.0f} днів):")
+    for nm, d_ in (("0. як зараз (S3b)", base), ("1. + без болінджера в боковику", k1), ("2. + BOXF", k2), ("3. + великий прямокутник", k3),
+                   ("4. + без SHORT при «сходинках угору»", k4), ("5. + без СВІНГ/ВІДСКОК біля дна коридору BTC", k5)):
+        pr(f"    {nm}: {fmt3(d_, days)}")
