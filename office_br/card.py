@@ -99,6 +99,11 @@ def cluster_line(row: Dict[str, Any]) -> str | None:
 
 def warn_line(row: Dict[str, Any]) -> str | None:
     """Попередження: «Слабкий сигнал» (ГІПОТЕЗА, історія 2024-2026; hyp['warn']) або «Обережно» (hyp['caution'] — напр. акції в СВІНГу: історії лише ~10 міс.). Немає — рядка немає."""
+    try:                                                                              # RULES_V2 (07.12.2026, власниця): на картці без пояснень — «слабкий сигнал» лише в апці
+        import office_marks as _mkw
+        if _mkw.rules_v2(): return None
+    except Exception:  # noqa: BLE001
+        pass
     h = _td_hyp(row)
     w = [str(x) for x in (h.get("warn") or []) if x]
     c = [str(x) for x in (h.get("caution") or []) if x]
