@@ -14,6 +14,12 @@ def enabled() -> bool:
     return os.getenv("SIGNAL_MARKS", "1").strip().lower() in ("1", "true", "yes", "on")
 
 
+def rules_v2() -> bool:
+    """Набір правил і вигляд карток, погоджений власницею 06.12.2026 (журнал DU–DX): сигнали «пропустити» НЕ надсилаються (тихий запис), на картці без пояснень —
+    вхід/стоп/тейк, ⭐ TOP, пачка СВІНГу і рядок «як тримати». Вмикач RULES_V2 (типово 0 — доки власниця не погодить вигляд)."""
+    return os.getenv("RULES_V2", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
 def ai_marks(snap: Dict[str, Any]) -> List[str]:
     """Позначки AI Office: LONG при падінні BTC (дн. режим), лондонська сесія. Кожна — окремий пункт."""
     if not enabled():

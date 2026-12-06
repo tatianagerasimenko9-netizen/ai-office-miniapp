@@ -177,12 +177,22 @@ def mute_reason(row: dict, hyp: dict) -> Optional[str]:
         if vd and vd[0] == "skip" and on("TD_MUTE_PACK"): return "PACK"
     except Exception:  # noqa: BLE001
         pass
-    return "CROWD" if crowd_mute(row["direction"], hyp.get("ls")) else None
+    if crowd_mute(row["direction"], hyp.get("ls")): return "CROWD"
+    try:                                                                              # RULES_V2 (журнал DO/DV): дві підтверджені «кишені» — не надсилати
+        import office_marks as _mk2
+        if _mk2.rules_v2() and on("TD_MUTE_POCKET"):
+            sd = 1 if row["direction"] == "LONG" else -1
+            if hyp.get("coin24") is not None and 2.1 < sd * float(hyp["coin24"]) <= 4.0: return "POCKET"
+            if hyp.get("btc4") is not None and sd * float(hyp["btc4"]) < -0.3: return "POCKET"
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
 MUTE_WHY = {"BTC": "НЕ НАДІСЛАНО — біткоїн за добу проти нас більш ніж на 2%",
             "PACK": "НЕ НАДІСЛАНО — прийшло багато монет одразу, весь ринок смикнувся",
-            "CROWD": "НЕ НАДІСЛАНО — натовп уже дуже в наш бік, ціна часто розвертається"}
+            "CROWD": "НЕ НАДІСЛАНО — натовп уже дуже в наш бік, ціна часто розвертається",
+            "POCKET": "НЕ НАДІСЛАНО — монета за добу вже пройшла +2…4% у наш бік або біткоїн за 4 год проти нас (на історії −$2,73 на угоду)"}
 
 
 def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[float] = None) -> Optional[str]:

@@ -128,7 +128,7 @@ def flip_shadow(db: str, sym: str, side: int, why_keys: List[str], bar_open: flo
     return sid
 
 
-def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False, btc24: Optional[float] = None, flip: bool = False) -> Optional[str]:
+def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, entry: float, atr: float, now: float, hot: bool = False, btc24: Optional[float] = None, flip: bool = False, pack: Optional[Dict[str, int]] = None) -> Optional[str]:
     from office_bridge import _execute, _fetchone
     direction = "LONG" if side > 0 else "SHORT"; sid = f"SW|{sym}|{direction}|{int(bar_open)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
@@ -140,6 +140,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
     hyp = {"strategy": "SW_TEST", "rules": why_keys, "why": why, "hold": "до 10 діб", "tf_s": PER, "stop_atr": STOP_ATR, "tp_r": TP_R, "atr": atr, "model": "SWING_H4_TREND"}
     if flip:
         hyp.update({"flip": FLIP_WHY, "why": "Перевернуто: сигнал був LONG «RSI(2) повернення», біткоїн 30 днів іде боком.", "sub": "4 год · до 10 діб · ПЕРЕВЕРНУТО"})
+    if pack: hyp["pack"] = pack                                                              # пачка СВІНГу: номер і скільки в один бік (журнал DV)
     if sym in CAUTION: hyp["caution"] = [CAUTION[sym]]
     if btc24 is not None: hyp["btc24"] = round(float(btc24), 2)                               # BTC за добу до сигналу, % (журнал CJ, розділ G) — лише для рядка-підказки на картці
     try:
@@ -175,7 +176,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
 def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
     """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
     from office_bridge import _execute, _fetchall
-    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L') AND symbol = ? AND status = 'OPEN'", (sym,)):
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON') AND symbol = ? AND status = 'OPEN'", (sym,)):
         sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
         if risk <= 0: continue
         for i in idx:
@@ -185,10 +186,58 @@ def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
         if res: _execute(db, "UPDATE sw_shadow SET status = ?, r = ?, exit_px = ?, exit_ts = ? WHERE sid = ?", (res[0], float(res[1]), float(res[2]), float(res[3]) + PER, sid))
 
 
+PACK_N = int(os.getenv("SW_PACK_N", "10"))
+PACK_DDL = "CREATE TABLE IF NOT EXISTS sw_pack (bar_ts REAL NOT NULL, side INTEGER NOT NULL, n INTEGER, no INTEGER, PRIMARY KEY (bar_ts, side))"
+
+
+def _pack_no(db: str, bar_ts: float, side: int, n: int) -> int:
+    """Номер пачки СВІНГу (10+ в один бік на одному барі): 1, 2, 3… — щоб на картках було видно, які сигнали з однієї пачки."""
+    from office_bridge import _execute, _fetchone
+    _execute(db, PACK_DDL, ())
+    r = _fetchone(db, "SELECT no FROM sw_pack WHERE bar_ts = ? AND side = ?", (float(bar_ts), int(side)))
+    if r: return int(r[0])
+    m = _fetchone(db, "SELECT COALESCE(MAX(no), 0) + 1 FROM sw_pack", ()); no = int(m[0]) if m else 1
+    _execute(db, "INSERT INTO sw_pack(bar_ts, side, n, no) VALUES (?,?,?,?) ON CONFLICT DO NOTHING", (float(bar_ts), int(side), int(n), no))
+    return no
+
+
+def _shadow_mute(db: str, kind: str, c: Dict[str, Any], now: float) -> None:
+    from office_bridge import _execute
+    from office_td import shadow_wave as _sw
+    _execute(db, _sw.DDL, ()); sd = c["side"]; risk = STOP_ATR * c["atr"]; e = c["close"]
+    sid = f"SW|{c['sym']}|{'LONG' if sd > 0 else 'SHORT'}|{int(c['bar_open'])}"
+    _execute(db, "INSERT INTO sw_shadow(sid, kind, symbol, direction, bar_ts, entry, sl, tp, created_ts) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+             (sid, kind, c["sym"], "LONG" if sd > 0 else "SHORT", c["bar_open"], e, e - sd * risk, e + sd * TP_R * risk, now))
+    print(f"[swing] {c['sym']} {'LONG' if sd > 0 else 'SHORT'}: {kind} — не надіслано, тихий запис", flush=True)
+
+
+def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable) -> int:
+    """Рішення власниці 06.12.2026 (RULES_V2, журнал DU–DV): СВІНГ надсилаємо в ср–пт (UTC, день закриття бару); у пн/вт/сб/нд — лише якщо на цьому барі 10+ СВІНГів в один бік (пачка);
+    перевернутий СВІНГ — будь-коли, крім понеділка. Решта — тихий запис (sw_shadow: SW_DAY / SW_FLIP_MON). Без RULES_V2 — як було: надсилаємо всі."""
+    from collections import Counter
+    try:
+        import office_marks as _mk; v2 = _mk.rules_v2()
+    except Exception:  # noqa: BLE001
+        v2 = False
+    cnt = Counter(c["side"] for c in cands); made = 0
+    for c in cands:
+        try:
+            k = cnt[c["side"]]; pack = None
+            if v2 and k >= PACK_N: pack = {"no": _pack_no(db, c["bar_open"], c["side"], k), "n": k}
+            if v2:
+                if c["flip"] and time.gmtime(now).tm_wday == 0: _shadow_mute(db, "SW_FLIP_MON", c, now); continue
+                if not c["flip"] and time.gmtime(c["bar_open"] + PER).tm_wday not in (2, 3, 4) and k < PACK_N: _shadow_mute(db, "SW_DAY", c, now); continue
+            sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack)
+            if sid: made += 1; print(f"[sw] СИГНАЛ {sid} entry={c['close']:.6g} atr={c['atr']:.6g} правила={c['keys']}" + (f" пачка №{pack['no']} ({k})" if pack else ""), flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[sw] decide {c.get('sym')}: {type(exc).__name__}: {exc}", flush=True)
+    return made
+
+
 def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple = SYMBOLS) -> int:
     """Один прохід після закриття 4-годинного бару. Повертає кількість нових сигналів, -1 — дані недоступні (повтор у цю ж годину)."""
     from office_br import store
-    store.init(db); now = time.time() if now is None else now; n = 0; seen = 0; btc24: list = []; flat: list = []
+    store.init(db); now = time.time() if now is None else now; n = 0; seen = 0; btc24: list = []; flat: list = []; cands: list = []
     def _flat() -> Optional[bool]:
         if not flat:
             try:
@@ -248,10 +297,10 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
             except Exception as exc:  # noqa: BLE001
                 print(f"[swing] flip {sym}: {type(exc).__name__}: {exc}", flush=True)
             if flip: side, hot = -1, False                                                   # ПЕРЕВЕРНУТИЙ СВІНГ: SHORT замість LONG (журнал DI)
-            sid = record(db, sym, side, keys, bar_open, close, atr, now, hot=hot, btc24=(None if sym == "BTCUSDT" else _btc24()), flip=flip)
-            if sid: n += 1; print(f"[sw] СИГНАЛ {sid} entry={close:.6g} atr={atr:.6g} правила={[k for _, k in sg]}", flush=True)
+            cands.append(dict(sym=sym, side=side, keys=keys, bar_open=bar_open, close=close, atr=atr, hot=hot, flip=flip))
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
+    n += _decide(db, cands, now, _btc24)
     if seen == 0: return -1
     print(f"[sw] H4-скан: перевірено {seen} із {len(symbols)} монет; нових сигналів {n}", flush=True)
     return n
