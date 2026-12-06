@@ -55,3 +55,16 @@ os.environ["RULES_V2"] = "1"; mk._STEPS.update({"day": int(time.time() // 86400)
 assert mute_reason({"sig_id": "TD|X|LONG|1", "symbol": "XUSDT", "direction": "LONG", "created_ts": time.time()}, {"warn": ["немає близького рівня"]}) == "WEAK"
 assert mute_reason({"sig_id": "TD|X|LONG|1", "symbol": "XUSDT", "direction": "LONG", "created_ts": time.time()}, {"warn": []}) is None
 print("OK weak")
+# R7 / R9 (згода власниці 07.12.2026), ПРЯМОКУТНИК лише LONG, позначка великої коробки
+os.environ["RULES_V2"] = "1"; dnow = int(time.time() // 86400)
+mk._STEPS.update({"day": dnow, "v": ""}); mk._TREND.update({"day": dnow, "v": {"c20": -0.2, "rally": False}})
+assert mk.block_reason("SHORT") == "LATE" and mk.block_reason("LONG") is None
+mk._TREND.update({"v": {"c20": 0.01, "rally": True}}); assert mk.block_reason("LONG") == "RALLY" and mk.block_reason("SHORT") is None
+mk._TREND.update({"v": {"c20": 0.0, "rally": False}})
+mk._STEPS.update({"day": int(now // 86400), "v": ""}); mk._TREND.update({"day": int(now // 86400)})
+sid5 = boxes._insert(db, "PR", "SOLUSDT", dict(s, side=-1, entry=100.0, sl=105.0, tp=80.0, level=101.0), now - 86400, now, {"kind": "E1"})
+assert json.loads(_fetchall(db, "SELECT hyp_json FROM br_test_signal WHERE sig_id = ?", (sid5,))[0][0])["mute"] == "PR_SHORT"
+assert boxes.exit_up(h, l, c) and not boxes.exit_up(h[:-1], l[:-1], c[:-1])
+rb = dict(r, sig_id="SW|ADAUSDT|LONG|1", hyp_json=json.dumps({"bigbox": True}))
+assert "📦 Монета нещодавно пробила велику коробку вгору" in card.build_td_caption_html(rb)
+print("OK r7 r9")

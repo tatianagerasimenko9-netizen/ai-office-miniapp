@@ -483,3 +483,42 @@ def steps_block(direction: str, now: Optional[float] = None) -> bool:
     """Крок 4 (рішення власниці 07.12.2026): SHORT не надсилаємо, коли BTC у боковику робить «сходинки вгору». Вимкнути: STEPS_MUTE=0."""
     if direction != "SHORT" or not rules_v2() or os.getenv("STEPS_MUTE", "1").strip().lower() not in ("1", "true", "yes", "on"): return False
     return btc_steps(now) == "up"
+
+
+_TREND: Dict[str, Any] = {"day": -1, "v": None}
+
+
+def btc_trend(now: Optional[float] = None, fetch=None) -> Optional[Dict[str, Any]]:
+    """BTC на останньому закритому дні (журнал EF, all_lab v16/v18/v19): c20 — зміна за 20 днів; rally — MA20 росте (проти 5 днів тому), а ціна під MA50. Кеш на добу."""
+    now = time.time() if now is None else now; day = int(now // 86400)
+    if _TREND["day"] == day: return _TREND["v"]
+    v = None
+    try:
+        if fetch is None:
+            from office_market_data import fetch_candles_futures as fetch
+        r = fetch("BTCUSDT", "1d", 80, closed_only=True)
+        if isinstance(r, list) and len(r) >= 60:
+            c = [float(x["close"]) for x in r]
+            ma = lambda n, k=0: sum(c[len(c) - n - k:len(c) - k]) / n
+            v = {"c20": c[-1] / c[-21] - 1.0, "rally": ma(20) > ma(20, 5) and c[-1] < ma(50)}
+    except Exception:  # noqa: BLE001
+        v = None
+    if v is not None: _TREND.update({"day": day, "v": v})
+    return v
+
+
+BLOCK_WHY = {"STEPS": STEPS_WHY,
+             "LATE": "НЕ НАДІСЛАНО — біткоїн за 20 днів уже впав на 15%+: SHORT запізнілий. На історії −$3,74 (2022–24) і −$1,13 (2025–26) на угоду.",
+             "RALLY": "НЕ НАДІСЛАНО — біткоїн під MA50, а MA20 повертає вгору: відскок усередині падіння, LONG часто вибиває. На історії −$2,66 на угоду (мінус в обох періодах)."}
+
+
+def block_reason(direction: str, now: Optional[float] = None) -> Optional[str]:
+    """Тихий запис замість надсилання (RULES_V2): STEPS (крок 4), LATE (R7, згода 07.12.2026), RALLY (R9, згода 07.12.2026). Вимикачі: STEPS_MUTE, R7_MUTE, R9_MUTE."""
+    if not rules_v2(): return None
+    on = lambda k: os.getenv(k, "1").strip().lower() in ("1", "true", "yes", "on")
+    if direction == "SHORT" and steps_block("SHORT", now): return "STEPS"
+    t = btc_trend(now)
+    if t:
+        if direction == "SHORT" and on("R7_MUTE") and t["c20"] <= -0.15: return "LATE"
+        if direction == "LONG" and on("R9_MUTE") and t["rally"]: return "RALLY"
+    return None

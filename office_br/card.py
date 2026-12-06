@@ -226,6 +226,7 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
         L.append("💪 На історії 70% таких угод у плюсі")
+    if pfx == "SW" and hy.get("bigbox") and d == "LONG": L.append("📦 Монета нещодавно пробила велику коробку вгору")
     if pfx == "TR": L.append("🔀 Очікується: хибний винос " + ("униз → рух угору" if d == "LONG" else "угору → рух униз"))
     if pfx == "PR": L.append("📦 Очікується: " + (("вихід з коробки " if hy.get("kind") != "E2" else "після повернення до рівня — рух ") + ("угору" if d == "LONG" else "униз")))
     L.append("⏱ тримати " + html.escape(HOLD_V2.get(pfx, hold_text(row))))
