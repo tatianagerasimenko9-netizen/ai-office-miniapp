@@ -247,3 +247,102 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
             eq, dd, wm = compound(df, C0, mode, pct)
             m_ = lambda x, sg="": format(x, sg + ",.0f").replace(",", " ")
             pr(f"    капітал ${m_(C0)} · {nm}: кінець ${m_(eq)} (прибуток ${m_(eq - C0, '+')}, {100*(eq / C0 - 1):+.0f}%) · найбільша просадка {dd:.0f}% · найгірший місяць ${m_(wm, '+')}")
+
+# ---------- ЯК ВИГЛЯДАЄ ПАДІННЯ РАХУНКУ (06.12.2026, власниця: «найгірше тимчасове падіння — це як? за день, тиждень, місяць? до чого себе готувати») ----------
+pr("\n=== ПАДІННЯ РАХУНКУ: набір S3b, $10 на угоду (за закритими угодами) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    df = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].sort_values("t_out")
+    s = pd.Series(df.u.to_numpy(), index=pd.to_datetime(df.t_out.to_numpy(), unit="s")); eq = s.cumsum(); pk = eq.cummax(); dd = eq - pk
+    eps = []; i = 0; vals = dd.to_numpy(); idx = dd.index
+    while i < len(vals):
+        if vals[i] < 0:
+            j = i
+            while j < len(vals) and vals[j] < 0: j += 1
+            seg = vals[i:j]; k = i + int(np.argmin(seg)); st = idx[i - 1] if i > 0 else idx[i]
+            eps.append((seg.min(), st, idx[k], idx[j] if j < len(vals) else None)); i = j
+        else: i += 1
+    eps.sort(key=lambda x: x[0])
+    f = lambda d: d.strftime("%d.%m.%Y") if d is not None else "ще не повернулось"
+    pr(f"  {lab}:")
+    for depth, st, bot, rec in eps[:5]:
+        pr((f"    падіння ${depth:,.0f}: почалось {f(st)}, найнижче {f(bot)} (через {(bot - st).days} дн), повернулось до попереднього максимуму {f(rec)}" + (f" (ще через {(rec - bot).days} дн)" if rec is not None else "")).replace(",", " "))
+    day = s.groupby(s.index.date).sum(); wk = s.resample("W").sum(); mo = s.resample("ME").sum()
+    pr(f"    найгірший день ${day.min():+,.0f} ({day.idxmin()}) · найгірший тиждень ${wk.min():+,.0f} ({wk.idxmin().date()}) · найгірший місяць ${mo.min():+,.0f} ({mo.idxmin().strftime('%m.%Y')})".replace(",", " "))
+    pr(f"    днів у плюсі {100*(day > 0).mean():.0f}% · тижнів у плюсі {100*(wk > 0).mean():.0f}% · місяців у плюсі {100*(mo > 0).mean():.0f}% · падінь глибше $300: {sum(1 for e in eps if e[0] < -300)}, глибше $600: {sum(1 for e in eps if e[0] < -600)}")
+    lose = (df.u.to_numpy() < 0); best = cur = 0
+    for x in lose: cur = cur + 1 if x else 0; best = max(best, cur)
+    pr(f"    найдовша серія стопів поспіль: {best} угод")
+
+# ---------- РОЗБІР ПАДІНЬ (06.12.2026, власниця: «які сигнали були — лонг чи шорт, з чим пов'язано: розворот, боковик?») ----------
+pr("\n=== РОЗБІР 5 НАЙБІЛЬШИХ ПАДІНЬ: що закривалось і що робив біткоїн (набір S3b, $10 на угоду) ===")
+def btc_at(ts):
+    i = int(np.searchsorted(BT, ts, side="right")) - 1; return BCL[max(i, 0)]
+for lab, lo in (("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp()), ("2022-02…2026-11 (без ІНТРАДЕЮ)", None)):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    df = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].sort_values("t_out").reset_index(drop=True)
+    eq = df.u.cumsum().to_numpy(); pk = np.maximum.accumulate(eq); dd = eq - pk; eps = []; i = 0
+    while i < len(dd):
+        if dd[i] < 0:
+            j = i
+            while j < len(dd) and dd[j] < 0: j += 1
+            k = i + int(np.argmin(dd[i:j])); eps.append((dd[k], i, k, j)); i = j
+        else: i += 1
+    eps.sort(key=lambda x: x[0])
+    pr(f"  {lab}:")
+    for depth, i0, k, j in eps[:5]:
+        t0, t1 = df.t_out.iloc[max(i0 - 1, 0)], df.t_out.iloc[k]; w = df[(df.t_out > t0) & (df.t_out <= t1)]
+        b0, b1 = btc_at(t0), btc_at(t1); days = pd.date_range(pd.Timestamp(t0, unit="s").normalize(), pd.Timestamp(t1, unit="s").normalize(), freq="D")
+        rg = pd.Series([regime3(d.timestamp() + 86400) for d in days]).value_counts(normalize=True)
+        pr(f"    ПАДІННЯ ${depth:,.0f} · {pd.Timestamp(t0, unit='s'):%d.%m.%Y} → {pd.Timestamp(t1, unit='s'):%d.%m.%Y} · біткоїн {b0:,.0f} → {b1:,.0f} ({100*(b1/b0-1):+.0f}%) · ринок: ".replace(",", " ")
+           + ", ".join(f"{k_} {100*v:.0f}% днів" for k_, v in rg.items()))
+        for (src, side), g in w.groupby(["src", "side"]):
+            pr(f"       {src} {'LONG' if side > 0 else 'SHORT'}: {len(g)} угод, ${g.u.sum():+,.0f}, у плюсі {100*(g.u > 0).mean():.0f}%".replace(",", " "))
+        bf = df[(df.t_out > t0 - 30 * 86400) & (df.t_out <= t0)]; af = df[(df.t_out > t1) & (df.t_out <= t1 + 30 * 86400)]
+        sh = lambda z: f"LONG {len(z[z.side > 0])} (${z[z.side > 0].u.sum():+,.0f}), SHORT {len(z[z.side < 0])} (${z[z.side < 0].u.sum():+,.0f})".replace(",", " ")
+        pr(f"       за 30 днів ДО: {sh(bf)} · за 30 днів ПІСЛЯ дна: {sh(af)}")
+
+# ---------- ЧИ МОЖНА ЗМЕНШИТИ ПАДІННЯ (06.12.2026, власниця: «використати це на свою перевагу») ----------
+# Записано ДО перегляду результатів цього блоку. Закономірності з розбору: падіння — коли BTC іде боком (57–83% днів), програють і LONG, і SHORT;
+# перед падінням один бік багато заробив (+$500…+$1 650 за 30 днів), потім той самий бік програє (розворот/пила).
+# Варіанти розміру (ризик $5 замість $10 для нових угод; угоди не пропускаємо): V1 BTC боком (правило Офісу) → $5 для СВІНГу (не перевернутого), ВІДСКОКУ, ІНТРАДЕЮ;
+# V2(X) за 30 днів угоди ЦЬОГО Ж боку вже заробили > $X → $5 (X = 300/500/800); V3 за 30 днів угоди цього ж боку < −$300 → $5; V4 увесь рахунок за 30 днів < −$300 → $5; V5 = V1 + V2(500).
+# Чесність: дивимось окремо 2022–24 і 2025–26; «КРАЩЕ» = падіння менше і прибуток/падіння вище в ОБОХ періодах.
+def sized(df, rule):
+    df = df.sort_values("t_in").reset_index(drop=True); cl = df.sort_values("t_out"); to = cl.t_out.to_numpy(); uu = cl.u.to_numpy(); sd_ = cl.side.to_numpy()
+    cs_all = np.r_[0, np.cumsum(uu)]; cs_l = np.r_[0, np.cumsum(np.where(sd_ > 0, uu, 0))]; cs_s = np.r_[0, np.cumsum(np.where(sd_ < 0, uu, 0))]
+    w = np.ones(len(df))
+    for i, r in enumerate(df.itertuples()):
+        a = np.searchsorted(to, r.t_in - 30 * 86400, side="right"); b = np.searchsorted(to, r.t_in, side="right")
+        side30 = (cs_l if r.side > 0 else cs_s)[b] - (cs_l if r.side > 0 else cs_s)[a]; all30 = cs_all[b] - cs_all[a]
+        flat = (r.src in ("СВІНГ", "ВІДСКОК", "ІНТРАДЕЙ")) and not r.flip and regime3(r.t_in) == "боковик"
+        half = False
+        if rule == "V1": half = flat
+        elif rule.startswith("V2"): half = side30 > float(rule[3:])
+        elif rule == "V3": half = side30 < -300
+        elif rule == "V4": half = all30 < -300
+        elif rule == "V5": half = flat or side30 > 500
+        w[i] = 0.5 if half else 1.0
+    out = df.copy(); out["u"] = df.u.to_numpy() * w; out["w"] = w; return out
+def stat(df):
+    if not len(df): return None
+    o = df.sort_values("t_out"); e = o.u.cumsum().to_numpy(); dd = (e - np.maximum.accumulate(e)).min(); mo = o.u.groupby(pd.to_datetime(o.t_out, unit="s").dt.to_period("M")).sum()
+    return dict(tot=o.u.sum(), dd=dd, ratio=o.u.sum() / abs(dd) if dd < 0 else np.inf, wm=mo.min(), half=100 * (1 - o.w.mean()) * 2 if "w" in o else 0)
+pr("\n=== ЧИ МОЖНА ЗМЕНШИТИ ПАДІННЯ: менший ризик ($5) у небезпечні періоди (набір S3b) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].copy(); base["w"] = 1.0
+    pr(f"  {lab}:")
+    rows_ = []
+    for rule in ("як є", "V1", "V2 300", "V2 500", "V2 800", "V3", "V4", "V5"):
+        z = base if rule == "як є" else sized(base, rule)
+        parts = {"усі роки": z, "2022–24": z[pd.to_datetime(z.t_in, unit="s").dt.year <= 2024], "2025–26": z[pd.to_datetime(z.t_in, unit="s").dt.year >= 2025]}
+        st = {k: stat(v) for k, v in parts.items()}; rows_.append((rule, st))
+    b0 = rows_[0][1]
+    for rule, st in rows_:
+        ok = rule != "як є" and all(st[k] and b0[k] and st[k]["dd"] > b0[k]["dd"] and st[k]["ratio"] > b0[k]["ratio"] for k in ("2022–24", "2025–26") if b0[k])
+        txt = " · ".join(f"{k}: ${v['tot']:+,.0f}, падіння ${v['dd']:,.0f}, приб/пад {v['ratio']:.1f}" for k, v in st.items() if v).replace(",", " ")
+        pr(f"    {rule:7s} (на $5 {st['усі роки']['half']:.0f}% угод) · гірший місяць ${st['усі роки']['wm']:+,.0f} · {txt}".replace(",", " ") + ("   <<< КРАЩЕ" if ok else ""))

@@ -92,6 +92,10 @@ def step(db: str, sym: str, b: Dict[str, np.ndarray], now: Optional[float] = Non
             row = _fetchone(db, "SELECT msg_id FROM br_test_signal WHERE sig_id = ?", (sw_sid,))
             if row and row[0] and int(row[0]) > 0: hyp["links"] = {f"СВІНГ №{int(sw_seq or 0)}": int(row[0])}      # посилання на картку СВІНГу в чаті
         except Exception: pass
+        try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
+            import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "SHORT", now)
+        except Exception:  # noqa: BLE001
+            pass
         _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                  (sid, seq, sym, "SHORT", d["level"], float(bar_open), d["bar_ts"] + PER, d["bar_ts"], d["entry"], d["sl"], json.dumps([{"p": d["tp"], "src": "RP"}]), json.dumps(hyp, ensure_ascii=False), now, "NEW"))
         print(f"[rp] СИГНАЛ {sid} №{seq} від {sw_sid}: entry={d['entry']:.6g} sl={d['sl']:.6g} tp={d['tp']:.6g} дно={d['bottom']:.6g} рівень={d['level']:.6g}", flush=True)

@@ -118,6 +118,10 @@ def signal(db: str, sym: str, b, f: int, e: float, sl: float, tp: float, k: int,
     if sw:
         hyp["opp"] = f"Шорт СВІНГ №{int(sw[0])} по {sym.replace('USDT', '')} не закривати — у нього свій стоп"
         if sw[1]: hyp["links"] = {f"СВІНГ №{int(sw[0])}": int(sw[1])}
+    try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
+        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "LONG", now)
+    except Exception:  # noqa: BLE001
+        pass
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, sym, "LONG", float(b["l"][f]), float(b["t"][f]), te, te - 900, e, sl, json.dumps([{"p": tp, "src": "BN"}]), json.dumps(hyp, ensure_ascii=False), now, "NEW"))
     print(f"[bnc] СИГНАЛ {sid} №{seq} entry={e:.6g} sl={sl:.6g} tp={tp:.6g} тестів={k} падіння={drop:.1f}%", flush=True)

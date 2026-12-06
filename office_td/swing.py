@@ -168,6 +168,10 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
         except Exception as exc:  # noqa: BLE001
             print(f"[swing] SW_REP shadow: {type(exc).__name__}: {exc}", flush=True)
         return None
+    try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
+        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, direction, now)
+    except Exception:  # noqa: BLE001
+        pass
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, sym, direction, entry, bar_open, bar_open + PER, bar_open, entry, sl, json.dumps([{"p": tp, "src": "SW"}]), json.dumps(hyp, default=str), now, "NEW"))
     return sid
