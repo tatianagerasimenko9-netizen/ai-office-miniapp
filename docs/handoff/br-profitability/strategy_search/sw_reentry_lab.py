@@ -10,6 +10,10 @@
   Одна угода на угоду СВІНГу; якщо кілька угод СВІНГу однієї монети перекриваються — береться перша (не дублювати).
   КОНТРОЛЬ: той самий напрям у випадковий 4-год бар того самого вікна з тими самими % стопу і цілі (зерно 7).
   «ПРАЦЮЄ» = плюс у кожному році з n ≥ 15, краще за контроль, і плюс окремо 2022–24 і 2025–26. Окремо SHORT / LONG, BTC/ETH/SOL.
+ДОПОВНЕННЯ v2 (записано ДО запуску v2, після v1: SHORT плюс лише 2025–26, LONG — 2023–24, тобто, ймовірно, залежить від режиму ринку):
+  РЕЖИМ = BTC на момент входу вище / нижче 200-денної середньої (класичний фільтр, ЗОВНІШНЄ). «ПРАЦЮЄ ЗА РЕЖИМОМ» = ті самі умови всередині режиму, що збігається з напрямком (SHORT+ведмідь, LONG+бик).
+  ЧАСТИНА 3. ТРИМАТИ СВІНГ ДОВШЕ: угода закрилась за часом (10 діб) з рухом ≥ K R і без тейку → замість закриття тримати ще до 30 днів зі стопом на вході (беззбиток) або на 0,786 відкату, тейк СВІНГу.
+  Різниця $ на угоду проти закриття на 10-й день (той самий ризик $10).
 Використання: sw_reentry_lab.py swmfe_trades.csv"""
 import io, os, sys, zipfile, time, urllib.request, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +54,12 @@ for s, v in H1.items():
     g = pd.DataFrame(sorted(set(v)), columns=["t", "h", "l", "c"]); g["b"] = (g.t // 14400) * 14400
     a = g.groupby("b").agg(h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index(); B4[s] = (a.b.to_numpy(float), a.h.to_numpy(), a.l.to_numpy(), a.c.to_numpy())
 pr(f"4-год свічки: {len(B4)} монет")
+_bt, _bh, _bl, _bc = B4["BTCUSDT"]; _dd = pd.Series(_bc, index=(_bt // 86400).astype(int)).groupby(level=0).last(); _sma = _dd.rolling(200, min_periods=150).mean()
+_reg = (_dd > _sma).astype(int) - (_dd <= _sma).astype(int); _reg[_sma.isna()] = 0
+def regime(ts):
+    d = int(ts // 86400) - 1; k = _reg.index.searchsorted(d, side="right") - 1
+    return int(_reg.iloc[k]) if k >= 0 else 0
+P3 = []
 cost = lambda how, rp: (FEE + SLP + (SLP if how == "sl" else 0.0)) / rp
 
 
@@ -89,6 +99,17 @@ for r in SW.itertuples():
                 stop_at = renew if renew is not None else j1 - 1; worst = max((sd * (m - adv(j)) for j in range(end + 1, stop_at + 1)), default=0.0)
                 row += [worst / abs(e - m) if e != m else 0.0]
         P1.append(row)
+        if how0 == "time":
+            Rc0 = sd * (C[end] - e) / R
+            for sn, slv in (("беззбиток", e), ("0,786 відкату", m - sd * 0.786 * abs(e - m))):
+                Rx, hx = walk(H, L, C, end + 1, 180, sd, e, e - sd * R, tp0) if False else (None, None)
+                # тримаємо далі: стоп slv, тейк tp0; результат у R від початкового ризику
+                res_ = None
+                for j in range(end + 1, min(len(C), end + 1 + 180)):
+                    if (L[j] <= slv) if sd > 0 else (H[j] >= slv): res_ = sd * (slv - e) / R; break
+                    if (H[j] >= tp0) if sd > 0 else (L[j] <= tp0): res_ = TPR; break
+                if res_ is None: res_ = sd * (C[min(len(C), end + 1 + 180) - 1] - e) / R
+                P3.append((r.sym, r.y, sd, mfe, sn, 10 * (res_ - Rc0), regime(t4[end])))
     # ЧАСТИНА 2: перезахід на відскоку
     for K in (3, 4, 5):
         m = e; jk = None
@@ -120,7 +141,7 @@ for r in SW.itertuples():
                                 Rv, how = walk(H, L, C, je + (0 if mode == "A" else 1), 180, sd, ent, slv, tpv)
                                 if mode == "A" and how == "sl" and ((L[je] <= slv) if sd > 0 else (H[je] >= slv)): pass
                                 jr = int(RNG.integers(jk + 1, W1)); ec = C[jr]; Rc, hc = walk(H, L, C, jr + 1, 180, sd, ec, ec * (1 - sd * rp), ec * (tpv / ent))
-                                T.append((r.sym, r.y, sd, K, f, mode, sn, tn, 10 * (Rv - cost(how, rp)), 10 * (Rc - cost(hc, rp)), how))
+                                T.append((r.sym, r.y, sd, K, f, mode, sn, tn, 10 * (Rv - cost(how, rp)), 10 * (Rc - cost(hc, rp)), how, regime(t4[je])))
                     done = True; break
             if done: pass
 P = pd.DataFrame(P1, columns=["s", "y", "sd", "mfe", "rn30", "tp30", "rn60", "tp60", "worst"])
@@ -131,7 +152,7 @@ for k in (3, 4, 5):
         if len(z) < 10: continue
         pr(f"  {nm}, дійшов до ≥{k}R: {len(z)} угод · оновили найкращу ціну за 30 дн {100*z.rn30.mean():.0f}%, за 60 дн {100*z.rn60.mean():.0f}% · дійшли до тейку за 30 дн {100*z.tp30.mean():.0f}%, за 60 дн {100*z.tp60.mean():.0f}%"
            f" · відкат до оновлення (частка імпульсу): медіана {z.worst.median():.2f}, 3 з 4 ≤ {z.worst.quantile(.75):.2f}, 9 з 10 ≤ {z.worst.quantile(.9):.2f}")
-X = pd.DataFrame(T, columns=["s", "y", "sd", "K", "f", "mode", "sn", "tn", "u", "uc", "how"])
+X = pd.DataFrame(T, columns=["s", "y", "sd", "K", "f", "mode", "sn", "tn", "u", "uc", "how", "rg"])
 pr(f"\nЧАСТИНА 2. ПЕРЕЗАХІД на відскоку ($ на угоду, ризик $10). Усього варіантів-угод: {len(X)}")
 res = []
 for key, z in X.groupby(["sd", "K", "f", "mode", "sn", "tn"]):
@@ -145,3 +166,33 @@ res.sort(key=lambda x: (-x[0], -x[1]))
 for ok, mu, (sd, K, f, mode, sn, tn), n, wr, ctl, a, b, bg, nb, ys, tot in res:
     pr(f"  {'SHORT' if sd < 0 else 'LONG '} ≥{K}R · відкат {f:.3f} · вхід {'лімітом' if mode == 'A' else 'після слабкості'} · {sn} · {tn}: {n} угод · ${mu:+.2f}/угоду (разом ${tot:+.0f}) · виграшних {100*wr:.0f}%"
        f" · навмання ${ctl:+.2f} · 2022–24 ${a:+.2f} / 2025–26 ${b:+.2f} · BTC/ETH/SOL ${bg:+.2f} ({nb}) · {ys}" + ("   <<< ПРАЦЮЄ" if ok else ""))
+
+
+def judge(z):
+    ys = [y for y in sorted(z.y.unique()) if (z.y == y).sum() >= 10]; by = [z[z.y == y].u.mean() for y in ys]
+    a, b = z[z.y <= 2024].u, z[z.y >= 2025].u
+    ok = len(ys) >= 3 and all(v > 0 for v in by) and z.u.mean() > z.uc.mean() and len(a) >= 10 and len(b) >= 10 and a.mean() > 0 and b.mean() > 0
+    return ok, ys, by, a.mean(), b.mean()
+pr("\nЧАСТИНА 2-РЕЖИМ. Перезахід лише коли режим BTC збігається з напрямком (SHORT — BTC нижче 200-денної, LONG — вище)")
+out = []
+for key, z in X[X.rg == X.sd].groupby(["sd", "K", "f", "mode", "sn", "tn"]):
+    if len(z) < 30: continue
+    ok, ys, by, a, b = judge(z); oth = X[(X.rg == -X.sd) & (X.sd == key[0]) & (X.K == key[1]) & (X.f == key[2]) & (X["mode"] == key[3]) & (X.sn == key[4]) & (X.tn == key[5])]
+    big = z[z.s.isin(["BTCUSDT", "ETHUSDT", "SOLUSDT"])]
+    out.append((ok, z.u.mean(), key, len(z), (z.u > 0).mean(), z.uc.mean(), a, b, oth.u.mean(), len(oth), big.u.mean() if len(big) else np.nan, len(big), " ".join(f"{y}:{v:+.2f}({(z.y == y).sum()})" for y, v in zip(ys, by))))
+out.sort(key=lambda x: (-x[0], -x[1]))
+for ok, mu, (sd, K, f, mode, sn, tn), n, wr, ctl, a, b, om, on, bg, nb, ys in out[:40]:
+    pr(f"  {'SHORT' if sd < 0 else 'LONG '} ≥{K}R · відкат {f:.3f} · {'лімітом' if mode == 'A' else 'після слабкості'} · {sn} · {tn}: {n} угод · ${mu:+.2f}/угоду · виграшних {100*wr:.0f}% · навмання ${ctl:+.2f}"
+       f" · 2022–24 ${a:+.2f} / 2025–26 ${b:+.2f} · проти режиму ${om:+.2f} ({on}) · BTC/ETH/SOL ${bg:+.2f} ({nb}) · {ys}" + ("   <<< ПРАЦЮЄ ЗА РЕЖИМОМ" if ok else ""))
+Q = pd.DataFrame(P3, columns=["s", "y", "sd", "mfe", "sn", "u", "rg"])
+pr("\nЧАСТИНА 3. ТРИМАТИ СВІНГ ДОВШЕ (до +30 днів) замість закриття на 10-й день — різниця $ на угоду")
+for k in (3, 4, 5):
+    for sd, nm in ((-1, "SHORT"), (1, "LONG")):
+        for sn in ("беззбиток", "0,786 відкату"):
+            for rgn, rgf in (("усі", None), ("режим за напрямком", sd)):
+                z = Q[(Q.mfe >= k) & (Q.sd == sd) & (Q.sn == sn)]
+                if rgf is not None: z = z[z.rg == rgf]
+                if len(z) < 15: continue
+                ys = [y for y in sorted(z.y.unique()) if (z.y == y).sum() >= 8]
+                pr(f"  {nm} ≥{k}R · стоп {sn} · {rgn}: {len(z)} угод · ${z.u.mean():+.2f}/угоду (краще у {100*(z.u > 0).mean():.0f}%) · BTC/ETH/SOL ${z[z.s.isin(['BTCUSDT','ETHUSDT','SOLUSDT'])].u.mean():+.2f}"
+                   f" · по роках " + " ".join(f"{y}:{z[z.y == y].u.mean():+.2f}({(z.y == y).sum()})" for y in ys))
