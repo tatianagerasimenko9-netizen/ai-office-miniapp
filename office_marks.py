@@ -500,7 +500,11 @@ def btc_trend(now: Optional[float] = None, fetch=None) -> Optional[Dict[str, Any
         if isinstance(r, list) and len(r) >= 60:
             c = [float(x["close"]) for x in r]
             ma = lambda n, k=0: sum(c[len(c) - n - k:len(c) - k]) / n
-            v = {"c20": c[-1] / c[-21] - 1.0, "rally": ma(20) > ma(20, 5) and c[-1] < ma(50)}
+            ag = al = 0.0
+            for i in range(1, len(c)):                                                        # RSI14 Вайлдера (як у all_lab v18)
+                d_ = c[i] - c[i - 1]; ag += (max(d_, 0.0) - ag) / 14.0; al += (max(-d_, 0.0) - al) / 14.0
+            rsi = 100.0 - 100.0 / (1.0 + ag / al) if al > 0 else 100.0
+            v = {"c20": c[-1] / c[-21] - 1.0, "rally": ma(20) > ma(20, 5) and c[-1] < ma(50), "rsi": rsi}
     except Exception:  # noqa: BLE001
         v = None
     if v is not None: _TREND.update({"day": day, "v": v})
@@ -509,16 +513,18 @@ def btc_trend(now: Optional[float] = None, fetch=None) -> Optional[Dict[str, Any
 
 BLOCK_WHY = {"STEPS": STEPS_WHY,
              "LATE": "НЕ НАДІСЛАНО — біткоїн за 20 днів уже впав на 15%+: SHORT запізнілий. На історії −$3,74 (2022–24) і −$1,13 (2025–26) на угоду.",
+             "BTCHOT": "НЕ НАДІСЛАНО — біткоїн перегрітий угору (RSI понад 70), але ще росте: SHORT вибиває. На історії −$7,20 (2022–24) і −$7,40 (2025–26) на угоду.",
              "RALLY": "НЕ НАДІСЛАНО — біткоїн під MA50, а MA20 повертає вгору: відскок усередині падіння, LONG часто вибиває. На історії −$2,66 на угоду (мінус в обох періодах)."}
 
 
 def block_reason(direction: str, now: Optional[float] = None) -> Optional[str]:
-    """Тихий запис замість надсилання (RULES_V2): STEPS (крок 4), LATE (R7, згода 07.12.2026), RALLY (R9, згода 07.12.2026). Вимикачі: STEPS_MUTE, R7_MUTE, R9_MUTE."""
+    """Тихий запис замість надсилання (RULES_V2): STEPS (крок 4), LATE (R7, згода 07.12.2026), BTCHOT (R8), RALLY (R9, згода 07.12.2026). Вимикачі: STEPS_MUTE, R7_MUTE, R9_MUTE."""
     if not rules_v2(): return None
     on = lambda k: os.getenv(k, "1").strip().lower() in ("1", "true", "yes", "on")
     if direction == "SHORT" and steps_block("SHORT", now): return "STEPS"
     t = btc_trend(now)
     if t:
         if direction == "SHORT" and on("R7_MUTE") and t["c20"] <= -0.15: return "LATE"
+        if direction == "SHORT" and on("R8_MUTE") and float(t.get("rsi") or 0) > 70: return "BTCHOT"
         if direction == "LONG" and on("R9_MUTE") and t["rally"]: return "RALLY"
     return None

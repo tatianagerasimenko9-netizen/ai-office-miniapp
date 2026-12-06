@@ -68,3 +68,6 @@ assert boxes.exit_up(h, l, c) and not boxes.exit_up(h[:-1], l[:-1], c[:-1])
 rb = dict(r, sig_id="SW|ADAUSDT|LONG|1", hyp_json=json.dumps({"bigbox": True}))
 assert "📦 Монета нещодавно пробила велику коробку вгору" in card.build_td_caption_html(rb)
 print("OK r7 r9")
+mk._TREND.update({"day": int(time.time() // 86400), "v": {"c20": 0.0, "rally": False, "rsi": 75.0}}); mk._STEPS.update({"day": int(time.time() // 86400), "v": ""})
+assert mk.block_reason("SHORT") == "BTCHOT" and mk.block_reason("LONG") is None
+print("OK r8")
