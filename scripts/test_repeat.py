@@ -47,4 +47,13 @@ hy = json.loads(r["hyp_json"]); assert hy["base"].startswith("SW|BTCUSDT|SHORT|"
 cap = card.build_td_caption_html(r); assert "ПОВТОР №1" in cap and "СВІНГ №91" in cap and "до 60 діб" in cap and "НОВИЙ" in cap, cap
 import office_lev as lev
 assert lev._strat(sid) == "ПОВТОР" and lev._hold_s(sid) == 60 * 86400.0
+# п'ятниця — тихо (mute), інші дні — ні
+fri = mk(); k = 0
+while __import__("time").gmtime(float(fri["t"][-1]) + PER).tm_wday != 4: fri["t"] = fri["t"] + PER; k += 1
+db2 = os.path.join(tempfile.mkdtemp(), "t2.db"); store.init(db2); b0 = float(fri["t"][10])
+_execute(db2, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status, msg_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         (f"SW|ETHUSDT|SHORT|{int(b0)}", 5, "ETHUSDT", "SHORT", 100.0, b0, b0 + PER, b0, 100.0, 106.0, "[]", "{}", b0 + PER, "SENT", 1))
+s2 = rp.step(db2, "ETHUSDT", fri, float(fri["t"][-1]) + PER + 30); hy2 = json.loads(_fetchall(db2, "SELECT hyp_json FROM br_test_signal WHERE sig_id = ?", (s2,))[0][0])
+assert hy2.get("mute") == "FRI", hy2
+assert "mute" not in hy or __import__("time").gmtime(float(b["t"][-1]) + PER).tm_wday == 4
 print("ok repeat"); print(cap)
