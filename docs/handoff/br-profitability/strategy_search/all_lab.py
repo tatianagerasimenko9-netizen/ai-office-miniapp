@@ -247,3 +247,30 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
             eq, dd, wm = compound(df, C0, mode, pct)
             m_ = lambda x, sg="": format(x, sg + ",.0f").replace(",", " ")
             pr(f"    капітал ${m_(C0)} · {nm}: кінець ${m_(eq)} (прибуток ${m_(eq - C0, '+')}, {100*(eq / C0 - 1):+.0f}%) · найбільша просадка {dd:.0f}% · найгірший місяць ${m_(wm, '+')}")
+
+# ---------- ЯК ВИГЛЯДАЄ ПАДІННЯ РАХУНКУ (06.12.2026, власниця: «найгірше тимчасове падіння — це як? за день, тиждень, місяць? до чого себе готувати») ----------
+pr("\n=== ПАДІННЯ РАХУНКУ: набір S3b, $10 на угоду (за закритими угодами) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    df = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].sort_values("t_out")
+    s = pd.Series(df.u.to_numpy(), index=pd.to_datetime(df.t_out.to_numpy(), unit="s")); eq = s.cumsum(); pk = eq.cummax(); dd = eq - pk
+    eps = []; i = 0; vals = dd.to_numpy(); idx = dd.index
+    while i < len(vals):
+        if vals[i] < 0:
+            j = i
+            while j < len(vals) and vals[j] < 0: j += 1
+            seg = vals[i:j]; k = i + int(np.argmin(seg)); st = idx[i - 1] if i > 0 else idx[i]
+            eps.append((seg.min(), st, idx[k], idx[j] if j < len(vals) else None)); i = j
+        else: i += 1
+    eps.sort(key=lambda x: x[0])
+    f = lambda d: d.strftime("%d.%m.%Y") if d is not None else "ще не повернулось"
+    pr(f"  {lab}:")
+    for depth, st, bot, rec in eps[:5]:
+        pr((f"    падіння ${depth:,.0f}: почалось {f(st)}, найнижче {f(bot)} (через {(bot - st).days} дн), повернулось до попереднього максимуму {f(rec)}" + (f" (ще через {(rec - bot).days} дн)" if rec is not None else "")).replace(",", " "))
+    day = s.groupby(s.index.date).sum(); wk = s.resample("W").sum(); mo = s.resample("ME").sum()
+    pr(f"    найгірший день ${day.min():+,.0f} ({day.idxmin()}) · найгірший тиждень ${wk.min():+,.0f} ({wk.idxmin().date()}) · найгірший місяць ${mo.min():+,.0f} ({mo.idxmin().strftime('%m.%Y')})".replace(",", " "))
+    pr(f"    днів у плюсі {100*(day > 0).mean():.0f}% · тижнів у плюсі {100*(wk > 0).mean():.0f}% · місяців у плюсі {100*(mo > 0).mean():.0f}% · падінь глибше $300: {sum(1 for e in eps if e[0] < -300)}, глибше $600: {sum(1 for e in eps if e[0] < -600)}")
+    lose = (df.u.to_numpy() < 0); best = cur = 0
+    for x in lose: cur = cur + 1 if x else 0; best = max(best, cur)
+    pr(f"    найдовша серія стопів поспіль: {best} угод")
