@@ -530,7 +530,9 @@ async def monitor(db: str, send: Callable, fetch: Callable, send_image: Callable
                         print(f"[br-live] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
                 # One operational alert per sustained coverage degradation,
                 # not a new trading signal, and one recovery notice.
-                if hard_ban > 0 or (scan_ok < len(symbols())):
+                if not br_scan():                                           # B&R-скан вимкнено (BR_SCAN=0) — «0/12 пар» не збій, тривогу не шлемо (06.12.2026)
+                    consecutive_partial = 0
+                elif hard_ban > 0 or (scan_ok < len(symbols())):
                     consecutive_partial += 1
                 else:
                     consecutive_partial = 0
