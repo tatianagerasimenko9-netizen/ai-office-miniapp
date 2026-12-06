@@ -65,6 +65,10 @@ def signal(db: str, sym: str, d: Dict[str, Any], now: float) -> Optional[str]:
             if _vd and _vd[0] == "skip": hyp["mute"] = "DAY"
     except Exception:  # noqa: BLE001
         pass
+    try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
+        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, direction, now)
+    except Exception:  # noqa: BLE001
+        pass
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
              (sid, seq, sym, direction, d["level"], d["bar_ts"], te, te - 900, d["entry"], d["sl"], json.dumps([{"p": d["tp"], "src": "IM"}]), json.dumps(hyp, ensure_ascii=False), now, "NEW"))
     print(f"[imp] СИГНАЛ {sid} №{seq} entry={d['entry']:.6g} sl={d['sl']:.6g} tp={d['tp']:.6g} швидкість={d['speed']:.1f} ATR", flush=True)

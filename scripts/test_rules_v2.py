@@ -34,3 +34,19 @@ assert mute_reason(td, {"btc24": 1.0, "btc4": 0.2, "coin24": 3.0}) == "POCKET" a
 assert mute_reason(td, {"btc24": 1.0, "btc4": 0.2, "coin24": 1.0}) is None
 os.environ["RULES_V2"] = "0"; assert "📦" not in card.build_td_caption_html(r) and mute_reason(td, {"btc24": 1.0, "btc4": 0.2, "coin24": 3.0}) is None
 print("ok rules v2"); print(cap); print(cb)
+# ризик $5 після −$300 у цей бік за 30 днів
+os.environ["RULES_V2"] = "1"
+import office_marks as mk
+from office_bridge import _execute
+db3 = os.path.join(tempfile.mkdtemp(), "t3.db"); store.init(db3); t0 = 1796500000.0
+for i in range(31):
+    sid = f"TD|C{i}USDT|SHORT|{i}"
+    _execute(db3, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status, msg_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             (sid, i + 1, f"C{i}USDT", "SHORT", 1, 1, 1, 1, 100.0, 101.0, json.dumps([{"p": 97.0}]), "{}", t0, "SL", 10 + i))
+    _execute(db3, "INSERT INTO br_test_event(sig_id, level, touched_ts, price, ts) VALUES (?,?,?,?,?)", (sid, "SL", t0 + 3600, 101.0, t0 + 3600))
+assert mk.side30_usd(db3, "SHORT", t0 + 86400) == -310 and mk.side30_usd(db3, "LONG", t0 + 86400) == 0
+h = {}; mk.apply_half_risk(db3, h, "SHORT", t0 + 86400); assert h == {"risk_usd": 5, "side30": -310}, h
+h2 = {}; mk.apply_half_risk(db3, h2, "LONG", t0 + 86400); assert h2 == {}
+r5 = dict(r, hyp_json=json.dumps({"risk_usd": 5, "side30": -310})); c5 = card.build_td_caption_html(r5)
+assert "Ризик $5, а не $10" in c5 and "−$310" in c5 and abs(card.td_size(r5) - card.td_size(r) / 2) < 1e-9, c5
+print("ok half risk")

@@ -418,3 +418,30 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
 
 
 VERDICT_ICON = {"top": "⭐⭐⭐", "stop": "⛔", "skip": "⚠️"}
+
+
+def side30_usd(db: str, direction: str, now: Optional[float] = None) -> Optional[float]:
+    """Скільки за 30 днів дали ЗАКРИТІ надіслані сигнали Офісу в цей бік (усі види), $ при ризику $10: стоп −10, тейк +10×відстань, за часом — за ціною події. None — немає даних."""
+    try:
+        from office_bridge import _fetchall
+        now = time.time() if now is None else now; tot = 0.0; n = 0
+        rows = _fetchall(db, "SELECT s.sig_id, s.entry, s.sl, s.targets_json, s.status, e.price, e.touched_ts FROM br_test_signal s JOIN br_test_event e ON e.sig_id = s.sig_id AND e.level = s.status "
+                             "WHERE s.direction = ? AND s.status IN ('SL', 'TP1', 'TP3', 'TIMEOUT') AND s.msg_id > 0 AND e.touched_ts >= ? "
+                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%')", (direction, now - 30 * 86400))
+        for sid, e, sl, tj, st, px, _t in rows:
+            e, sl = float(e), float(sl); risk = abs(e - sl); sd = 1 if direction == "LONG" else -1
+            if risk <= 0: continue
+            if st == "SL": tot -= 10.0
+            elif st in ("TP1", "TP3"): tot += 10.0 * abs(float(json.loads(tj)[0]["p"]) - e) / risk
+            elif px is not None: tot += 10.0 * sd * (float(px) - e) / risk
+            n += 1
+        return round(tot, 0) if n else 0.0
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def apply_half_risk(db: str, hyp: Dict[str, Any], direction: str, now: Optional[float] = None) -> None:
+    """RULES_V2 (журнал DY): якщо угоди в цей бік за 30 днів уже −$300 і гірше — ризик $5 (hyp.risk_usd = 5, hyp.side30). Лише розмір, сигнал надсилається."""
+    if not rules_v2() or os.getenv("HALF_AFTER_LOSS", "1").strip().lower() not in ("1", "true", "yes", "on"): return
+    v = side30_usd(db, direction, now)
+    if v is not None and v <= -300: hyp["risk_usd"] = 5; hyp["side30"] = v

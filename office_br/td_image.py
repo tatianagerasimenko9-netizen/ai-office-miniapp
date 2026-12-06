@@ -30,7 +30,8 @@ def render_td(row, bars):
     sym = row["symbol"]; side = 1 if row["direction"] == "LONG" else -1
     tg = json.loads(row["targets_json"]) if isinstance(row["targets_json"], str) else row["targets_json"]
     ent, sl, tp = float(row["entry"]), float(row["sl"]), float(tg[0]["p"])
-    risk = abs(ent - sl); usd_tp = 10 * abs(tp - ent) / risk if risk > 0 else 0.0
+    from office_br.card import risk_of as _rk
+    RU = _rk(row); risk = abs(ent - sl); usd_tp = RU * abs(tp - ent) / risk if risk > 0 else 0.0
     pct = lambda p: f"{abs(p - ent) / ent * 100:.2f}".replace(".", ",")
     fmt = lambda p: format_px(p, sym).replace(".", ",")
     K = prices[-N_BARS:]; n = len(K)
@@ -90,7 +91,7 @@ def render_td(row, bars):
         fig.text(.93, 1 - u(y + .39), f"${usd_fmt(td_size(row))}", color=TXT, fontsize=29, fontweight="bold", va="center", ha="right")
         y += .78 + .16
         cw = .92 / 3 - .01
-        for k_, (lab, col, val, l1, l2) in enumerate((("ENTRY", YEL, fmt(ent), "лімітом", ""), ("STOP LOSS", RED, fmt(sl), f"−{pct(sl)}%", "−$10"), ("TAKE PROFIT", GRN, fmt(tp), f"+{pct(tp)}%", f"+${usd_tp:.0f} · лімітом"))):
+        for k_, (lab, col, val, l1, l2) in enumerate((("ENTRY", YEL, fmt(ent), "лімітом", ""), ("STOP LOSS", RED, fmt(sl), f"−{pct(sl)}%", f"−${RU:.0f}"), ("TAKE PROFIT", GRN, fmt(tp), f"+{pct(tp)}%", f"+${usd_tp:.0f} · лімітом"))):
             x0 = .04 + k_ * (cw + .015)
             fig.patches.append(Rectangle((x0, 1 - u(y + 1.62)), cw, u(1.62), transform=fig.transFigure, facecolor="#122433", edgecolor="none"))
             fig.patches.append(Rectangle((x0, 1 - u(y + .1)), cw, u(.1), transform=fig.transFigure, facecolor=col, edgecolor="none"))

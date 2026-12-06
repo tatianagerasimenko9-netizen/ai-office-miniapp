@@ -116,10 +116,16 @@ def calm_line(row: Dict[str, Any]) -> str | None:
         return None
 
 
+def risk_of(row: Dict[str, Any]) -> float:
+    """Ризик угоди в $: 10, або 5 — якщо угоди в цей бік за 30 днів уже −$300 (RULES_V2, журнал DY; hyp.risk_usd)."""
+    try: return float(_td_hyp(row).get("risk_usd") or 10.0)
+    except Exception: return 10.0  # noqa: BLE001
+
+
 def td_size(row: Dict[str, Any]) -> float:
-    """Сума позиції в USDT (без плеча), щоб стоп коштував рівно $10: 10 / відстань до стопа."""
+    """Сума позиції в USDT (без плеча), щоб стоп коштував рівно ризик ($10 або $5): ризик / відстань до стопа."""
     entry, sl = float(row["entry"]), float(row["sl"])
-    return 10.0 * entry / abs(entry - sl) if entry != sl else 0.0
+    return risk_of(row) * entry / abs(entry - sl) if entry != sl else 0.0
 
 
 def usd_fmt(x: float) -> str:
@@ -208,6 +214,7 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if lv: L.append("📍 орієнтири: " + " · ".join(f"+${10 * k} → <code>{plain(p)}</code>" for k, p in lv))
     for k_ in ("opp", "pair", "rep"):
         if hy.get(k_): L.append("⚠️ " + linkify(hy[k_], hy))
+    if hy.get("risk_usd") and float(hy["risk_usd"]) < 10: L.append(f"🔻 <b>Ризик ${float(hy['risk_usd']):.0f}, а не $10</b>: угоди в цей бік за місяць уже −${abs(float(hy.get('side30') or 0)):.0f}")
     if pfx == "BN": L.append("📉 Після різкого падіння")
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
