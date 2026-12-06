@@ -418,3 +418,25 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
     pr("    наші сигнали ЛИШЕ в дні, коли BTC іде боком:")
     for k, g in sorted(fl.groupby("nm"), key=lambda x: -x[1].u.mean()):
         if len(g) >= 15: pr(f"       {k}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100*(g.u > 0).mean():.0f}% · 2022–24 ${g[pd.to_datetime(g.t_in, unit='s').dt.year <= 2024].u.mean():+.2f} / 2025–26 ${g[pd.to_datetime(g.t_in, unit='s').dt.year >= 2025].u.mean():+.2f}")
+
+# ---------- НАМИСТИНКА: прибрати слабкі СВІНГи в боковику (06.12.2026) ----------
+# Записано ДО запуску. З попереднього прогону: у боковику СВІНГ boll LONG мінус і в 2022–24, і в 2025–26 (стабільно);
+# boll SHORT і rsi2 SHORT — нестабільно. Тому перевіряємо варіанти й окремо дивимось 2025–26 (дані, на яких правило не вибиралось).
+pr("\n=== НАМИСТИНКА: ПРИБРАТИ СЛАБКІ СВІНГи, КОЛИ BTC ІДЕ БОКОМ ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    sb = SB if lo is None else SB[SB.t_in >= lo]; sb = sb[(sb.t_in >= D.t_in.min()) & (sb.t_in <= D.t_in.max())]
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); sw = (base.src == "СВІНГ") & ~base.flip.astype(bool)
+    sig = base.sig.astype(str)
+    V = [("наші сигнали (S3b)", base),
+         ("без boll LONG у боковику", base[~(isfl & sw & (sig == "boll") & (base.side > 0))]),
+         ("без усіх boll у боковику", base[~(isfl & sw & (sig == "boll"))]),
+         ("без boll + rsi2 SHORT у боковику", base[~(isfl & sw & ((sig == "boll") | ((sig == "rsi2") & (base.side < 0))))])]
+    V.append(("без усіх boll у боковику + BOXF", pd.concat([V[2][1], sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)))
+    V.append(("без усіх boll у боковику + BOX3 + BOXF", pd.concat([V[2][1], sb[sb.kind.str.startswith("BOX")]], ignore_index=True)))
+    pr(f"  {lab}:")
+    for nm, d_ in V:
+        late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
+        pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
