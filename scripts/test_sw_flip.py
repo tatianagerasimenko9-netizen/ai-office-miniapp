@@ -92,5 +92,20 @@ def test_book():
     print("ok book_shadow")
 
 
+def test_bn_tile_price():
+    """ВІДСКОК на плитці: ціна і результат (раніше «—», бо state() рахував групи лише для СВІНГ та ІНТРАДЕЙ)."""
+    import json, office_lev as lv
+    from office_bridge import _execute
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, "t.db"); store.init(db); now = 1796500000.0
+        _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status, msg_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 ("BN|LINKUSDT|LONG|1", 14, "LINKUSDT", "LONG", 7.376, now - 3600, now - 3600, now - 3600, 7.376, 6.837, json.dumps([{"p": 8.99, "src": "BN"}]), json.dumps({"btc24": -11.5}), now - 3600, "SENT", 23009))
+        _execute(db, "INSERT INTO br_test_event(sig_id, level, touched_ts, price, ts) VALUES (?,?,?,?,?)", ("BN|LINKUSDT|LONG|1", "ENTRY", now - 3500, 7.376, now - 3500))
+        st = lv.state(db, prices={"LINKUSDT": 7.6}, price_ts=now, now=now)
+        t = [x for g in st["groups"] for x in g["trades"] if x["sig_id"] == "BN|LINKUSDT|LONG|1"]
+        assert t and t[0]["now"] is not None and t[0]["now"] > 0 and t[0]["price"], st["groups"]
+    print("ok ВІДСКОК на плитці: ціна і результат")
+
+
 if __name__ == "__main__":
-    test_flat(); test_flip_shadow(); test_flip_live_card(); test_marks_dl(); test_book()
+    test_flat(); test_flip_shadow(); test_flip_live_card(); test_marks_dl(); test_book(); test_bn_tile_price()

@@ -245,7 +245,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
     known = [t for t in trades if t["now"] is not None]
     sums = {"n": len(trades), "now": round(sum(t["now"] for t in known), 0), "to_stop": round(sum(t["to_stop"] for t in known), 0), "if_stop": round(-R * len(trades), 0), "unknown": len(trades) - len(known)}
     groups = []
-    for strat in ("СВІНГ", "ІНТРАДЕЙ"):
+    for strat in ("СВІНГ", "ІНТРАДЕЙ", "ВІДСКОК", "ПРОБІЙ"):                  # ВІДСКОК і ПРОБІЙ теж (05.12.2026: на плитках не було ціни і результату)
         for dr, nm in (("SHORT", "шорти"), ("LONG", "лонги")):
             g = [t for t in trades if t["strat"] == strat and t["dir"] == dr]
             if not g: continue
