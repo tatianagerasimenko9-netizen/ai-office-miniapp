@@ -133,7 +133,7 @@ def flat30(d):
 SW["flat"] = [flat30(int(d)) for d in SW.d]; fl = (SW.sig == "rsi2") & (SW.side > 0) & SW.flat
 SW["side_f"] = np.where(fl, -1, SW.side); SW["uf"] = np.where(fl, SW.ur, SW.u); SW["flip"] = fl; SW["dow"] = pd.to_datetime(SW.t_in, unit="s").dt.day_of_week
 A = pd.DataFrame({"src": "СВІНГ", "t_in": SW.t_in, "t_out": SW.t_out, "side": SW.side_f, "u": SW.uf, "flip": SW.flip, "dow": SW.dow})
-A["sig"] = SW.sig.to_numpy()
+A["sig"] = SW.sig.to_numpy(); A["sym"] = SW.sym.to_numpy(); A["volx"] = SW.volx.to_numpy(); A["risk_pct"] = SW.risk_pct.to_numpy(); A["rsi"] = SW.rsi.to_numpy()
 A["n"] = A.groupby([(A.t_in // 14400).astype(int), "side"]).u.transform("size")   # скільки СВІНГів в один бік на тому самому 4-год барі (пачка; журнал DV)
 E = BNF[(BNF.K >= 1) & (BNF.F == 2) & (BNF["T"] == 1) & BNF.grp.isin(["S", "C"])]
 B = pd.DataFrame({"src": "ВІДСКОК", "t_in": E.tf, "t_out": E.te, "side": 1, "u": E.usd, "flip": False, "dow": pd.to_datetime(E.tf, unit="s").dt.day_of_week})
@@ -739,3 +739,50 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
     for nm, d_ in (("0. як зараз (S3b)", base), ("1. + без болінджера в боковику", k1), ("2. + BOXF", k2), ("3. + великий прямокутник", k3),
                    ("4. + без SHORT при «сходинках угору»", k4), ("5. + без СВІНГ/ВІДСКОК біля дна коридору BTC", k5)):
         pr(f"    {nm}: {fmt3(d_, days)}")
+
+# ---------- ПАЧКА: ЛИШЕ 10 НАЙКРАЩИХ + РОЗБІР ЛИПНЯ 2026 (07.12.2026, власниця) ----------
+# Записано ДО запуску. Набір = кроки 1–4 (увімкнено власницею 07.12). Якщо на одному 4-год барі більше 10 СВІНГів в один бік — беремо лише 10:
+#  Т0 усі (як зараз) · Т1 випадкові 10 (контроль, середнє з 20 спроб) · Т2 10 з найбільшим сплеском обсягу (volx) · Т3 10 з найвужчим стопом (risk_pct)
+#  · Т4 10 з найширшим стопом · Т5 спершу donchian, потім перевернуті, rsi2, boll; всередині — більший volx.
+def best4(D):
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; bb = BB[(BB.t_in >= D.t_in.min()) & (BB.t_in <= D.t_in.max())]
+    isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); k1 = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+    k3 = pd.concat([k1, sb[sb.kind.str.startswith("BOXF")], bb], ignore_index=True).reset_index(drop=True)
+    st3, p1 = tagsig(k3); return k3[~((st3 == "тиск угору") & (k3.side.to_numpy() < 0))].reset_index(drop=True)
+def cap10(df, key, seed=None):
+    sw = df[df.src == "СВІНГ"].copy(); oth = df[df.src != "СВІНГ"]; sw["bar"] = (sw.t_in // 14400).astype(int)
+    if seed is not None: sw["k"] = np.random.default_rng(seed).random(len(sw))
+    else: sw["k"] = key(sw)
+    sw = sw.sort_values("k", ascending=False).groupby(["bar", "side"]).head(10)
+    return pd.concat([oth, sw.drop(columns=["bar", "k"])], ignore_index=True)
+prio = {"donchian": 3, "rsi2": 1, "boll": 0}
+pr("\n=== ПАЧКА: ЛИШЕ 10 НАЙКРАЩИХ СВІНГів НА БАРІ (поверх кроків 1–4) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    days = (D.t_in.max() - D.t_in.min()) / 86400; k4 = best4(D)
+    big = k4[k4.src == "СВІНГ"].groupby([(k4[k4.src == "СВІНГ"].t_in // 14400).astype(int), "side"]).size()
+    pr(f"  {lab}: барів, де більше 10 СВІНГів в один бік: {(big > 10).sum()} (угод у них {big[big > 10].sum()}, понад 10 — {(big[big > 10] - 10).sum()})")
+    pr(f"    Т0 усі: {fmt3(k4, days)}")
+    rs = [cap10(k4, None, seed=s_) for s_ in range(20)]
+    tot = np.mean([r.u.sum() for r in rs]); dds = np.mean([((r.sort_values('t_out').u.cumsum()) - r.sort_values('t_out').u.cumsum().cummax()).min() for r in rs])
+    pr(f"    Т1 випадкові 10 (середнє з 20): УСЬОГО ${tot:+,.0f} · падіння ${dds:,.0f}".replace(",", " "))
+    for nm, key in (("Т2 найбільший сплеск обсягу", lambda d: d.volx.fillna(0)), ("Т3 найвужчий стоп", lambda d: -d.risk_pct.fillna(1)),
+                    ("Т4 найширший стоп", lambda d: d.risk_pct.fillna(0)), ("Т5 donchian → перевернуті → rsi2 → boll, далі обсяг", lambda d: np.array([prio.get(str(s_), 0) + (2 if f else 0) for s_, f in zip(d.sig, d.flip)]) + d.volx.fillna(0).to_numpy() / 100)):
+        pr(f"    {nm}: {fmt3(cap10(k4, key), days)}")
+
+pr("\n=== РОЗБІР ЛИПНЯ 2026: КОЖНА SHORT-УГОДА (набір кроків 1–4, $10) ===")
+k4 = best4(ALL[ALL.t_in >= pd.Timestamp("2024-01-01").timestamp()])
+k4["m"] = pd.to_datetime(k4.t_out, unit="s").dt.to_period("M")
+g = k4[(k4.m == pd.Period("2026-07")) & (k4.side < 0)].sort_values("t_in")
+def bch(t, n):
+    d = int(t // 86400) - 1
+    return 100 * (BD.loc[d] / BD.loc[d - n] - 1) if (d in BD.index and d - n in BD.index) else float("nan")
+pr(f"  SHORT, що закрились у липні 2026: {len(g)} угод · ${g.u.sum():+.0f} · у плюсі {100*(g.u > 0).mean():.0f}%")
+for r in g.itertuples():
+    s_ = signs(int(r.t_in // 86400) - 1) or {}
+    pr(f"   {pd.Timestamp(r.t_in, unit='s'):%m-%d %H} {r.src}{' 🔄' if r.flip else ''} {getattr(r, 'sig', '') if isinstance(getattr(r, 'sig', ''), str) else ''} {getattr(r, 'sym', '') if isinstance(getattr(r, 'sym', ''), str) else ''} · ринок {regime3(r.t_in)} · BTC за 3д {bch(r.t_in, 3):+.1f}% 7д {bch(r.t_in, 7):+.1f}% 20д {bch(r.t_in, 20):+.1f}% · {s_.get('П1 коридор', '')} · {s_.get('П3 сходинки', '')} · {s_.get('П4 серія', '')} → ${r.u:+.1f} (закрито {pd.Timestamp(r.t_out, unit='s'):%m-%d})")
+bd_ = BDD[(BDD.index >= int(pd.Timestamp('2026-06-01').timestamp() // 86400)) & (BDD.index <= int(pd.Timestamp('2026-08-05').timestamp() // 86400))]
+pr("  BTC по днях (закриття): " + " · ".join(f"{pd.Timestamp(int(d) * 86400, unit='s'):%m-%d} {c:,.0f}".replace(",", " ") + ("Б" if flat30(int(d)) else "") for d, c in bd_.c.items()))
+pr("  (Б = офіс вважав боковиком)")
