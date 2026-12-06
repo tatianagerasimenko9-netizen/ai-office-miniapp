@@ -348,7 +348,7 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _sq.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[sqz-shadow] {type(exc).__name__}: {exc}", flush=True)
-    try:                                                   # 🪤 ПАСТКА і 🟫 ПРЯМОКУТНИК (раз на добу; рішення власниці 07.12.2026)
+    try:                                                   # 🔀 КАНАЛ і 🟫 ПРЯМОКУТНИК (раз на добу; рішення власниці 07.12.2026)
         from office_td import boxes as _bx
         _bx.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
