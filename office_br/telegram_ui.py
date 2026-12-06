@@ -7,7 +7,7 @@ def markup(seq: int, base_url: str, *, test: bool = False, sig_id: str = "") -> 
         raise ValueError("invalid B&R button input")
     from urllib.parse import quote
     sid = str(sig_id or "")
-    if sid.startswith(("TD|", "SW|", "IM|", "BN|")):      # сигнали Офісу — в апку на картку сигналу (прохання власниці 01.12.2026), а не на стару сторінку B&R
+    if sid.startswith(("TD|", "SW|", "IM|", "BN|", "RP|")):      # сигнали Офісу — в апку на картку сигналу (прохання власниці 01.12.2026), а не на стару сторінку B&R
         link = {"text": "📊 В апці", "url": f"{base_url.rstrip('/')}/lev?sig={quote(sid, safe='')}"}
     else:
         link = {"text":"Сценарій","url":f"{base_url.rstrip('/')}/br?signal={int(seq)}","style":"danger"}
