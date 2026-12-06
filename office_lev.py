@@ -446,6 +446,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             if "ENTRY" not in d["ev"] or d["status"] not in ("SL", "TP1", "TP3", "TIMEOUT", "SENT"): continue
             hy = _hyp(d); ms = _mk.signal_marks(d, hy); vd = _mk.verdict(d, hy, ms); st = _strat(d["sig_id"]); v = None
             if hy.get("mute") == "CROWD": vd = ("skip", "ПРОПУСТИТИ — натовп уже дуже в наш бік, ціна часто розвертається")
+            if hy.get("mute") == "WEAK": vd = ("skip", "ПРОПУСТИТИ — слабкий сигнал: попереду немає близького рівня (наживо −$2 на угоду)")
             if hy.get("mute") == "STEPS": vd = ("skip", "ПРОПУСТИТИ — біткоїн у боковику робить «сходинки вгору», SHORT у такі дні на історії −$2,54")
             if hy.get("mute"): ms = ms + [{"ico": "🔕", "st": "warn", "title": "Цей сигнал Офіс не надсилав у Telegram — лише тихо записав.", "hist": "Так вирішено 01.12.2026, щоб не було зайвих повідомлень."}]
             e, sl = float(d["entry"]), float(d["sl"]); side = 1 if d["direction"] == "LONG" else -1

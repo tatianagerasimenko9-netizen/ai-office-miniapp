@@ -51,3 +51,7 @@ mk._STEPS.update({"v": ""})
 assert swing._decide(db, [C("DDUSDT", 1, ["bollinger"])], wed + PER + 60, lambda: 1.0, lambda: False) == 1           # не боковик — болінджер надсилаємо
 os.environ["RULES_V2"] = "0"; assert not mk.steps_block("SHORT", now)
 print("OK test_boxes")
+os.environ["RULES_V2"] = "1"; mk._STEPS.update({"day": int(time.time() // 86400), "v": ""})
+assert mute_reason({"sig_id": "TD|X|LONG|1", "symbol": "XUSDT", "direction": "LONG", "created_ts": time.time()}, {"warn": ["немає близького рівня"]}) == "WEAK"
+assert mute_reason({"sig_id": "TD|X|LONG|1", "symbol": "XUSDT", "direction": "LONG", "created_ts": time.time()}, {"warn": []}) is None
+print("OK weak")
