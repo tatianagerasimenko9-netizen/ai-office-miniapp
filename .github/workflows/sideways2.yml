@@ -1,0 +1,36 @@
+name: sideways2
+on:
+  push:
+    branches: [claude/eager-pascal-t9e1ac]
+    paths:
+      - .github/workflows/sideways2.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/eager-pascal-t9e1ac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pandas
+      - name: Run
+        shell: bash
+        run: |
+          D=$PWD/docs/handoff/br-profitability
+          cd $D/strategy_search
+          python3 -u sideways2_lab.py $D/swmfe_trades.csv | tee $D/sideways2_out.txt
+      - name: Save
+        shell: bash
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add docs/handoff/br-profitability/sideways2_out.txt
+          git commit -m "sideways2: сильні монети в боковику (автоматично)"
+          for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
+
