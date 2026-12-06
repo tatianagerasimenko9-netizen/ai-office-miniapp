@@ -339,6 +339,11 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _mir.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[mirror-shadow] {type(exc).__name__}: {exc}", flush=True)
+    try:                                                   # тихий журнал «стиск → вихід» у боковику BTC (раз на добу; журнал DZ; без повідомлень)
+        from office_td import shadow_squeeze as _sq
+        _sq.cycle(db, fetch, now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[sqz-shadow] {type(exc).__name__}: {exc}", flush=True)
     try:                                                   # тихий запис стакану раз на 15 хв (журнал DM; без повідомлень)
         from office_td import book_shadow as _bk
         _bk.cycle(db, now=now)
