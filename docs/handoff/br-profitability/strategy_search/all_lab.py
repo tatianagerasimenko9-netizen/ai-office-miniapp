@@ -221,3 +221,29 @@ for lab, lo in (("2022-02…2026-11 (СВІНГ, ВІДСКОК, ПОВТОР; �
     for nm, df, cap in sets(D.reset_index(drop=True)):
         pr(f"  {nm}: {fmt(run(df.reset_index(drop=True), cap=cap))}")
 pr("\nОКРЕМО ПОВТОР за режимом і днем: " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f}" for k, g in RPd.groupby("reg")) + " | " + " · ".join(f"{['пн','вт','ср','чт','пт','сб','нд'][k]} {len(g)} ${g.u.mean():+.2f}" for k, g in RPd.groupby("dow")))
+
+# ---------- КАПІТАЛ І РЕІНВЕСТУВАННЯ (06.12.2026, власниця: «якщо капітал $10 000? якщо не виводити, а збільшувати ризик разом із рахунком — корисно чи шкодить?») ----------
+import heapq
+def compound(df, C0, mode, pct=0.0025):
+    """mode: 'fixed10' — $10 завжди; 'fixpct' — pct від початкового капіталу; 'comp' — pct від поточного рахунку (закриті угоди до моменту входу). Повертає кінцевий капітал, найбільшу просадку %, найгірший місяць $."""
+    df = df.sort_values("t_in"); eq = C0; pend = []; curve = []
+    for r in df.itertuples():
+        while pend and pend[0][0] <= r.t_in: t_, pnl = heapq.heappop(pend); eq += pnl; curve.append((t_, eq))
+        risk = 10.0 if mode == "fixed10" else (C0 * pct if mode == "fixpct" else max(0.0, eq) * pct)
+        heapq.heappush(pend, (r.t_out, r.u / 10.0 * risk))
+    while pend: t_, pnl = heapq.heappop(pend); eq += pnl; curve.append((t_, eq))
+    e = np.array([C0] + [x[1] for x in curve]); dd = (e / np.maximum.accumulate(e) - 1).min()
+    s = pd.Series([x[1] for x in curve], index=pd.to_datetime([x[0] for x in curve], unit="s")); mo = s.resample("ME").last().ffill(); mch = mo.diff().fillna(mo.iloc[0] - C0)
+    return eq, 100 * dd, mch.min()
+pr("\n=== КАПІТАЛ І РЕІНВЕСТУВАННЯ: набір S3b (СВІНГ ср–пт + 10+ разом в інші дні, ІНТРАДЕЙ без кишень, ПОВТОР без пт) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    df = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"]
+    pr(f"  {lab}:")
+    for C0 in (4000, 10000):
+        for nm, mode, pct in (("$10 на угоду завжди", "fixed10", 0), ("0,25% від початкового", "fixpct", 0.0025), ("0,25% від поточного (реінвест)", "comp", 0.0025),
+                              ("0,5% від початкового", "fixpct", 0.005), ("0,5% від поточного (реінвест)", "comp", 0.005)):
+            eq, dd, wm = compound(df, C0, mode, pct)
+            m_ = lambda x, sg="": format(x, sg + ",.0f").replace(",", " ")
+            pr(f"    капітал ${m_(C0)} · {nm}: кінець ${m_(eq)} (прибуток ${m_(eq - C0, '+')}, {100*(eq / C0 - 1):+.0f}%) · найбільша просадка {dd:.0f}% · найгірший місяць ${m_(wm, '+')}")
