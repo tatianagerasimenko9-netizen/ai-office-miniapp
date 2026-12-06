@@ -10,6 +10,7 @@
   S3 + ІНТРАДЕЙ без двох підтверджених кишень (монета за 24 год уже +2,1…4,0% у бік угоди; BTC за 4 год проти > 0,3%) — журнал DO.
   S4 + не більше 20 відкритих угод в один бік.
   S5 + ПОВТОР не на бичачому ринку (BTC вище 200-денної і не боковик).
+  ДОПОВНЕННЯ (журнал DV, СВІНГ-пачки кращі): S3b/S3c = S3, але СВІНГ у пн/вт/сб/нд теж беремо, якщо на тому самому барі 10+ / 5+ СВІНГів в один бік.
 Два періоди: 2022-02…2026-11 (без ІНТРАДЕЮ — історії немає) і 2024-01…2026-11 (усі чотири). Показуємо: угод/міс, $ на угоду, виграшних %, усього, найбільше падіння (закриті угоди),
   найгірший місяць, мінусових місяців %, по роках; окремо внесок кожного сигналу.
 Використання: all_lab.py SW_TRADES BOUNCE_FEAT_WIDE TD_SIG CANDLES_15M_DIR"""
@@ -132,6 +133,7 @@ def flat30(d):
 SW["flat"] = [flat30(int(d)) for d in SW.d]; fl = (SW.sig == "rsi2") & (SW.side > 0) & SW.flat
 SW["side_f"] = np.where(fl, -1, SW.side); SW["uf"] = np.where(fl, SW.ur, SW.u); SW["flip"] = fl; SW["dow"] = pd.to_datetime(SW.t_in, unit="s").dt.day_of_week
 A = pd.DataFrame({"src": "СВІНГ", "t_in": SW.t_in, "t_out": SW.t_out, "side": SW.side_f, "u": SW.uf, "flip": SW.flip, "dow": SW.dow})
+A["n"] = A.groupby([(A.t_in // 14400).astype(int), "side"]).u.transform("size")   # скільки СВІНГів в один бік на тому самому 4-год барі (пачка; журнал DV)
 E = BNF[(BNF.K >= 1) & (BNF.F == 2) & (BNF["T"] == 1) & BNF.grp.isin(["S", "C"])]
 B = pd.DataFrame({"src": "ВІДСКОК", "t_in": E.tf, "t_out": E.te, "side": 1, "u": E.usd, "flip": False, "dow": pd.to_datetime(E.tf, unit="s").dt.day_of_week})
 # ---------- ПОВТОР ----------
@@ -206,7 +208,11 @@ def sets(D):
     S2 = S1[(S1.src != "СВІНГ") | S1.flip | S1.dow.isin([2, 3, 4])]
     S3 = S2[~((S2.src == "ІНТРАДЕЙ") & S2.pocket.astype(bool))]
     S5 = S3[~((S3.src == "ПОВТОР") & (S3.reg == "бик"))]
+    S1n = S1.copy(); S1n["n"] = S1n["n"].fillna(0)
+    S3b = S1n[(S1n.src != "СВІНГ") | S1n.flip | S1n.dow.isin([2, 3, 4]) | (S1n.n >= 10)]; S3b = S3b[~((S3b.src == "ІНТРАДЕЙ") & S3b.pocket.astype(bool))]
+    S3c = S1n[(S1n.src != "СВІНГ") | S1n.flip | S1n.dow.isin([2, 3, 4]) | (S1n.n >= 5)]; S3c = S3c[~((S3c.src == "ІНТРАДЕЙ") & S3c.pocket.astype(bool))]
     return [("S0 як було до 06.12", S0, None), ("S1 + ПОВТОР без п'ятниці", S1, None), ("S2 + СВІНГ лише ср–пт", S2, None), ("S3 + ІНТРАДЕЙ без двох кишень", S3, None),
+            ("S3b = S3 + СВІНГ у пн/вт/сб/нд, якщо 10+ в один бік на барі", S3b, None), ("S3c = S3 + СВІНГ у пн/вт/сб/нд, якщо 5+ в один бік на барі", S3c, None),
             ("S4 + не більше 20 в один бік", S3, 20), ("S5 + ПОВТОР не на бичачому ринку", S5, 20)]
 for lab, lo in (("2022-02…2026-11 (СВІНГ, ВІДСКОК, ПОВТОР; ІНТРАДЕЮ на цій історії немає)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
     D = ALL if lo is None else ALL[ALL.t_in >= lo]

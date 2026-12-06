@@ -216,6 +216,11 @@ def market_context(fetch, sym: str) -> Dict[str, Any]:
             if v > 0: out["tk1h"] = round(sum(float(x["taker_buy"]) for x in r) / v, 4)
     except Exception:  # noqa: BLE001
         pass
+    try:                                                                     # монета за 24 год, % — для ⭐ TOP ІНТРАДЕЮ (журнал DO/DV: «кишеня» +2,1…4,0% у бік угоди)
+        r = fetch(sym, "1h", 30, closed_only=True)
+        if isinstance(r, list) and len(r) >= 26 and float(r[-25]["close"]) > 0: out["coin24"] = round(100.0 * (float(r[-1]["close"]) / float(r[-25]["close"]) - 1.0), 2)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from office_market_data import _http_get_json
         j = _http_get_json("https://fapi.binance.com/futures/data/globalLongShortAccountRatio", {"symbol": sym, "period": "5m", "limit": 1})
@@ -242,6 +247,7 @@ def btc_context(fetch, side: int, now: Optional[float] = None) -> Dict[str, Any]
         if not isinstance(h, list) or len(h) < 26: return out
         c = [float(x["close"]) for x in h]
         if c[-25] > 0: out["btc24"] = round(100.0 * (c[-1] / c[-25] - 1.0), 2)
+        if c[-5] > 0: out["btc4"] = round(100.0 * (c[-1] / c[-5] - 1.0), 2)      # BTC за 4 год — для ⭐ TOP ІНТРАДЕЮ (журнал DV)
         import office_day_levels as ol
         if not _BTC_DAYS["rows"] or now - _BTC_DAYS["ts"] > 6 * 3600:
             d = fetch("BTCUSDT", "1d", 800, closed_only=True)
@@ -349,7 +355,15 @@ def is_top(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[st
         if str(row.get("symbol", "")).upper() in NONCRYPTO: return False        # TOP перевірено лише на криптомонетах
         if (hy or {}).get("btc24") is None: return False
         if sid.startswith("SW|"): return bool(day and day["st"] == "ok" and btc and btc[0]["st"] == "ok")
-        if sid.startswith("TD|"): return not any(m["st"] == "stop" for m in btc) and not (pack and pack["st"] == "warn")
+        if sid.startswith("TD|"):
+            base = not any(m["st"] == "stop" for m in btc) and not (pack and pack["st"] == "warn")
+            if os.getenv("TD_TOP_V2", "1").strip().lower() not in ("1", "true", "yes", "on"): return base
+            # Рішення власниці 06.12.2026 (журнал DV): ⭐ TOP ІНТРАДЕЮ лише коли біткоїн і за добу, і за 4 год іде в бік угоди, і монета за добу НЕ пройшла вже +2,1…4,0% у бік угоди.
+            # На історії 2024–2026: +$7,31 на угоду (528), плюс щороку; решта ІНТРАДЕЮ слабша. Немає даних — не TOP.
+            sd = 1 if str(row.get("direction", "")).upper() == "LONG" else -1; hy_ = hy or {}
+            if hy_.get("btc4") is None or hy_.get("coin24") is None: return False
+            c24 = sd * float(hy_["coin24"])
+            return base and sd * float(hy_["btc24"]) > 0 and sd * float(hy_["btc4"]) > 0 and not (2.1 < c24 <= 4.0)
     except Exception:  # noqa: BLE001
         pass
     return False
