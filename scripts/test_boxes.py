@@ -27,8 +27,8 @@ sid = boxes._insert(db, "PR", "ADAUSDT", s, now - 86400, now, {"strategy": "RECT
 assert sid and sid.startswith("PR|ADAUSDT|LONG|")
 cols = ("sig_id", "seq", "symbol", "direction", "entry", "sl", "targets_json", "hyp_json", "confirm_ts", "created_ts")
 r = dict(zip(cols, _fetchall(db, f"SELECT {', '.join(cols)} FROM br_test_signal WHERE sig_id = ?", (sid,))[0]))
-assert r["seq"] == 1 and card.is_td(r) and card.is_h4(r) and card.hold_hours(r) == 2880 and card.strat(r)[0] == "ПРЯМОКУТНИК"
-cap = card.build_td_caption_html(r); assert "🟫 <b>ПРЯМОКУТНИК №1</b>" in cap and "Очікується: вихід з коробки угору" in cap and "#ТЕСТ" not in cap and "до тейку або 120 діб" in cap, cap
+assert r["seq"] == 1 and card.is_td(r) and card.is_h4(r) and card.hold_hours(r) == 480 and card.strat(r)[0] == "ПРЯМОКУТНИК"
+cap = card.build_td_caption_html(r); assert "🟫 <b>ПРЯМОКУТНИК №1</b>" in cap and "Очікується: вихід з коробки угору" in cap and "#ТЕСТ" not in cap and "до тейку або 20 діб" in cap, cap
 tr = dict(kind="BOXF", side=-1, entry=0.5, sl=0.55, tp=0.42, level=0.5)
 sid2 = boxes._insert(db, "TR", "XRPUSDT", tr, now - 86400, now, {"strategy": "TRAP", "why": "x"})
 r2 = dict(zip(cols, _fetchall(db, f"SELECT {', '.join(cols)} FROM br_test_signal WHERE sig_id = ?", (sid2,))[0]))

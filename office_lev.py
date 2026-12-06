@@ -125,7 +125,7 @@ def _strat(sig_id: str) -> str:
 def _hold_s(sig_id: str) -> float:
     if sig_id.startswith("RP|"): return 60 * 86400.0
     if sig_id.startswith("TR|"): return 20 * 86400.0
-    if sig_id.startswith("PR|"): return 120 * 86400.0
+    if sig_id.startswith("PR|"): return 20 * 86400.0
     return 10 * 86400.0 if sig_id.startswith("SW|") else (72 * 3600.0 if sig_id.startswith("IM|") else 48 * 3600.0)
 
 
