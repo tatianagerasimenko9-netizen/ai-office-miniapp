@@ -119,11 +119,13 @@ def _dm(ts: float) -> str:
 
 
 def _strat(sig_id: str) -> str:
-    return "СВІНГ" if sig_id.startswith("SW|") else ("ІНТРАДЕЙ" if sig_id.startswith("TD|") else ("ВІДСКОК" if sig_id.startswith("BN|") else ("ПРОБІЙ" if sig_id.startswith("IM|") else ("ПОВТОР" if sig_id.startswith("RP|") else "B&R"))))
+    return "СВІНГ" if sig_id.startswith("SW|") else ("ІНТРАДЕЙ" if sig_id.startswith("TD|") else ("ВІДСКОК" if sig_id.startswith("BN|") else ("ПРОБІЙ" if sig_id.startswith("IM|") else ("ПОВТОР" if sig_id.startswith("RP|") else ("ПАСТКА" if sig_id.startswith("TR|") else ("ПРЯМОКУТНИК" if sig_id.startswith("PR|") else "B&R"))))))
 
 
 def _hold_s(sig_id: str) -> float:
     if sig_id.startswith("RP|"): return 60 * 86400.0
+    if sig_id.startswith("TR|"): return 20 * 86400.0
+    if sig_id.startswith("PR|"): return 120 * 86400.0
     return 10 * 86400.0 if sig_id.startswith("SW|") else (72 * 3600.0 if sig_id.startswith("IM|") else 48 * 3600.0)
 
 
@@ -143,7 +145,7 @@ def _rows(db: str, since: float, silent: bool = False) -> List[Dict[str, Any]]:
     from office_bridge import _fetchall
     cols = "sig_id, seq, symbol, direction, entry, sl, targets_json, hyp_json, created_ts, status"
     out = []
-    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%' OR sig_id LIKE 'RP|%') " + ("" if silent else " AND (msg_id IS NULL OR msg_id <> -1)") + " AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
+    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%' OR sig_id LIKE 'RP|%' OR sig_id LIKE 'TR|%' OR sig_id LIKE 'PR|%') " + ("" if silent else " AND (msg_id IS NULL OR msg_id <> -1)") + " AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
         d = dict(zip(cols.split(", "), r))
         try: d["tp"] = float((json.loads(d["targets_json"]) or [{}])[0].get("p"))
         except Exception: d["tp"] = None
@@ -366,7 +368,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     """Живий підсумок стратегій: закриті (стоп / ціль / за часом) і відкриті угоди, суми при ризику RISK_USD. Без комісії."""
     from office_bridge import _fetchall
     now = time.time() if now is None else now; R = risk_usd(); prices = live_prices()["val"] if prices is None else prices; out = []
-    for pfx, name in (("SW", "СВІНГ"), ("TD", "ІНТРАДЕЙ"), ("BN", "ВІДСКОК"), ("IM", "ПРОБІЙ"), ("RP", "ПОВТОР")):
+    for pfx, name in (("SW", "СВІНГ"), ("TD", "ІНТРАДЕЙ"), ("BN", "ВІДСКОК"), ("IM", "ПРОБІЙ"), ("RP", "ПОВТОР"), ("TR", "ПАСТКА"), ("PR", "ПРЯМОКУТНИК")):
         rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE ? AND (msg_id IS NULL OR msg_id <> -1) ORDER BY created_ts", (pfx + "|%",))
         tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id LIKE ?", (pfx + "|%",))}
         ent = {sid for (sid,) in _fetchall(db, "SELECT sig_id FROM br_test_event WHERE level = 'ENTRY' AND sig_id LIKE ?", (pfx + "|%",))}
@@ -390,12 +392,14 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
         s["closed_usd"] = round(s["closed_usd"], 0); s["open_usd"] = round(s["open_usd"], 0); out.append(s)
     muted = []
     try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
-        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа"), ("SW_FLIP", "перевернутий СВІНГ"), ("SW_FLIP_L", "LONG, замість якого надіслано перевернутий SHORT"), ("SW_DAY", "СВІНГ не в ср–пт (не пачка)"), ("SW_FLIP_MON", "перевернутий СВІНГ у понеділок"), ("SQZ", "стиск → вихід у боковику"), ("BOX3", "вихід з боковика на 3-й+ спробі"), ("BOXF", "вихід після хибного виносу")):
+        for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа"), ("SW_FLIP", "перевернутий СВІНГ"), ("SW_FLIP_L", "LONG, замість якого надіслано перевернутий SHORT"), ("SW_DAY", "СВІНГ не в ср–пт (не пачка)"), ("SW_FLIP_MON", "перевернутий СВІНГ у понеділок"), ("SW_BOLL_FLAT", "СВІНГ-болінджер, коли біткоїн іде боком"), ("SW_STEPS", "СВІНГ SHORT при «сходинках угору» біткоїна"), ("SQZ", "стиск → вихід у боковику"), ("BOX3", "вихід з боковика на 3-й+ спробі"), ("BOXF", "вихід після хибного виносу")):
             rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts, entry, sl, tp, exit_px FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
             why = {"SW_HOT": "НЕ НАДІСЛАНО — перегрів: ціна вже дуже далеко від середньої в бік угоди. На історії −$1,11 на сигнал.",
                    "SW_REP": "НЕ НАДІСЛАНО — повтор у той самий бік менше ніж за добу після Stop Loss цієї ж монети. На історії ≈ $0 на сигнал.",
                    "SW_FLIP_L": "НЕ НАДІСЛАНО — СВІНГ дав LONG на відкаті (RSI2), але біткоїн місяць іде боком, тому Офіс надіслав протилежну угоду SHORT (🟩 перевернутий СВІНГ). Тут видно, скільки дав би сам LONG. На історії −$2,23 на угоду.",
                    "SW_DAY": "НЕ НАДІСЛАНО — СВІНГ у понеділок, вівторок, суботу чи неділю, і разом прийшло менше 10. На історії слабші: ~+$0,70 на угоду проти ~+$2,40 у ср–пт.",
+                   "SW_BOLL_FLAT": "НЕ НАДІСЛАНО — СВІНГ за правилом Боллінджера, а біткоїн іде боком. На історії в боковику такі СВІНГи в мінусі (LONG −$6, SHORT −$1,5 на угоду); без них падіння рахунку менше.",
+                   "SW_STEPS": "НЕ НАДІСЛАНО — біткоїн стоїть боком, але його мінімуми ростуть, а стеля рівна («сходинки вгору»): часто виходить угору. SHORT у такі дні на історії −$2,54 на угоду.",
                    "SW_FLIP_MON": "НЕ НАДІСЛАНО — перевернутий СВІНГ у понеділок (на історії понеділок для нього слабкий).",
                    "BOX3": "ТИХИЙ ЗАПИС — біткоїн іде боком, монета в каналі; вихід за межу на 3-й і далі спробі (раніше були хибні виноси). На історії 4+ спроба: +$2,19 на угоду, плюс щороку.",
                    "BOXF": "ТИХИЙ ЗАПИС — біткоїн іде боком; після хибного виносу з одного боку монета вийшла з іншого. На історії в боковику +$3,95 на угоду (мало угод).",
@@ -442,6 +446,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             if "ENTRY" not in d["ev"] or d["status"] not in ("SL", "TP1", "TP3", "TIMEOUT", "SENT"): continue
             hy = _hyp(d); ms = _mk.signal_marks(d, hy); vd = _mk.verdict(d, hy, ms); st = _strat(d["sig_id"]); v = None
             if hy.get("mute") == "CROWD": vd = ("skip", "ПРОПУСТИТИ — натовп уже дуже в наш бік, ціна часто розвертається")
+            if hy.get("mute") == "STEPS": vd = ("skip", "ПРОПУСТИТИ — біткоїн у боковику робить «сходинки вгору», SHORT у такі дні на історії −$2,54")
             if hy.get("mute"): ms = ms + [{"ico": "🔕", "st": "warn", "title": "Цей сигнал Офіс не надсилав у Telegram — лише тихо записав.", "hist": "Так вирішено 01.12.2026, щоб не було зайвих повідомлень."}]
             e, sl = float(d["entry"]), float(d["sl"]); side = 1 if d["direction"] == "LONG" else -1
             if d["status"] == "SENT":

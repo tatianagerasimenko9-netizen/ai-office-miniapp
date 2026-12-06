@@ -186,12 +186,18 @@ def mute_reason(row: dict, hyp: dict) -> Optional[str]:
             if hyp.get("btc4") is not None and sd * float(hyp["btc4"]) < -0.3: return "POCKET"
     except Exception:  # noqa: BLE001
         pass
+    try:                                                                              # крок 4 (рішення власниці 07.12.2026): SHORT при «сходинках угору» BTC у боковику
+        import office_marks as _mk3
+        if _mk3.steps_block(row["direction"]): return "STEPS"
+    except Exception:  # noqa: BLE001
+        pass
     return None
 
 
 MUTE_WHY = {"BTC": "НЕ НАДІСЛАНО — біткоїн за добу проти нас більш ніж на 2%",
             "PACK": "НЕ НАДІСЛАНО — прийшло багато монет одразу, весь ринок смикнувся",
             "CROWD": "НЕ НАДІСЛАНО — натовп уже дуже в наш бік, ціна часто розвертається",
+            "STEPS": "НЕ НАДІСЛАНО — біткоїн стоїть боком, але робить «сходинки вгору» (часто виходить угору); SHORT у такі дні на історії −$2,54 на угоду",
             "POCKET": "НЕ НАДІСЛАНО — монета за добу вже пройшла +2…4% у наш бік або біткоїн за 4 год проти нас (на історії −$2,73 на угоду)"}
 
 
