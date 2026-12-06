@@ -6,7 +6,7 @@
   СТОП: +0,25 або +0,5 імпульсу за рівнем f; для C/R ще «вершина відскоку + 0,1 імпульсу». ЦІЛЬ: T1 повтор мінімуму; T2 на 0,25 імпульсу нижче.
   SC — ДРОБОВИЙ ВХІД: три лімітні ордери по $3,33 ризику на 0,618 / 0,786 / 1,0, спільний стоп 1,272, ціль — повтор мінімуму.
 ПЕРЕВІРКА ЧЕСНОСТІ: варіанти вибираємо ЛИШЕ на 2022–24 (топ-12 за $/угоду, n ≥ 30), потім дивимось 2025–26 (не бачили при виборі) + по роках + навмання + режим BTC.
-  «ПІДТВЕРДЖЕНО» = 2025–26 плюс (n ≥ 15), плюс у кожному році з n ≥ 10, краще за навмання, і t ≥ 2,5 по всіх угодах (на випадкових даних 1 з 12 проходить без t).
+  «ПІДТВЕРДЖЕНО» = 2025–26 плюс (n ≥ 15), плюс у кожному році з n ≥ 10, краще за навмання, і t ≥ 3,5 по всіх угодах (на штучних випадкових даних найкращий t = 3,1 — поріг вище за нього). Виправлено до запуску: дробовий вхід рахує всі заповнені частини; лімітний вхід не бере ціль на барі заповнення.
 Використання: sw_reentry2_lab.py swmfe_trades.csv"""
 import io, os, sys, zipfile, time, urllib.request, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
@@ -68,6 +68,9 @@ def rsi(c, n=14):
     d = np.diff(c, prepend=c[0]); up = pd.Series(np.clip(d, 0, None)).ewm(alpha=1 / n, adjust=False).mean(); dn = pd.Series(np.clip(-d, 0, None)).ewm(alpha=1 / n, adjust=False).mean()
     return (100 - 100 / (1 + up / dn.replace(0, np.nan))).fillna(50).to_numpy()
 RS = {s: rsi(v[3]) for s, v in B4.items()}
+def wfill(H, L, C, jf, n, sd, e, sl, tp):
+    if (L[jf] <= sl) if sd > 0 else (H[jf] >= sl): return -1.0, "sl"
+    return walk(H, L, C, jf + 1, n, sd, e, sl, tp)
 RNG = np.random.default_rng(11); T = []; P1 = []; busy = {}; NH = 270
 for r in SW.itertuples():
     if r.sym not in B4: continue
@@ -95,7 +98,7 @@ for r in SW.itertuples():
         def add(tag, je, ent, slv, tpv, mmv, extra=0):
             rp = abs(ent - slv) / ent
             if rp < 0.003 or sd * (ent - slv) <= 0 or sd * (tpv - ent) <= 0: return
-            Rv, how = walk(H, L, C, je, NH, sd, ent, slv, tpv)
+            Rv, how = (wfill if extra else walk)(H, L, C, je, NH, sd, ent, slv, tpv)
             jr = int(RNG.integers(jk + 1, W1)); ec = C[jr]; Rc, hc = walk(H, L, C, jr + 1, NH, sd, ec, ec * (1 - sd * rp), ec * (tpv / ent))
             T.append((r.sym, r.y, sd, K, tag, 10 * (Rv - cost(how, rp)), 10 * (Rc - cost(hc, rp)), rg))
         for f in (0.618, 0.786, 1.0, 1.272):
@@ -104,7 +107,7 @@ for r in SW.itertuples():
             j, mmv, imp, _ = st[hit]; lvl = mmv - sd * f * imp
             for tn, tpv in (("T1", mmv), ("T2", mmv + sd * 0.25 * imp)):
                 for x in (0.25, 0.5):
-                    add(f"A f{f} стоп+{x} {tn}", j, lvl, mmv - sd * (f + x) * imp, tpv, mmv)
+                    add(f"A f{f} стоп+{x} {tn}", j, lvl, mmv - sd * (f + x) * imp, tpv, mmv, extra=1)
                 # підтвердження
                 for mode in ("C", "R"):
                     je = None; peak = max(H[j], H[j]) if sd < 0 else min(L[j], L[j]); hot = (RI[j] >= 65) if sd < 0 else (RI[j] <= 35)
@@ -125,11 +128,11 @@ for r in SW.itertuples():
         if k0 is not None:
             j0, mmv, imp, _ = st[k0]; stp = mmv - sd * 1.272 * imp; tot = 0.0; ok = False; ctl = 0.0
             for f in (0.618, 0.786, 1.0):
-                kf = next((k for k, x in enumerate(st) if k >= k0 and x[3] >= f), None)
-                if kf is None: break
-                jf = st[kf][0]; ent = mmv - sd * f * imp; rp = abs(ent - stp) / ent
-                Rv, how = walk(H, L, C, jf, NH, sd, ent, stp, mmv); tot += (10 / 3) * (Rv - cost(how, rp)); ok = True
-                if how == "sl": break
+                ent = mmv - sd * f * imp; jf = next((st[k][0] for k in range(k0, len(st)) if ((L[st[k][0]] <= ent) if sd > 0 else (H[st[k][0]] >= ent))), None)
+                if jf is None: continue
+                if any(((H[q] >= mmv) if sd > 0 else (L[q] <= mmv)) for q in range(j0 + 1, jf)): continue   # ціль уже взята — ордер скасовано
+                rp = abs(ent - stp) / ent
+                Rv, how = wfill(H, L, C, jf, NH, sd, ent, stp, mmv); tot += (10 / 3) * (Rv - cost(how, rp)); ok = True
             if ok:
                 jr = int(RNG.integers(jk + 1, W1)); ec = C[jr]; rp = abs(mmv - sd * 0.618 * imp - stp) / (mmv - sd * 0.618 * imp)
                 Rc, hc = walk(H, L, C, jr + 1, NH, sd, ec, ec * (1 - sd * rp), ec * (mmv / (mmv - sd * 0.618 * imp))); T.append((r.sym, r.y, sd, K, "SC дробовий 0.618/0.786/1.0 стоп 1.272 T1", tot, 10 * (Rc - cost(hc, rp)), rg))
@@ -150,7 +153,7 @@ for sd, nm in ((-1, "SHORT"), (1, "LONG")):
         for (K, tag), row in g.iterrows():
             z = Z[(Z.K == K) & (Z.tag == tag)]; te = z[z.y >= 2025]
             ys = [y for y in sorted(z.y.unique()) if (z.y == y).sum() >= 10]; by = [z[z.y == y].u.mean() for y in ys]
-            tt = z.u.mean() / (z.u.std() + 1e-9) * np.sqrt(len(z)); ok = len(te) >= 15 and te.u.mean() > 0 and all(v > 0 for v in by) and z.u.mean() > z.uc.mean() and tt >= 2.5
+            tt = z.u.mean() / (z.u.std() + 1e-9) * np.sqrt(len(z)); ok = len(te) >= 15 and te.u.mean() > 0 and all(v > 0 for v in by) and z.u.mean() > z.uc.mean() and tt >= 3.5
             big = z[z.s.isin(["BTCUSDT", "ETHUSDT", "SOLUSDT"])]
             pr(f"  ≥{K}R · {tag}: навчання ${row['mean']:+.2f} ({int(row['count'])}) → ПЕРЕВІРКА 2025–26 ${te.u.mean():+.2f} ({len(te)}, виграшних {100*(te.u > 0).mean():.0f}%) · усього ${z.u.mean():+.2f}/угоду, разом ${z.u.sum():+.0f}, виграшних {100*(z.u > 0).mean():.0f}% · t={tt:.1f}"
                f" · навмання ${z.uc.mean():+.2f} · BTC/ETH/SOL ${big.u.mean():+.2f} ({len(big)}) · " + " ".join(f"{y}:{v:+.2f}({(z.y == y).sum()})" for y, v in zip(ys, by)) + ("   <<< ПІДТВЕРДЖЕНО" if ok else ""))
