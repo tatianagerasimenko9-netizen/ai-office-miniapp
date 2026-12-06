@@ -637,3 +637,58 @@ if len(BB):
                        ("+ другий вхід (E2)", pd.concat([best, bb[bb.kind == "E2"]], ignore_index=True)), ("+ E1 + E2", pd.concat([best, bb], ignore_index=True))):
             late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
             pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
+
+# ---------- ЧИ МОЖНА ЗАЗДАЛЕГІДЬ ПОБАЧИТИ, ЩО BTC ВИХОДИТЬ З БОКОВИКУ (06.12.2026, власниця: «офіс має бачити, що він уже виходить») ----------
+# Записано ДО запуску. ЗОВНІШНЄ/ГІПОТЕЗА. Для кожного дня, коли BTC «у боковику» (btc_flat30), рахуємо прикмети на вчорашньому закритті:
+#  П1 де ціна в 20-денному коридорі: біля дна (<20%), середина, біля стелі (>80%);
+#  П2 стиск: ширина Боллінджера 20 у нижніх 20% за 180 днів;
+#  П3 «сходинки»: за 10 днів мінімуми ростуть, а максимуми майже рівні (тиск угору) або дзеркально (тиск униз);
+#  П4 серія: 3+ зелені / 3+ червоні дні поспіль.
+# Що далі (10 днів): «вийшов угору» = +5% раніше ніж −5%, «вниз» — навпаки, інакше «лишився».
+# І головне: скільки заробляли наші угоди SHORT і LONG, відкриті в боковику, при кожній прикметі ($ на угоду, 2022–24 / 2025–26).
+bt4, bh4, bl4, bc4 = B4["BTCUSDT"]
+BDD = pd.DataFrame({"d": (bt4 // 86400).astype(int), "h": bh4, "l": bl4, "c": bc4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+_c = BDD.c; _h20 = BDD.h.rolling(20).max(); _l20 = BDD.l.rolling(20).min(); _m = _c.rolling(20).mean(); _bw = 4 * _c.rolling(20).std() / _m
+_bq = _bw.rolling(180, min_periods=120).quantile(0.20); _up = (_c > _c.shift(1)).astype(int); _dn = (_c < _c.shift(1)).astype(int)
+_g3 = _up.rolling(3).sum() == 3; _r3 = _dn.rolling(3).sum() == 3
+def _slope(x): return np.polyfit(np.arange(len(x)), x, 1)[0]
+_ls = BDD.l.rolling(10).apply(_slope, raw=True) / _c * 10; _hs = BDD.h.rolling(10).apply(_slope, raw=True) / _c * 10
+def signs(d):
+    if d not in BDD.index or pd.isna(_bq.get(d, np.nan)): return None
+    p = (_c[d] - _l20[d]) / max(_h20[d] - _l20[d], 1e-9)
+    st = "тиск угору" if (_ls[d] > 0.02 and abs(_hs[d]) < _ls[d] / 2) else ("тиск униз" if (_hs[d] < -0.02 and abs(_ls[d]) < abs(_hs[d]) / 2) else "без тиску")
+    return {"П1 коридор": "біля стелі" if p > 0.8 else ("біля дна" if p < 0.2 else "середина"), "П2 стиск": "стиск" if _bw[d] <= _bq[d] else "без стиску",
+            "П3 сходинки": st, "П4 серія": "3+ зелені" if _g3[d] else ("3+ червоні" if _r3[d] else "без серії")}
+pr("\n=== ЧИ ВИДНО ЗАЗДАЛЕГІДЬ, ЩО BTC ВИХОДИТЬ З БОКОВИКУ ===")
+cc = _c.to_numpy(); ixd = BDD.index.to_numpy(); ev = []
+for q in range(len(ixd) - 11):
+    d = int(ixd[q])
+    if not flat30(d): continue
+    s_ = signs(d)
+    if s_ is None: continue
+    out = "лишився"
+    for j in range(q + 1, q + 11):
+        r = cc[j] / cc[q] - 1
+        if r >= 0.05: out = "вгору"; break
+        if r <= -0.05: out = "вниз"; break
+    ev.append(dict(d=d, out=out, yr=pd.Timestamp(d * 86400, unit="s").year, **s_))
+EV = pd.DataFrame(ev)
+if len(EV):
+    vc = lambda g: f"{len(g)} днів: вгору {100*(g.out == 'вгору').mean():.0f}% · вниз {100*(g.out == 'вниз').mean():.0f}% · лишився {100*(g.out == 'лишився').mean():.0f}%"
+    pr(f"  усі дні боковику: {vc(EV)}")
+    for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"):
+        for k, g in EV.groupby(f): pr(f"   {f} = {k}: {vc(g)} │ 2022–24: {vc(g[g.yr <= 2024])} │ 2025–26: {vc(g[g.yr >= 2025])}")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+    fl = base[[regime3(t) == "боковик" for t in base.t_in]].copy()
+    S_ = [signs(int(t // 86400) - 1) for t in fl.t_in]; fl = fl[[s is not None for s in S_]]; S_ = [s for s in S_ if s is not None]
+    for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"): fl[f] = [s[f] for s in S_]
+    fl["late"] = fl.t_in >= pd.Timestamp("2025-01-01").timestamp()
+    pr(f"  {lab}: наші угоди, відкриті в боковику BTC — $ на угоду при кожній прикметі:")
+    for sd in (-1, 1):
+        g0 = fl[fl.side == sd]
+        pr(f"   {'SHORT' if sd < 0 else 'LONG'} (усього {len(g0)}, ${g0.u.mean():+.2f}):")
+        for f in ("П1 коридор", "П2 стиск", "П3 сходинки", "П4 серія"):
+            pr(f"     {f}: " + " · ".join(f"{k} {len(g)} угод ${g.u.mean():+.2f} [{g[~g.late].u.mean():+.2f} / {g[g.late].u.mean():+.2f}]" for k, g in g0.groupby(f)))
