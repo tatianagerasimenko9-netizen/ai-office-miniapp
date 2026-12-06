@@ -274,3 +274,32 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
     lose = (df.u.to_numpy() < 0); best = cur = 0
     for x in lose: cur = cur + 1 if x else 0; best = max(best, cur)
     pr(f"    найдовша серія стопів поспіль: {best} угод")
+
+# ---------- РОЗБІР ПАДІНЬ (06.12.2026, власниця: «які сигнали були — лонг чи шорт, з чим пов'язано: розворот, боковик?») ----------
+pr("\n=== РОЗБІР 5 НАЙБІЛЬШИХ ПАДІНЬ: що закривалось і що робив біткоїн (набір S3b, $10 на угоду) ===")
+def btc_at(ts):
+    i = int(np.searchsorted(BT, ts, side="right")) - 1; return BCL[max(i, 0)]
+for lab, lo in (("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp()), ("2022-02…2026-11 (без ІНТРАДЕЮ)", None)):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    df = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].sort_values("t_out").reset_index(drop=True)
+    eq = df.u.cumsum().to_numpy(); pk = np.maximum.accumulate(eq); dd = eq - pk; eps = []; i = 0
+    while i < len(dd):
+        if dd[i] < 0:
+            j = i
+            while j < len(dd) and dd[j] < 0: j += 1
+            k = i + int(np.argmin(dd[i:j])); eps.append((dd[k], i, k, j)); i = j
+        else: i += 1
+    eps.sort(key=lambda x: x[0])
+    pr(f"  {lab}:")
+    for depth, i0, k, j in eps[:5]:
+        t0, t1 = df.t_out.iloc[max(i0 - 1, 0)], df.t_out.iloc[k]; w = df[(df.t_out > t0) & (df.t_out <= t1)]
+        b0, b1 = btc_at(t0), btc_at(t1); days = pd.date_range(pd.Timestamp(t0, unit="s").normalize(), pd.Timestamp(t1, unit="s").normalize(), freq="D")
+        rg = pd.Series([regime3(d.timestamp() + 86400) for d in days]).value_counts(normalize=True)
+        pr(f"    ПАДІННЯ ${depth:,.0f} · {pd.Timestamp(t0, unit='s'):%d.%m.%Y} → {pd.Timestamp(t1, unit='s'):%d.%m.%Y} · біткоїн {b0:,.0f} → {b1:,.0f} ({100*(b1/b0-1):+.0f}%) · ринок: ".replace(",", " ")
+           + ", ".join(f"{k_} {100*v:.0f}% днів" for k_, v in rg.items()))
+        for (src, side), g in w.groupby(["src", "side"]):
+            pr(f"       {src} {'LONG' if side > 0 else 'SHORT'}: {len(g)} угод, ${g.u.sum():+,.0f}, у плюсі {100*(g.u > 0).mean():.0f}%".replace(",", " "))
+        bf = df[(df.t_out > t0 - 30 * 86400) & (df.t_out <= t0)]; af = df[(df.t_out > t1) & (df.t_out <= t1 + 30 * 86400)]
+        sh = lambda z: f"LONG {len(z[z.side > 0])} (${z[z.side > 0].u.sum():+,.0f}), SHORT {len(z[z.side < 0])} (${z[z.side < 0].u.sum():+,.0f})".replace(",", " ")
+        pr(f"       за 30 днів ДО: {sh(bf)} · за 30 днів ПІСЛЯ дна: {sh(af)}")
