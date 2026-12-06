@@ -6,6 +6,7 @@
   чесна перевірка зсувом стану в часі (поріг 0,05 ÷ 12). Окремо: ВІДСКОК у стані D40 — чи гірше (відскоки продають?).
 ВІДСКОКИ BTC У СТАНІ D40: кожен відскок ≥ 10% від локального мінімуму (мінімум 10 днів) — чи оновила ціна мінімум протягом 30 днів після відскоку (так = «відскок продали»), проти тих самих
   відскоків поза станом.
+ДОПОВНЕННЯ 06.12.2026 (власниця: «а якщо СВІНГ брати лише ср–пт — усе одно мінус?»): DOWSPLIT=1 — СВІНГ LONG/SHORT окремо ср–пт та інші дні (той самий поріг).
 Використання: deep_dd_lab.py SW_TRADES BOUNCE_FEAT_WIDE"""
 import io, os, sys, zipfile, time, urllib.request, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
@@ -73,6 +74,7 @@ KAP = np.zeros(NDAY, bool); last = -999
 for i in range(NDAY):
     if dd[i] <= -0.4 and (r1[i] <= -0.08 or r3[i] <= -0.15) and i - last >= 60: last = i; KAP[i:i + 61] = True
 ST = {"D30 BTC нижче максимуму 90 днів на ≥ 30%": dd <= -0.30, "D40 BTC нижче максимуму 90 днів на ≥ 40%": dd <= -0.40, "KAP 60 днів після капітуляції": KAP}
+DOWSPLIT = os.environ.get("DOWSPLIT") == "1"
 pr(f"Днів у стані: " + " · ".join(f"{k.split()[0]} {int(np.nansum(v))}" for k, v in ST.items()))
 # ---------- СВІНГ: перерахунок як є / перевернуто / лімітний вхід ----------
 SW["t_in"] = SW.ts + 14400; rows = []
@@ -106,13 +108,16 @@ def flat30(d):
     if k < 30 or k >= NDAY: return False
     c_ = C.to_numpy()[k - 30:k + 1]; ch = c_[-1] / c_[0] - 1; er = abs(np.log(c_[-1] / c_[0])) / max(1e-12, np.abs(np.diff(np.log(c_))).sum()); return abs(ch) < 0.08 or er < 0.15
 SW["flat"] = [flat30(int(d)) for d in SW.d]; fl = (SW.sig == "rsi2") & (SW.side > 0) & SW.flat
-G = pd.DataFrame({"grp": np.where(fl, "ПЕРЕВЕРНУТИЙ СВІНГ", np.where(SW.side > 0, "СВІНГ LONG", "СВІНГ SHORT")), "u": np.where(fl, SW.ur, SW.u), "d": SW.d.astype(int), "y": SW.y})
+_dow = pd.to_datetime(SW.t_in, unit="s").dt.day_of_week.isin([2, 3, 4]).to_numpy()
+_g = np.where(fl, "ПЕРЕВЕРНУТИЙ СВІНГ", np.where(SW.side > 0, "СВІНГ LONG", "СВІНГ SHORT"))
+_g = np.where(DOWSPLIT & ~fl, np.char.add(_g.astype(str), np.where(_dow, " ср–пт", " інші дні")), _g)
+G = pd.DataFrame({"grp": _g, "u": np.where(fl, SW.ur, SW.u), "d": SW.d.astype(int), "y": SW.y})
 E = BNF[(BNF.K >= 1) & (BNF.F == 2) & (BNF["T"] == 1) & BNF.grp.isin(["S", "C"])]
 G = pd.concat([G, pd.DataFrame({"grp": "ВІДСКОК", "u": E.usd.to_numpy(), "d": (E.tf // 86400).astype(int).to_numpy() - 1, "y": pd.to_datetime(E.tf, unit="s").dt.year.to_numpy()})], ignore_index=True)
 G = G[(G.d >= D0) & (G.d < D0 + NDAY)].reset_index(drop=True); DI = G.d.to_numpy() - D0; OFFS = np.arange(90, NDAY - 90); PMAX = 0.05 / 12
 for sn, S in ST.items():
     pr(f"\n== {sn}")
-    for g in ("СВІНГ LONG", "СВІНГ SHORT", "ПЕРЕВЕРНУТИЙ СВІНГ", "ВІДСКОК"):
+    for g in (("СВІНГ LONG ср–пт", "СВІНГ LONG інші дні", "СВІНГ SHORT ср–пт", "СВІНГ SHORT інші дні") if DOWSPLIT else ()) + ("СВІНГ LONG", "СВІНГ SHORT", "ПЕРЕВЕРНУТИЙ СВІНГ", "ВІДСКОК"):
         gm = (G.grp == g).to_numpy(); m = gm & S[DI]; a, r_ = G[m], G[gm & ~S[DI]]
         if len(a) < 30: pr(f"  {g:20s} n={len(a)} — замало"); continue
         obs = a.u.mean() - r_.u.mean(); sh = []
