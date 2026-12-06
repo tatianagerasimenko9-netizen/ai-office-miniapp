@@ -14,6 +14,11 @@
   РЕЖИМ = BTC на момент входу вище / нижче 200-денної середньої (класичний фільтр, ЗОВНІШНЄ). «ПРАЦЮЄ ЗА РЕЖИМОМ» = ті самі умови всередині режиму, що збігається з напрямком (SHORT+ведмідь, LONG+бик).
   ЧАСТИНА 3. ТРИМАТИ СВІНГ ДОВШЕ: угода закрилась за часом (10 діб) з рухом ≥ K R і без тейку → замість закриття тримати ще до 30 днів зі стопом на вході (беззбиток) або на 0,786 відкату, тейк СВІНГу.
   Різниця $ на угоду проти закриття на 10-й день (той самий ризик $10).
+ДОПОВНЕННЯ v3 (записано ДО запуску, прохання власниці: підтягувати стоп / беззбиток; показати в доларах):
+  ЧАСТИНА 4. ВЕДЕННЯ САМОГО СВІНГУ від входу (ті самі угоди): база = стоп 3 ATR, тейк 6R, 10 діб.
+    BE3 — після руху ≥3R стоп у беззбиток; L50 — після ≥3R стоп підтягується так, щоб зберегти 50% найкращого руху (тягнеться за ціною);
+    L50/30 і BE3/30 — те саме, але тримати до 30 діб; L50/0 — L50 з 2R. Різниця $ проти бази на угоду, по роках, окремо режим за напрямком.
+  ЧАСТИНА 5. ДОЛАРИ ПО РОКАХ для трьох найкращих варіантів перезаходу за режимом (кожного боку): угод і $ разом за рік.
 Використання: sw_reentry_lab.py swmfe_trades.csv"""
 import io, os, sys, zipfile, time, urllib.request, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
@@ -59,7 +64,7 @@ _reg = (_dd > _sma).astype(int) - (_dd <= _sma).astype(int); _reg[_sma.isna()] =
 def regime(ts):
     d = int(ts // 86400) - 1; k = _reg.index.searchsorted(d, side="right") - 1
     return int(_reg.iloc[k]) if k >= 0 else 0
-P3 = []
+P3 = []; P4 = []
 cost = lambda how, rp: (FEE + SLP + (SLP if how == "sl" else 0.0)) / rp
 
 
@@ -88,6 +93,21 @@ for r in SW.itertuples():
     m = e; kR = None; mfe = 0.0
     for j in range(i + 1, end + 1):
         m = max(m, H[j]) if sd > 0 else min(m, L[j]); mfe = sd * (m - e) / R
+    # ЧАСТИНА 4: ведення СВІНГу
+    rg0 = regime(r.ts); rp0 = r.risk_pct
+    def mg(arm, keep, nb):
+        sl = sl0; mm = e
+        for j in range(i + 1, min(len(C), i + 1 + nb)):
+            if (L[j] <= sl) if sd > 0 else (H[j] >= sl): return sd * (sl - e) / R, "sl"
+            if (H[j] >= tp0) if sd > 0 else (L[j] <= tp0): return TPR, "tp"
+            mm = max(mm, H[j]) if sd > 0 else min(mm, L[j]); g = sd * (mm - e) / R
+            if arm is not None and g >= arm:
+                ns = e if keep == 0 else e + sd * keep * abs(mm - e)
+                sl = max(sl, ns) if sd > 0 else min(sl, ns)
+        return sd * (C[min(len(C), i + 1 + nb) - 1] - e) / R, "time"
+    rb, hb = mg(None, 0, HOLD); base = 10 * (rb - cost(hb, rp0))
+    for vn, arm, keep, nb in (("BE3", 3, 0, HOLD), ("L50", 3, 0.5, HOLD), ("L50 з 2R", 2, 0.5, HOLD), ("BE3/30", 3, 0, 180), ("L50/30", 3, 0.5, 180), ("база/30", None, 0, 180)):
+        rv, hv = mg(arm, keep, nb); P4.append((r.sym, r.y, sd, vn, 10 * (rv - cost(hv, rp0)) - base, base, rg0))
     # ЧАСТИНА 1: угоди, що дійшли до ≥K R, але не взяли тейк
     if how0 != "tp" and mfe >= 3:
         row = [r.sym, r.y, sd, mfe]
@@ -172,7 +192,7 @@ def judge(z):
     ys = [y for y in sorted(z.y.unique()) if (z.y == y).sum() >= 10]; by = [z[z.y == y].u.mean() for y in ys]
     a, b = z[z.y <= 2024].u, z[z.y >= 2025].u
     ok = len(ys) >= 3 and all(v > 0 for v in by) and z.u.mean() > z.uc.mean() and len(a) >= 10 and len(b) >= 10 and a.mean() > 0 and b.mean() > 0
-    return ok, ys, by, a.mean(), b.mean()
+    return bool(ok), ys, by, a.mean(), b.mean()
 pr("\nЧАСТИНА 2-РЕЖИМ. Перезахід лише коли режим BTC збігається з напрямком (SHORT — BTC нижче 200-денної, LONG — вище)")
 out = []
 for key, z in X[X.rg == X.sd].groupby(["sd", "K", "f", "mode", "sn", "tn"]):
@@ -196,3 +216,22 @@ for k in (3, 4, 5):
                 ys = [y for y in sorted(z.y.unique()) if (z.y == y).sum() >= 8]
                 pr(f"  {nm} ≥{k}R · стоп {sn} · {rgn}: {len(z)} угод · ${z.u.mean():+.2f}/угоду (краще у {100*(z.u > 0).mean():.0f}%) · BTC/ETH/SOL ${z[z.s.isin(['BTCUSDT','ETHUSDT','SOLUSDT'])].u.mean():+.2f}"
                    f" · по роках " + " ".join(f"{y}:{z[z.y == y].u.mean():+.2f}({(z.y == y).sum()})" for y in ys))
+
+W = pd.DataFrame(P4, columns=["s", "y", "sd", "vn", "d", "base", "rg"])
+pr("\nЧАСТИНА 4. ВЕДЕННЯ СВІНГУ: різниця $ на угоду проти звичайного правила (плюс = краще)")
+for sd, nm in ((-1, "SHORT"), (1, "LONG")):
+    b0 = W[(W.sd == sd) & (W.vn == "BE3")]
+    pr(f"  {nm}: угод {len(b0)}, звичайне правило ${b0.base.mean():+.2f}/угоду (разом ${b0.base.sum():+.0f})")
+    for vn in ("BE3", "L50", "L50 з 2R", "BE3/30", "L50/30", "база/30"):
+        for rgn, rgf in (("усі", None), ("режим за напрямком", sd)):
+            z = W[(W.sd == sd) & (W.vn == vn)]
+            if rgf is not None: z = z[z.rg == rgf]
+            ys = sorted(z.y.unique())
+            pr(f"    {vn:9s} · {rgn}: ${z.d.mean():+.2f}/угоду (разом ${z.d.sum():+.0f}) · по роках " + " ".join(f"{y}:{z[z.y == y].d.mean():+.2f}" for y in ys))
+pr("\nЧАСТИНА 5. ПЕРЕЗАХІД ЗА РЕЖИМОМ — долари по роках (ризик $10 на угоду)")
+for sd in (-1, 1):
+    top = [o for o in out if o[2][0] == sd][:3]
+    for o in top:
+        key = o[2]; z = X[(X.rg == X.sd) & (X.sd == key[0]) & (X.K == key[1]) & (X.f == key[2]) & (X["mode"] == key[3]) & (X.sn == key[4]) & (X.tn == key[5])]
+        pr(f"  {'SHORT' if sd < 0 else 'LONG '} ≥{key[1]}R · відкат {key[2]:.3f} · {'лімітом' if key[3] == 'A' else 'після слабкості'} · {key[4]} · {key[5]}: разом ${z.u.sum():+.0f} за {len(z)} угод · "
+           + " · ".join(f"{y}: {int((z.y == y).sum())} угод ${z[z.y == y].u.sum():+.0f}" for y in sorted(z.y.unique())) + f" · найгірша серія мінусів поспіль {max((len(list(g)) for k_, g in __import__('itertools').groupby(z.u < 0) if k_), default=0)}")

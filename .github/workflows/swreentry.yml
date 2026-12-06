@@ -35,3 +35,4 @@ jobs:
           for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
 
 # v2: режим BTC + тримати довше
+# v3: ведення СВІНГу і долари
