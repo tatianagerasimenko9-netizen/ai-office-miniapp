@@ -568,3 +568,72 @@ for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01
     for nm, d_ in (("кращий набір", best), ("+ G1 BTC вийшов з боковику", g1(best)), ("+ G2 серія стопів", g2(best)), ("+ G1 + G2", g2(g1(best)))):
         late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]; mo = d_.groupby(pd.to_datetime(d_.t_out, unit="s").dt.to_period("M")).u.sum().sort_values()
         pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f} · 3 найгірші місяці: ".replace(",", " ") + " · ".join(f"{p} ${v:+.0f}" for p, v in mo.head(3).items()))
+
+# ---------- НАМИСТИНКА: ВЕЛИКИЙ ПРЯМОКУТНИК (06.12.2026, скриншоти власниці: Viktor Trade — WTRG, EURUSD, CADCHF, BTC) ----------
+# Джерело: скриншоти каналу (прямокутник місяцями, багато дотиків стелі → пробій; «другий вхід» — повернення до пробитого рівня;
+# EURUSD — нижчі вершини всередині (трикутник) → пробій униз). Пороги на скриншотах НЕ ПІДТВЕРДЖЕНО → наші числа = ГІПОТЕЗА, записано ДО запуску:
+#  коробка: L = 60 / 120 / 250 денних свічок до вчора, ширина 10–60%, 3+ окремі дотики стелі і 2+ дна (зона 10% ширини, розрив 5+ днів), вчорашнє закриття всередині.
+#  E1 «пробій»: закриття дня за межею → вхід на закритті; стоп — чверть коробки всередину; ціль — висота коробки; до 120 днів (на 4 год).
+#  E2 «другий вхід»: після пробою протягом 20 днів ціна повертається до рівня (мін ≤ рівень + 5% ширини) і закривається за ним → вхід; стоп і ціль ті самі.
+#  «Тиск» (трикутник): нахил денних макс і мін за останні 40 днів коробки; вершини падають, а дно рівне → тиск униз (дзеркально вгору).
+#  Усі режими ринку (окремо показуємо боковик BTC). Одна угода на коробку в кожному типі входу.
+def big_box():
+    rows = []
+    for s, (t4, H4, L4, C4) in B4.items():
+        if s == "BTCUSDT": continue
+        d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": H4, "l": L4, "c": C4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        ix = d.index.to_numpy(); h = d.h.to_numpy(); l = d.l.to_numpy(); c = d.c.to_numpy()
+        for L in (60, 120, 250):
+            k = L + 1; done_until = -1
+            while k < len(c) - 2:
+                top = h[k - L:k].max(); bot = l[k - L:k].min(); w = top - bot
+                ok = bot > 0 and 0.10 <= top / bot - 1 <= 0.60 and bot < c[k - 1] < top and k > done_until
+                if ok:
+                    ut = np.where(h[k - L:k] >= top - 0.10 * w)[0]; ub = np.where(l[k - L:k] <= bot + 0.10 * w)[0]
+                    nt = 1 + int((np.diff(ut) >= 5).sum()) if len(ut) else 0; nb = 1 + int((np.diff(ub) >= 5).sum()) if len(ub) else 0
+                    ok = nt >= 3 and nb >= 2
+                if not ok or not (c[k] > top or c[k] < bot): k += 1; continue
+                sd = 1 if c[k] > top else -1; lvl = top if sd > 0 else bot
+                xs = np.arange(40); hs = np.polyfit(xs, h[k - 40:k], 1)[0] / w * 40; ls = np.polyfit(xs, l[k - 40:k], 1)[0] / w * 40
+                press = -1 if (hs < -0.15 and abs(ls) < abs(hs) / 2) else (1 if (ls > 0.15 and abs(hs) < ls / 2) else 0)
+                tag = "за тиском" if press == sd else ("проти тиску" if press == -sd else "без тиску")
+                def go(kind, q, e):
+                    slv = lvl - sd * 0.25 * w; tpv = lvl + sd * w; rp = abs(e - slv) / e
+                    if rp < 0.003 or sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: return
+                    j0 = int(np.searchsorted(t4, (int(ix[q]) + 1) * 86400))
+                    if j0 >= len(C4) - 2: return
+                    Rv, how, jx = walk2(H4, L4, C4, j0, 720, sd, e, slv, tpv)
+                    tin = (int(ix[q]) + 1) * 86400
+                    rows.append(dict(src="ПРЯМОКУТНИК", kind=kind, L=L, tag=tag, touches=nt, t_in=tin, t_out=t4[jx] + 14400, side=sd, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin), pocket=False))
+                go("E1", k, c[k])
+                for q in range(k + 1, min(len(c) - 1, k + 21)):
+                    if sd * (c[q] - (lvl - sd * 0.25 * w)) <= 0: break
+                    if (l[q] <= lvl + 0.05 * w if sd > 0 else h[q] >= lvl - 0.05 * w) and sd * (c[q] - lvl) > 0: go("E2", q, c[q]); break
+                done_until = k + L // 2; k += 1
+    return pd.DataFrame(rows)
+BB = big_box()
+pr("\n=== НАМИСТИНКА: ВЕЛИКИЙ ПРЯМОКУТНИК (як на скриншотах Viktor Trade) ===")
+if len(BB):
+    yrs = lambda g: " ".join(f"{y}:{v:+.0f}" for y, v in g.groupby(pd.to_datetime(g.t_in, unit='s').dt.year).u.sum().items())
+    st = lambda g: f"{len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100*(g.u > 0).mean():.0f}% · разом ${g.u.sum():+,.0f}".replace(",", " ")
+    for kd, nm in (("E1", "вхід на пробої"), ("E2", "другий вхід (повернення до рівня)")):
+        g0 = BB[BB.kind == kd]; pr(f"  {nm}: {st(g0)} · по роках {yrs(g0)}")
+        for L, g in g0.groupby("L"): pr(f"     коробка {L} днів: {st(g)}")
+        for sd in (1, -1):
+            g = g0[g0.side == sd]
+            if len(g): pr(f"     {'вгору LONG' if sd > 0 else 'вниз SHORT'}: {st(g)} · 2022–24 ${g[pd.to_datetime(g.t_in, unit='s').dt.year <= 2024].u.mean():+.2f} / 2025–26 ${g[pd.to_datetime(g.t_in, unit='s').dt.year >= 2025].u.mean():+.2f}")
+        pr("     тиск (трикутник): " + " · ".join(f"{k}: {st(g)}" for k, g in g0.groupby("tag")))
+        pr("     ринок BTC: " + " · ".join(f"{k}: {st(g)}" for k, g in g0.groupby("reg")))
+        pr("     дотиків стелі: " + " · ".join(f"{k if k < 6 else '6+'}: {st(g)}" for k, g in g0.assign(tc=g0.touches.clip(upper=6)).groupby("tc")).replace("k", "k"))
+    for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі чотири)", pd.Timestamp("2024-01-01").timestamp())):
+        D = ALL if lo is None else ALL[ALL.t_in >= lo]
+        if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+        base = dict((nm[:3], d_) for nm, d_, _ in sets(D.reset_index(drop=True)))["S3b"].reset_index(drop=True)
+        isfl = np.array([regime3(t) == "боковик" for t in base.t_in]); best = base[~(isfl & (base.src == "СВІНГ") & ~base.flip.astype(bool) & (base.sig.astype(str) == "boll"))]
+        sb = SB[(SB.t_in >= D.t_in.min()) & (SB.t_in <= D.t_in.max())]; best = pd.concat([best, sb[sb.kind.str.startswith("BOXF")]], ignore_index=True)
+        bb = BB[(BB.t_in >= D.t_in.min()) & (BB.t_in <= D.t_in.max())]
+        pr(f"  {lab}:")
+        for nm, d_ in (("кращий набір", best), ("+ пробій (E1)", pd.concat([best, bb[bb.kind == "E1"]], ignore_index=True)),
+                       ("+ другий вхід (E2)", pd.concat([best, bb[bb.kind == "E2"]], ignore_index=True)), ("+ E1 + E2", pd.concat([best, bb], ignore_index=True))):
+            late = d_[d_.t_in >= pd.Timestamp("2025-01-01").timestamp()]
+            pr(f"    {nm}: {fmt2(d_)}\n        лише 2025–26: ${late.u.sum():+,.0f}".replace(",", " "))
