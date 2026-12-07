@@ -40,7 +40,7 @@ def is_flip(row: Dict[str, Any]) -> bool:
     return str(row.get("sig_id", "")).startswith("SW|") and bool(_td_hyp(row).get("flip"))
 
 
-TOP5_STRAT = ("ІНТРАДЕЙ ТОП-5", "🔥", "#EA580C", "#ffffff", "15 хв · угоди до 2 діб · SHORT на монеті з ТОП-5 зростання")   # рішення власниці 07.12.2026: окремий вигляд
+TOP5_STRAT = ("ІНТРАДЕЙ ТОП-5", "🔥", "#C2410C", "#ffffff", "15 хв · угоди до 2 діб")   # рішення власниці 07.12.2026: окремий вигляд
 
 
 def is_top5(row: Dict[str, Any]) -> bool:

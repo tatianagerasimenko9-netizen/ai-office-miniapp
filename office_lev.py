@@ -469,7 +469,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             x["n"] += 1
             if d["status"] == "SENT":
                 x["open"] += 1; x["open_usd"] += v or 0.0
-            elif closed: x["closed"] += 1; x["usd"] += v
+            elif closed: x["closed"] += 1; x["usd"] += v; x.setdefault("cd", set()).add(int(float(d["created_ts"]) // 86400))
             g_ = geo(d); ex = (g_.get("out") or {}).get("px")
             x["items"].insert(0, _zi(d["symbol"], d["direction"], _ZK.get(d["status"], "open"), v, d["created_ts"],
                                      {"why": vd[1], "vk": vd[0], "silent": bool(hy.get("mute")), "strat": st, "entry": _px(e), "sl": _px(sl), "tp": _px(d["tp"]) if d.get("tp") else "—", "exit": _px(float(ex)) if ex else None,
@@ -478,7 +478,9 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
         for x in sorted(g.values(), key=lambda v: (v["strat"], order.get(v["k"], 9))):
             cmp_ = (rest if x["k"] == "top" else base).get(x["strat"], [])
             avg = x["usd"] / x["closed"] if x["closed"] else None; cavg = sum(cmp_) / len(cmp_) if cmp_ else None
+            nd = len(x.pop("cd", set()) or ()); NEED_D = 10           # 07.12.2026: угоди одного дня ходять разом (одна подія) — рахуємо й різні дні
             if x["closed"] < NEED or len(cmp_) < NEED: stt, txt = "wait", f"Мало даних: закрито {x['closed']} з {NEED} потрібних. Рахуємо далі."
+            elif nd < NEED_D: stt, txt = "wait", f"Мало даних: закрито {x['closed']} угод, але лише за {nd} різних днів — угоди одного дня рухаються разом, як одна. Потрібно {NEED_D} днів. Рахуємо далі."
             elif (avg > cavg) if x["k"] == "top" else (avg < cavg): stt, txt = "ok", "✅ Правило працює: " + ("TOP наживо кращі за решту." if x["k"] == "top" else "пропущені наживо гірші за ті, що радили брати.")
             else: stt, txt = "bad", "⚠️ Перевірити правило: " + ("TOP наживо НЕ кращі за решту." if x["k"] == "top" else "пропущені наживо НЕ гірші за взяті — можливо, правило більше не працює.")
             x.update(usd=round(x["usd"], 0), open_usd=round(x["open_usd"], 0), avg=None if avg is None else round(avg, 2), cmp_avg=None if cavg is None else round(cavg, 2), cmp_n=len(cmp_),

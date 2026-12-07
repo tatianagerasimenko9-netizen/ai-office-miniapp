@@ -43,6 +43,7 @@ def render_td(row, bars):
     import textwrap
     from office_br.card import strat, td_size, usd_fmt, warn_line
     nm, _em, bcol, dcol, sub = strat(row); nm = _hy.get("label", nm); sub = _hy.get("sub", sub)
+    if nm.endswith(" ТОП-5"): nm = nm[:-6]                    # на картинці «ТОП-5» — окремою плашкою з вогником
     wl = warn_line(row); wr_ = textwrap.wrap((lambda t: t[0].upper() + t[1:])(wl.split(": ", 1)[1]), 40)[:3] if wl else []
     H_IN = 9.0 + ((.62 + .3 * len(wr_) + .1) if wr_ else 0.0)
     with matplotlib.rc_context({"text.parse_math": False}):
@@ -61,7 +62,24 @@ def render_td(row, bars):
                 fig.text(.76 - _w / 2, 1 - u(.42), _txt, color=_col if _B else "#FFFFFF", fontsize=20 if _vd[0] == "top" else 14.5, fontweight="bold", va="center", ha="center")
         except Exception:  # noqa: BLE001
             pass
-        fig.text(.05, 1 - u(.77), sub, color=dcol, fontsize=12.5, va="center")
+        try:                                                  # 🔥 ТОП-5 (07.12.2026, власниця: «вогники на самій картці»): жовта плашка з намальованим вогником біля номера
+            from office_br.card import is_top5 as _t5
+            if _t5(row):
+                from matplotlib.path import Path as _P
+                from matplotlib.patches import PathPatch as _PP
+                _x0, _w5 = .44, .30
+                fig.patches.append(FancyBboxPatch((_x0, 1 - u(.66)), _w5, u(.48), boxstyle="round,pad=0.004,rounding_size=0.03", transform=fig.transFigure, facecolor="#FFE14D", edgecolor="#FFFFFF", linewidth=2.2))
+                _cy = 1 - u(.44); _sx = .03; _asp = fig.get_figwidth() / H_IN
+                for _fx in (_x0 + .035, _x0 + _w5 - .035):            # два вогники з боків
+                    for _c, _f, _dy in (("#E8590C", 1.0, 0.0), ("#FFB000", .58, -.22)):
+                        sc = _sx * _f
+                        v = [(0, 1.0), (.55, .2), (.45, -.55), (0, -.6), (-.45, -.55), (-.55, .2), (0, 1.0)]
+                        pts = [(_fx + x * sc, _cy + (y * sc + _dy * _sx) * _asp) for x, y in v]
+                        fig.patches.append(_PP(_P(pts, [_P.MOVETO] + [_P.CURVE3] * 6), transform=fig.transFigure, facecolor=_c, edgecolor="none"))
+                fig.text(_x0 + _w5 / 2, 1 - u(.42), "ТОП-5", color="#7A1F00", fontsize=20, fontweight="bold", va="center", ha="center")
+        except Exception:  # noqa: BLE001
+            pass
+        fig.text(.05, 1 - u(.77), sub, color=dcol, fontsize=14, fontweight="bold", va="center")
         fig.text(.05, 1 - u(1.42), sym, color=TXT, fontsize=29, fontweight="bold", va="center")
         fig.text(.95, 1 - u(1.42), "▲ LONG" if side > 0 else "▼ SHORT", color=GRN if side > 0 else RED, fontsize=26, fontweight="bold", va="center", ha="right")
         ax = fig.add_axes([.03, u(H_IN - 1.7 - 4.1), .80, u(4.1)]); ax.set_facecolor(BG)
