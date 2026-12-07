@@ -75,3 +75,6 @@ rt = dict(r, sig_id="TD|DOGEUSDT|SHORT|1", direction="SHORT", hyp_json=json.dump
 assert "🔥 Монета в ТОП-5 зростання за добу" in card.build_td_caption_html(rt)
 assert "🔥" not in card.build_td_caption_html(dict(rt, hyp_json=json.dumps({"rank24": 9})))
 print("OK top24")
+assert card.strat(rt)[0] == "ІНТРАДЕЙ ТОП-5" and "🔥 <b>ІНТРАДЕЙ ТОП-5 №" in card.build_td_caption_html(rt)
+assert card.strat(dict(rt, direction="LONG"))[0] == "ІНТРАДЕЙ"
+print("OK top5 strat")
