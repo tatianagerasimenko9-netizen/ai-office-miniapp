@@ -40,9 +40,21 @@ def is_flip(row: Dict[str, Any]) -> bool:
     return str(row.get("sig_id", "")).startswith("SW|") and bool(_td_hyp(row).get("flip"))
 
 
+TOP5_STRAT = ("ІНТРАДЕЙ ТОП-5", "🔥", "#EA580C", "#ffffff", "15 хв · угоди до 2 діб · SHORT на монеті з ТОП-5 зростання")   # рішення власниці 07.12.2026: окремий вигляд
+
+
+def is_top5(row: Dict[str, Any]) -> bool:
+    """ІНТРАДЕЙ SHORT на монеті з ТОП-5 зростання за 24 год (журнал EG: +$13 на угоду проти +$5). Вимикач MARK_TOP24=0."""
+    if not str(row.get("sig_id", "")).startswith("TD|") or row.get("direction") != "SHORT": return False
+    if __import__("os").getenv("MARK_TOP24", "1").strip() == "0": return False
+    try: return 0 < int(_td_hyp(row).get("rank24") or 0) <= 5
+    except (TypeError, ValueError): return False
+
+
 def strat(row: Dict[str, Any]):
     """(назва, емодзі, колір шапки, колір тексту на шапці, підпис) за префіксом sig_id: TD → ІНТРАДЕЙ, SW → СВІНГ (перевернутий — зелений)."""
     if is_flip(row): return FLIP_STRAT
+    if is_top5(row): return TOP5_STRAT
     return STRATS.get(str(row.get("sig_id", "")).split("|", 1)[0], STRATS["TD"])
 
 
@@ -226,8 +238,7 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
         L.append("💪 На історії 70% таких угод у плюсі")
-    if pfx == "TD" and d == "SHORT" and hy.get("rank24") and int(hy["rank24"]) <= 5 and __import__("os").getenv("MARK_TOP24", "1").strip() != "0":
-        L.append("🔥 Монета в ТОП-5 зростання за добу — такі SHORT на історії +$13")      # журнал EG (07.12.2026, згода власниці)
+    if is_top5(row): L.append("🔥 Монета в ТОП-5 зростання за добу — такі SHORT на історії +$13")      # журнал EG (07.12.2026, згода власниці)
     if pfx == "SW" and hy.get("bigbox") and d == "LONG": L.append("📦 Монета нещодавно пробила велику коробку вгору")
     if pfx == "TR": L.append("🔀 Очікується: хибний винос " + ("униз → рух угору" if d == "LONG" else "угору → рух униз"))
     if pfx == "PR": L.append("📦 Очікується: " + (("вихід з коробки " if hy.get("kind") != "E2" else "після повернення до рівня — рух ") + ("угору" if d == "LONG" else "униз")))
