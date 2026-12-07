@@ -226,6 +226,8 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
         L.append("💪 На історії 70% таких угод у плюсі")
+    if pfx == "TD" and d == "SHORT" and hy.get("rank24") and int(hy["rank24"]) <= 5 and __import__("os").getenv("MARK_TOP24", "1").strip() != "0":
+        L.append("🔥 Монета в ТОП-5 зростання за добу — такі SHORT на історії +$13")      # журнал EG (07.12.2026, згода власниці)
     if pfx == "SW" and hy.get("bigbox") and d == "LONG": L.append("📦 Монета нещодавно пробила велику коробку вгору")
     if pfx == "TR": L.append("🔀 Очікується: хибний винос " + ("униз → рух угору" if d == "LONG" else "угору → рух униз"))
     if pfx == "PR": L.append("📦 Очікується: " + (("вихід з коробки " if hy.get("kind") != "E2" else "після повернення до рівня — рух ") + ("угору" if d == "LONG" else "униз")))

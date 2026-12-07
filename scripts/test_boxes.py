@@ -71,3 +71,7 @@ print("OK r7 r9")
 mk._TREND.update({"day": int(time.time() // 86400), "v": {"c20": 0.0, "rally": False, "rsi": 75.0}}); mk._STEPS.update({"day": int(time.time() // 86400), "v": ""})
 assert mk.block_reason("SHORT") == "BTCHOT" and mk.block_reason("LONG") is None
 print("OK r8")
+rt = dict(r, sig_id="TD|DOGEUSDT|SHORT|1", direction="SHORT", hyp_json=json.dumps({"rank24": 3}))
+assert "🔥 Монета в ТОП-5 зростання за добу" in card.build_td_caption_html(rt)
+assert "🔥" not in card.build_td_caption_html(dict(rt, hyp_json=json.dumps({"rank24": 9})))
+print("OK top24")

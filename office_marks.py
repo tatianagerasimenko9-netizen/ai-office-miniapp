@@ -233,6 +233,17 @@ def market_context(fetch, sym: str) -> Dict[str, Any]:
         if isinstance(j, list) and j: out["ls"] = round(float(j[-1]["longShortRatio"]), 4)
     except Exception:  # noqa: BLE001
         pass
+    try:                                                    # місце монети за зростанням за 24 год серед монет СВІНГу (як вкладка Binance; журнал EG, all_lab v21)
+        from office_market_data import _http_get_json
+        from office_td.swing import SYMBOLS as _SY, COMMODITIES as _CM
+        j = _http_get_json("https://fapi.binance.com/fapi/v1/ticker/24hr", {})
+        if isinstance(j, list):
+            uni = {s for s in _SY if s not in _CM and s != "BTCUSDT"}
+            ch = sorted(((float(x["priceChangePercent"]), x["symbol"]) for x in j if x.get("symbol") in uni), reverse=True)
+            if len(ch) >= 20 and sym in {s for _, s in ch}:
+                out["rank24"] = 1 + [s for _, s in ch].index(sym); out["rank24_n"] = len(ch)
+    except Exception:  # noqa: BLE001
+        pass
     try:                                                    # «стіни» у стакані (≥ $500 тис.): кількість і найбільша з кожного боку — лише тихий запис
         from office_market_data import fetch_order_book_walls
         w = fetch_order_book_walls(sym)
