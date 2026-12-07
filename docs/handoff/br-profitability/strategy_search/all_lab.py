@@ -181,7 +181,10 @@ for r in SWo.itertuples():
             ent = C4[q]; slv = Z + 0.25 * imp; tpv = (ent + mm) / 2; rp = (slv - ent) / ent
             if rp < 0.003: break
             Rv, how, jx = walk2(H4, L4, C4, q + 1, 360, -1, ent, slv, tpv); tin = t4[q] + 14400
-            rp_rows.append(dict(src="ПОВТОР", sym=r.sym, t_in=tin, t_out=t4[jx] + 14400, side=-1, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin)))
+            alt = {}
+            for hd in (10, 20, 30):
+                Ra, ha, ja = walk2(H4, L4, C4, q + 1, hd * 6, -1, ent, slv, tpv); alt[f"u{hd}"] = 10 * (Ra - cost(ha, rp)); alt[f"d{hd}"] = (t4[ja] + 14400 - tin) / 86400
+            rp_rows.append(dict(src="ПОВТОР", sym=r.sym, t_in=tin, t_out=t4[jx] + 14400, side=-1, u=10 * (Rv - cost(how, rp)), flip=False, dow=pd.Timestamp(tin, unit="s").day_of_week, reg=regime3(tin), rp=rp, **alt))
             break
 RPd = pd.DataFrame(rp_rows); pr(f"ПОВТОР: {len(RPd)} угод · ${RPd.u.mean():+.2f} · виграшних {100*(RPd.u > 0).mean():.0f}% · без п'ятниці {len(RPd[RPd.dow != 4])} (${RPd[RPd.dow != 4].u.mean():+.2f})")
 C_ = pd.DataFrame({"src": "ІНТРАДЕЙ", "sym": SENT.sym, "t_in": SENT.ts, "t_out": SENT.ts + 48 * 3600, "side": SENT.side, "u": SENT.u, "flip": False, "dow": pd.to_datetime(SENT.ts, unit="s").dt.day_of_week, "pocket": SENT.pocket})
@@ -1012,3 +1015,14 @@ if len(TM):
         for lo_, hi_ in ((0.08, 0.15), (0.15, 0.30), (0.30, 9)):
             x = g[(g.ch.abs() >= lo_) & (g.ch.abs() < hi_)]
             if len(x) >= 20: pr(f"      рух {int(lo_*100)}–{int(hi_*100) if hi_ < 9 else '∞'}%: {len(x)} угод ${x.u.mean():+.2f} [{x[~x.late].u.mean():+.2f}/{x[x.late].u.mean():+.2f}]")
+
+
+# ---------- ФАНДИНГ: ПОВТОР (до 60 діб) І СВІНГ (до 10 діб) (07.12.2026, обіцяна перевірка) ----------
+# Записано ДО запуску. Фандинг ГІПОТЕЗА 0,03% позиції на добу; позиція = $10 / відстань до стопу. ПОВТОР — також строк 10/20/30 діб.
+pr("\n=== ФАНДИНГ: ПОВТОР І СВІНГ ===")
+R_ = RPd[RPd.dow != 4].copy(); R_["late"] = R_.t_in >= pd.Timestamp("2025-01-01").timestamp()
+for hd, uc, dc in ((10, "u10", "d10"), (20, "u20", "d20"), (30, "u30", "d30"), (60, "u", None)):
+    dd_ = R_[dc] if dc else (R_.t_out - R_.t_in) / 86400; f_ = 10 * FUND * dd_ / R_.rp; net = R_[uc] - f_
+    pr(f"  ПОВТОР до {hd} діб: {len(R_)} угод · без фандингу ${R_[uc].mean():+.2f} · фандинг ${f_.mean():.2f} · ЧИСТИМИ ${net.mean():+.2f}/угоду · у плюсі {100*(net > 0).mean():.0f}% · тримали в середньому {dd_.mean():.1f} дн (90% ≤ {dd_.quantile(.9):.0f}) · 2022–24 ${net[~R_.late].mean():+.2f} / 2025–26 ${net[R_.late].mean():+.2f}")
+S_ = A.dropna(subset=["risk_pct"]); dd_ = (S_.t_out - S_.t_in) / 86400; f_ = 10 * FUND * dd_ / S_.risk_pct.clip(lower=1e-4)
+pr(f"  СВІНГ (до 10 діб): {len(S_)} угод · без фандингу ${S_.u.mean():+.2f} · фандинг ${f_.mean():.2f} · тримали в середньому {dd_.mean():.1f} дн")
