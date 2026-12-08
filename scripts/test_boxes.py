@@ -86,3 +86,11 @@ mk._TREND["v"].update({"above200": False}); assert not mk.bn_top()
 rbn = dict(r, sig_id="BN|ADAUSDT|LONG|1", direction="LONG", hyp_json=json.dumps({"bn_top": True}))
 cb = card.build_td_caption_html(rbn); assert "TOP — БРАТИ" in cb and "~9 з 10" in cb, cb
 print("OK bn top")
+from office_td import repeat as rpm
+mk._TREND.update({"day": int(time.time() // 86400), "v": {"c20": 0.0, "rally": False, "rsi": 50.0, "above200": True, "flat": False}}); assert rpm.k_rep() == 5.0
+mk._TREND["v"].update({"flat": True}); assert rpm.k_rep() == 3.0
+mk._TREND["v"].update({"above200": False, "flat": False}); assert rpm.k_rep() == 3.0
+rr = dict(r, sig_id="RP|ADAUSDT|SHORT|1", direction="SHORT", hyp_json=json.dumps({"mfe_r": 3.6, "why": "x"}))
+assert "Менший рух" in card.build_td_caption_html(rr)
+assert "70% таких" in card.build_td_caption_html(dict(rr, hyp_json=json.dumps({"mfe_r": 6.1})))
+print("OK rp k3")

@@ -517,6 +517,11 @@ def btc_trend(now: Optional[float] = None, fetch=None) -> Optional[Dict[str, Any
             rsi = 100.0 - 100.0 / (1.0 + ag / al) if al > 0 else 100.0
             v = {"c20": c[-1] / c[-21] - 1.0, "rally": ma(20) > ma(20, 5) and c[-1] < ma(50), "rsi": rsi}
             if len(c) >= 201: v["above200"] = c[-1] > ma(200)
+            try:
+                from office_td.swing import btc_flat30
+                v["flat"] = bool(btc_flat30(c))
+            except Exception:  # noqa: BLE001
+                pass
             w = ll[-30:]; v["dsl"] = 29 - w.index(min(w))                                   # днів від 30-денного мінімуму (як all_lab v18)
             tr = pd_ = md_ = 0.0; atr = pdi = mdi = adx = None
             for i in range(1, len(c)):                                                        # ADX14 Вайлдера
