@@ -234,7 +234,9 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if lv: L.append("📍 орієнтири: " + " · ".join(f"+${10 * k} → <code>{plain(p)}</code>" for k, p in lv))
     for k_ in ("opp", "pair", "rep"):
         if hy.get(k_): L.append("⚠️ " + linkify(hy[k_], hy))
-    if hy.get("risk_usd") and float(hy["risk_usd"]) < 10: L.append(f"🔻 <b>Ризик ${float(hy['risk_usd']):.0f}, а не $10</b>: угоди в цей бік за місяць уже −${abs(float(hy.get('side30') or 0)):.0f}")
+    if hy.get("risk_why") == "rs_strong": L.append("🔻 <b>Ризик $5, а не $10</b> — монета вже обігнала біткоїн")            # V3 (08.12.2026)
+    elif hy.get("risk_why") == "rs_weak": L.append("🔺 <b>Ризик $15, а не $10</b> — монета відстала від біткоїна")
+    elif hy.get("risk_usd") and float(hy["risk_usd"]) < 10: L.append(f"🔻 <b>Ризик ${float(hy['risk_usd']):.0f}, а не $10</b>: угоди в цей бік за місяць уже −${abs(float(hy.get('side30') or 0)):.0f}")
     if pfx == "BN": L.append("📉 Після різкого падіння")
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))

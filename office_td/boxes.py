@@ -88,7 +88,7 @@ def _insert(db: str, pfx: str, sym: str, sig: dict, day_ts: float, now: float, h
     hyp.update({"tf_s": 86400, "hold": HOLD[pfx]})
     try:
         import office_marks as _mk
-        _mk.apply_half_risk(db, hyp, direction, now)
+        _mk.apply_half_risk(db, hyp, direction, now); _mk.apply_rs_risk(hyp, direction, sym, now)
         _br = _mk.block_reason(direction, now)
         if _br: hyp["mute"] = _br
         if pfx == "PR" and direction == "SHORT" and os.getenv("PR_SHORT_LIVE", "0").strip() != "1": hyp["mute"] = hyp.get("mute") or "PR_SHORT"   # 07.12.2026: ПРЯМОКУТНИК лише LONG (SHORT 2022–24 у мінусі)

@@ -94,3 +94,12 @@ rr = dict(r, sig_id="RP|ADAUSDT|SHORT|1", direction="SHORT", hyp_json=json.dumps
 assert "Менший рух" in card.build_td_caption_html(rr)
 assert "70% таких" in card.build_td_caption_html(dict(rr, hyp_json=json.dumps({"mfe_r": 6.1})))
 print("OK rp k3")
+# V3 (08.12.2026): ризик LONG від сили монети відносно BTC
+os.environ["RULES_V2"] = "1"; key = ("ADAUSDT", int(time.time() // 14400))
+mk._RS[key] = 0.12; h_ = {}; mk.apply_rs_risk(h_, "LONG", "ADAUSDT"); assert h_["risk_usd"] == 5 and h_["risk_why"] == "rs_strong", h_
+mk._RS[key] = -0.08; h_ = {}; mk.apply_rs_risk(h_, "LONG", "ADAUSDT"); assert h_["risk_usd"] == 15, h_
+h_ = {"risk_usd": 5, "side30": -320}; mk.apply_rs_risk(h_, "LONG", "ADAUSDT"); assert h_["risk_usd"] == 5 and "risk_why" not in h_
+h_ = {}; mk.apply_rs_risk(h_, "SHORT", "ADAUSDT"); assert h_ == {}
+rv = dict(r, sig_id="SW|ADAUSDT|LONG|1", direction="LONG", hyp_json=json.dumps({"risk_usd": 15, "risk_why": "rs_weak"}))
+assert "Ризик $15" in card.build_td_caption_html(rv) and card.risk_of(rv) == 15
+print("OK v3")
