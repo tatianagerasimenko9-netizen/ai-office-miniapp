@@ -238,7 +238,7 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if pfx == "BN": L.append("📉 Після різкого падіння")
     if pfx == "RP":
         if hy.get("why"): L.append("📌 " + html.escape(str(hy["why"])))
-        L.append("💪 На історії 70% таких угод у плюсі")
+        L.append("💪 На історії 70% таких угод у плюсі" if float(hy.get("mfe_r") or 5) >= 5 else "↘️ Менший рух (3–5 стопів) — на історії 6 з 10 у плюсі")
     if is_top5(row): L.append("🔥 Монета в ТОП-5 зростання за добу — такі SHORT на історії +$13")      # журнал EG (07.12.2026, згода власниці)
     if pfx == "SW" and hy.get("bigbox") and d == "LONG": L.append("📦 Монета нещодавно пробила велику коробку вгору")
     if pfx == "TR": L.append("🔀 Очікується: хибний винос " + ("униз → рух угору" if d == "LONG" else "угору → рух униз"))

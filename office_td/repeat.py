@@ -29,7 +29,20 @@ def enabled() -> bool:
     return os.getenv("RP_LIVE", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
-def detect(b: Dict[str, np.ndarray], entry: float, sl: float, bar_open: float, side: int = -1) -> Optional[Dict[str, Any]]:
+def k_rep(now: Optional[float] = None) -> float:
+    """Поріг руху СВІНГу (рішення власниці 08.12.2026, журнал EI): BTC не на бичачому ринку → 3 стопи (≈4 ПОВТОРИ на місяць, +$2,09, 62%; разом +$447 проти +$240 за 5 р.),
+    на бичачому (над MA200 і не боком) → 5 стопів, як раніше. Немає даних → 5. Вимикач RP_K3=0."""
+    if os.getenv("RP_K3", "1").strip() == "0": return K_R
+    try:
+        import office_marks as _mk
+        t = _mk.btc_trend(now)
+        if not t or t.get("above200") is None: return K_R
+        return K_R if (t["above200"] and not t.get("flat")) else 3.0
+    except Exception:  # noqa: BLE001
+        return K_R
+
+
+def detect(b: Dict[str, np.ndarray], entry: float, sl: float, bar_open: float, side: int = -1, k_r: float = K_R) -> Optional[Dict[str, Any]]:
     """Чиста логіка на 4-год барах b (t/h/l/c). Сигнал лише якщо повернення під рівень сталося на ОСТАННЬОМУ закритому барі. Інакше None."""
     t, H, L, C = b["t"], b["h"], b["l"], b["c"]; n = len(C); sd = int(side)
     idx = np.where(t == bar_open)[0]
@@ -43,7 +56,7 @@ def detect(b: Dict[str, np.ndarray], entry: float, sl: float, bar_open: float, s
     m = e; jk = None
     for j in range(i + 1, end + 1):
         m = max(m, H[j]) if sd > 0 else min(m, L[j])
-        if sd * (m - e) / R >= K_R: jk = j; break
+        if sd * (m - e) / R >= k_r: jk = j; break
     if jk is None: return None
     jm, mm = jk, m
     for j in range(jk + 1, end + 1):
@@ -74,7 +87,7 @@ def step(db: str, sym: str, b: Dict[str, np.ndarray], now: Optional[float] = Non
     for sw_sid, sw_seq, e, sl, bar_open in _fetchall(db, "SELECT sig_id, seq, entry, sl, break_ts FROM br_test_signal WHERE sig_id LIKE ? AND created_ts >= ? AND status NOT IN ('CANCEL', 'EXPIRED_UNSENT')",
                                                       (f"SW|{sym}|SHORT|%", now - 62 * 86400)):
         try:
-            d = detect(b, float(e), float(sl), float(bar_open), -1)
+            d = detect(b, float(e), float(sl), float(bar_open), -1, k_rep(now))
         except Exception as exc:  # noqa: BLE001
             print(f"[rp] {sym} {sw_sid}: {type(exc).__name__}: {exc}", flush=True); continue
         if not d: continue
@@ -82,7 +95,7 @@ def step(db: str, sym: str, b: Dict[str, np.ndarray], now: Optional[float] = Non
         if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ? OR (sig_id LIKE 'RP|%' AND symbol = ? AND break_ts = ?)", (sid, sym, float(bar_open))): continue
         nxt = _fetchone(db, "SELECT COALESCE(MAX(seq), 0) + 1 FROM br_test_signal WHERE sig_id LIKE 'RP|%'"); seq = int(nxt[0]) if nxt else 1
         from office_br.card import _n
-        hyp = {"strategy": "REPEAT", "tf_s": PER, "hold": HOLD_TXT, "base": sw_sid, "base_seq": int(sw_seq or 0), "bottom": d["bottom"], "zlevel": d["level"], "peak": d["peak"],
+        hyp = {"strategy": "REPEAT", "tf_s": PER, "hold": HOLD_TXT, "mfe_r": round(float(d["mfe_r"]), 2), "base": sw_sid, "base_seq": int(sw_seq or 0), "bottom": d["bottom"], "zlevel": d["level"], "peak": d["peak"],
                "why": (f"СВІНГ №{int(sw_seq or 0)} пройшов {str(round(d['mfe_r'], 1)).replace('.', ',')} стопа (+${10 * d['mfe_r']:.0f}). Ціна відскочила вище {_n(d['level'], sym)} (62% падіння) "
                        f"і закрилась назад нижче — відскок видихся, ставимо на продовження вниз."),
                "note": "НОВИЙ сигнал, перевірка вживу. На історії 2022–26: 59 угод, 68% у плюс; у 2025–26 — 78% у плюс. Ціль — пів шляху до дна."}
