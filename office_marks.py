@@ -565,3 +565,41 @@ def bn_top(now: Optional[float] = None) -> bool:
     t = btc_trend(now)
     if not t or not t.get("above200"): return False
     return (t.get("dsl") is not None and t["dsl"] <= 3) or (t.get("adx") is not None and t["adx"] > 30 and (t.get("mdi") or 0) > (t.get("pdi") or 0))
+
+
+
+_RS: Dict[str, Any] = {}
+
+
+def rs30(sym: str, now: Optional[float] = None, fetch=None) -> Optional[float]:
+    """Сила монети відносно BTC за 30 днів: (монета зараз / 30 днів тому) / (BTC зараз / 30 днів тому) − 1 (журнал EK, all_lab v24 N3). Кеш на 4 год. None — немає даних."""
+    now = time.time() if now is None else now; key = (sym, int(now // 14400))
+    if key in _RS: return _RS[key]
+    v = None
+    try:
+        if fetch is None:
+            from office_market_data import fetch_candles_futures as fetch
+        a = fetch(sym, "1d", 32, closed_only=True); b = fetch("BTCUSDT", "1d", 32, closed_only=True)
+        if isinstance(a, list) and isinstance(b, list) and len(a) >= 31 and len(b) >= 31:
+            v = (float(a[-1]["close"]) / float(a[-31]["close"])) / (float(b[-1]["close"]) / float(b[-31]["close"])) - 1.0
+    except Exception:  # noqa: BLE001
+        v = None
+    if len(_RS) > 2000: _RS.clear()
+    _RS[key] = v
+    return v
+
+
+def apply_rs_risk(hyp: Dict[str, Any], direction: str, sym: str, now: Optional[float] = None) -> None:
+    """V3 (рішення власниці 08.12.2026, журнал EK, all_lab v26): LONG на монеті, що за 30 днів обігнала BTC → ризик $5; відстала → $15.
+    Лише монети СВІНГу (на історії перевірено на них). Правило «$5 після −$300» має пріоритет (менший ризик). Вимикач RS_RISK=0."""
+    if direction != "LONG" or not rules_v2() or os.getenv("RS_RISK", "1").strip() == "0": return
+    try:
+        from office_td.swing import SYMBOLS as _SY, COMMODITIES as _CM
+        if sym not in _SY or sym in _CM or sym == "BTCUSDT": return
+    except Exception:  # noqa: BLE001
+        return
+    v = rs30(sym, now)
+    if v is None: return
+    hyp["rs30"] = round(100 * v, 1)
+    if hyp.get("risk_usd") and float(hyp["risk_usd"]) < 10: return                      # уже $5 після −$300 — лишаємо менший
+    hyp["risk_usd"] = 5 if v > 0 else 15; hyp["risk_why"] = "rs_strong" if v > 0 else "rs_weak"
