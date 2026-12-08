@@ -1122,3 +1122,14 @@ base = k4
 for R in (10, 15, 20, 25):
     o = base.sort_values("t_out"); u = o.u * R / 10; e = u.cumsum(); dd = (e - e.cummax()).min(); mo = u.groupby(pd.to_datetime(o.t_out, unit="s").dt.to_period("M")).sum()
     pr(f"  ризик ${R}: разом ${u.sum():+,.0f} · за рік ≈ ${u.sum() / (days_ / 365):+,.0f} · найбільше падіння ${dd:,.0f} ({100*dd/4000:.0f}% від $4 000) · найгірший місяць ${mo.min():+,.0f}".replace(",", " "))
+
+pr("\n=== РОЗМІР РИЗИКУ: ПАДІННЯ ВІД РАХУНКУ НА ТОЙ МОМЕНТ (старт $4 000 + уже зароблене; ризик на угоду не змінюється) ===")
+for R in (10, 15, 20, 25):
+    o = base.sort_values("t_out"); u = (o.u * R / 10).to_numpy(); eq = 4000 + np.cumsum(u); peak = np.maximum.accumulate(np.r_[4000, eq])[1:]
+    ddp = (eq - peak) / peak; i = int(np.argmin(ddp)); dd_usd = (eq - peak).min(); j = int(np.argmin(eq - peak))
+    first = None
+    for k in range(len(eq)):                                                    # найгірше падіння в перші 6 місяців (коли запасу ще мало)
+        if o.t_out.iloc[k] - o.t_out.iloc[0] > 182 * 86400: first = k; break
+    dd6 = ((eq[:first] - peak[:first]) / peak[:first]).min() if first else float("nan")
+    when = pd.Timestamp(o.t_out.iloc[i], unit="s").strftime("%Y-%m"); whenj = pd.Timestamp(o.t_out.iloc[j], unit="s").strftime("%Y-%m")
+    pr(f"  ризик ${R}: найбільше падіння в $ {dd_usd:,.0f} ({whenj}, рахунок перед ним ${peak[j]:,.0f}) · найбільше у % від рахунку {100*ddp[i]:.0f}% ({when}) · у перші 6 місяців {100*dd6:.0f}% · рахунок у кінці ${eq[-1]:,.0f}".replace(",", " "))
