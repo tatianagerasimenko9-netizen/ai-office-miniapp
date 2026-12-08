@@ -34,3 +34,4 @@ jobs:
           git commit -m "rpall: ПОВТОР на всіх ф ючерсах (автоматично)"
           for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
 
+# v2: розширення ПОВТОРУ (дзеркало LONG, 0,5/0,786, інші крипто з фільтром)

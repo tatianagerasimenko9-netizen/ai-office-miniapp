@@ -410,7 +410,7 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
     try:
         if not enabled() or os.getenv("SIGNAL_BTC_MARK", "1").strip().lower() not in ("1", "true", "yes", "on"): return None
         sid = str(row.get("sig_id", "")); ms = marks if marks is not None else signal_marks(row, hy)
-        if sid.startswith("BN|"): return None                                      # ВІДСКОК: без верхнього «НЕ БРАТИ» (журнал DL)
+        if sid.startswith("BN|"): return ("top", "ВІДСКОК TOP — БРАТИ") if (hy or {}).get("bn_top") else None   # ВІДСКОК: без «НЕ БРАТИ» (журнал DL); TOP — журнал EH
         if sid.startswith("SW|") and (hy or {}).get("flip"):                       # перевернутий СВІНГ: біткоїна за добу не враховуємо; понеділок — пропустити (журнал DL)
             return ("skip", "ПРОПУСТИТИ — перевернутий СВІНГ у понеділок") if any(m["ico"] == "🔄" and m["st"] == "warn" for m in ms) else None
         if not sid.startswith(("SW|", "TD|", "IM|")): return None
@@ -507,15 +507,26 @@ def btc_trend(now: Optional[float] = None, fetch=None) -> Optional[Dict[str, Any
     try:
         if fetch is None:
             from office_market_data import fetch_candles_futures as fetch
-        r = fetch("BTCUSDT", "1d", 80, closed_only=True)
+        r = fetch("BTCUSDT", "1d", 260, closed_only=True)
         if isinstance(r, list) and len(r) >= 60:
-            c = [float(x["close"]) for x in r]
+            c = [float(x["close"]) for x in r]; hh = [float(x["high"]) for x in r]; ll = [float(x["low"]) for x in r]
             ma = lambda n, k=0: sum(c[len(c) - n - k:len(c) - k]) / n
             ag = al = 0.0
             for i in range(1, len(c)):                                                        # RSI14 Вайлдера (як у all_lab v18)
                 d_ = c[i] - c[i - 1]; ag += (max(d_, 0.0) - ag) / 14.0; al += (max(-d_, 0.0) - al) / 14.0
             rsi = 100.0 - 100.0 / (1.0 + ag / al) if al > 0 else 100.0
             v = {"c20": c[-1] / c[-21] - 1.0, "rally": ma(20) > ma(20, 5) and c[-1] < ma(50), "rsi": rsi}
+            if len(c) >= 201: v["above200"] = c[-1] > ma(200)
+            w = ll[-30:]; v["dsl"] = 29 - w.index(min(w))                                   # днів від 30-денного мінімуму (як all_lab v18)
+            tr = pd_ = md_ = 0.0; atr = pdi = mdi = adx = None
+            for i in range(1, len(c)):                                                        # ADX14 Вайлдера
+                t_ = max(hh[i] - ll[i], abs(hh[i] - c[i - 1]), abs(ll[i] - c[i - 1])); up = hh[i] - hh[i - 1]; dn = ll[i - 1] - ll[i]
+                p_ = up if (up > dn and up > 0) else 0.0; m_ = dn if (dn > up and dn > 0) else 0.0
+                tr += (t_ - tr) / 14.0; pd_ += (p_ - pd_) / 14.0; md_ += (m_ - md_) / 14.0
+                if tr > 0:
+                    pdi, mdi = 100 * pd_ / tr, 100 * md_ / tr; dx = 100 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) > 0 else 0.0
+                    adx = dx if adx is None else adx + (dx - adx) / 14.0
+            v["adx"], v["pdi"], v["mdi"] = adx, pdi, mdi
     except Exception:  # noqa: BLE001
         v = None
     if v is not None: _TREND.update({"day": day, "v": v})
@@ -539,3 +550,13 @@ def block_reason(direction: str, now: Optional[float] = None) -> Optional[str]:
         if direction == "SHORT" and on("R8_MUTE") and float(t.get("rsi") or 0) > 70: return "BTCHOT"
         if direction == "LONG" and on("R9_MUTE") and t["rally"]: return "RALLY"
     return None
+
+
+
+def bn_top(now: Optional[float] = None) -> bool:
+    """⭐ ВІДСКОК TOP (журнал EH, all_lab v23; згода власниці 08.12.2026): BTC над MA200 і (нове 30-денне дно за 0–3 дні АБО ADX > 30 з −DI сильнішим).
+    Вибрано на 2024 (92–98% у плюсі), перевірено на 2025–26 (73–87%). Лише позначка. Вимикач BN_TOP=0."""
+    if os.getenv("BN_TOP", "1").strip() == "0": return False
+    t = btc_trend(now)
+    if not t or not t.get("above200"): return False
+    return (t.get("dsl") is not None and t["dsl"] <= 3) or (t.get("adx") is not None and t["adx"] > 30 and (t.get("mdi") or 0) > (t.get("pdi") or 0))

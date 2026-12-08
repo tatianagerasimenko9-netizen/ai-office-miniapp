@@ -122,6 +122,7 @@ def signal(db: str, sym: str, b, f: int, e: float, sl: float, tp: float, k: int,
         import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "LONG", now)
         _br = _mkh.block_reason("LONG", now)
         if _br: hyp["mute"] = _br       # R9 (07.12.2026)
+        if _mkh.bn_top(now): hyp["bn_top"] = True       # ⭐ ВІДСКОК TOP (08.12.2026)
     except Exception:  # noqa: BLE001
         pass
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",

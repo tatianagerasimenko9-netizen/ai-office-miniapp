@@ -1026,3 +1026,42 @@ for hd, uc, dc in ((10, "u10", "d10"), (20, "u20", "d20"), (30, "u30", "d30"), (
     pr(f"  ПОВТОР до {hd} діб: {len(R_)} угод · без фандингу ${R_[uc].mean():+.2f} · фандинг ${f_.mean():.2f} · ЧИСТИМИ ${net.mean():+.2f}/угоду · у плюсі {100*(net > 0).mean():.0f}% · тримали в середньому {dd_.mean():.1f} дн (90% ≤ {dd_.quantile(.9):.0f}) · 2022–24 ${net[~R_.late].mean():+.2f} / 2025–26 ${net[R_.late].mean():+.2f}")
 S_ = A.dropna(subset=["risk_pct"]); dd_ = (S_.t_out - S_.t_in) / 86400; f_ = 10 * FUND * dd_ / S_.risk_pct.clip(lower=1e-4)
 pr(f"  СВІНГ (до 10 діб): {len(S_)} угод · без фандингу ${S_.u.mean():+.2f} · фандинг ${f_.mean():.2f} · тримали в середньому {dd_.mean():.1f} дн")
+
+# ---------- ПОШУК КОШИКІВ З ВІНРЕЙТОМ 70%+ (08.12.2026, власниця: «збільшити вінрейт до 70% мінімум») ----------
+# Записано ДО запуску. Усі угоди кроків 1–4 + R7–R9 (2024–26, усі види). Ознаки при вході: вид сигналу і напрям, день тижня, режим BTC, RSI14 BTC, ціна vs MA20/50/200,
+# MACD, ADX, від 30д мінімуму, днів від мінімуму, ТОП-5 за 24 год. Перебираємо всі пари ознак (кошик = вид/напрям + 1–2 ознаки).
+# ВИБІР лише на 2024 (n ≥ 25, у плюсі ≥ 70%, $ > 0) → ПЕРЕВІРКА на 2025–26 (не бачили). Показуємо, скільки вибраних утримали ≥ 65% і плюс.
+pr("\n=== ПОШУК КОШИКІВ З ВІНРЕЙТОМ 70%+ (вибір на 2024, перевірка 2025–26) ===")
+import itertools
+D = ALL[ALL.t_in >= pd.Timestamp("2024-01-01").timestamp()]
+k4 = best4(D).reset_index(drop=True)
+I = [ind(t) for t in k4.t_in]; ok_ = np.array([i is not None for i in I]); k4 = k4[ok_].reset_index(drop=True); I = [i for i in I if i is not None]
+F = [btc_feat(t) or {"c20": 0.0} for t in k4.t_in]
+k4 = k4[~(((k4.side < 0).to_numpy() & np.array([f["c20"] <= -0.15 for f in F])) | ((k4.side < 0).to_numpy() & np.array([i["RSI14"] == ">70" for i in I])) | ((k4.side > 0).to_numpy() & np.array([i["MA20 росте, ціна під MA50"] == "так" for i in I])))].reset_index(drop=True)
+I = [ind(t) for t in k4.t_in]
+feats = [c for c in I[0] if c not in ("обвал і дно 7+ днів",)]
+for f in feats: k4[f] = [i[f] for i in I]
+k4["день"] = k4.dow.map({0: "пн", 1: "вт", 2: "ср", 3: "чт", 4: "пт", 5: "сб", 6: "нд"}); k4["режим"] = [regime3(t) for t in k4.t_in]; k4["ТОП-5"] = mover_tag(k4)
+k4["вид"] = [f"{r.src}{' 🔄' if r.flip else ''} {'LONG' if r.side > 0 else 'SHORT'}" for r in k4.itertuples()]
+k4["yr"] = pd.to_datetime(k4.t_in, unit="s").dt.year; E_ = k4[k4.yr == 2024]; L_ = k4[k4.yr >= 2025]
+pr(f"  усього угод {len(k4)} · у плюсі {100*(k4.u > 0).mean():.0f}% · ${k4.u.mean():+.2f}; 2024: {len(E_)}, 2025–26: {len(L_)}")
+for v, g in k4.groupby("вид"):
+    if len(g) >= 30: pr(f"   {v}: {len(g)} угод · у плюсі {100*(g.u > 0).mean():.0f}% · ${g.u.mean():+.2f}")
+ff = feats + ["день", "режим", "ТОП-5"]; cand = []
+for v in k4["вид"].unique():
+    for a, b in itertools.combinations([None] + ff, 2):
+        cols = ["вид"] + [x for x in (a, b) if x]
+        for key, g in E_[E_["вид"] == v].groupby(cols[1:] if len(cols) > 1 else ["вид"]):
+            if len(g) < 25 or (g.u > 0).mean() < 0.70 or g.u.mean() <= 0: continue
+            key = key if isinstance(key, tuple) else (key,)
+            m = L_["вид"] == v
+            for c_, k_ in zip(cols[1:], key): m &= L_[c_] == k_
+            h = L_[m]; cand.append((v, tuple(zip(cols[1:], key)), len(g), (g.u > 0).mean(), g.u.mean(), len(h), (h.u > 0).mean() if len(h) else np.nan, h.u.mean() if len(h) else np.nan))
+C_ = pd.DataFrame(cand, columns=["вид", "умова", "n24", "wr24", "u24", "n25", "wr25", "u25"]).drop_duplicates(subset=["вид", "умова"])
+pr(f"  кошиків, вибраних на 2024 (≥70% у плюсі, ≥25 угод): {len(C_)}")
+good = C_[(C_.n25 >= 15) & (C_.wr25 >= 0.65) & (C_.u25 > 0)].sort_values("wr25", ascending=False)
+pr(f"  з них на 2025–26 утримали ≥65% у плюсі і плюс (≥15 угод): {len(good)}")
+for r in good.head(25).itertuples():
+    pr(f"   {r.вид} · " + " · ".join(f"{a}={b}" for a, b in r.умова) + f": 2024 {r.n24} угод {100*r.wr24:.0f}% ${r.u24:+.2f} → 2025–26 {r.n25} угод {100*r.wr25:.0f}% ${r.u25:+.2f}")
+bad = C_[(C_.n25 >= 15) & ((C_.wr25 < 0.55) | (C_.u25 <= 0))]
+pr(f"  а розвалились на 2025–26 (<55% або мінус): {len(bad)} — це ціна «підгонки»")

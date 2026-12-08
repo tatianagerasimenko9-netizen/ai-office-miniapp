@@ -90,28 +90,29 @@ def process(s, a):
         sl0, tp0 = e - sd * R, e + sd * 6 * R
         Rv, how, end = walk(H, L, C, i + 1, 60, sd, e, sl0, tp0); busy = end
         sw.append((s, t[i], sd, 10 * (Rv - cost(how, R / e))))
-        if sd != -1: continue
         for K in (3, 5):
             m = e; jk = None
             for j in range(i + 1, end + 1):
-                m = min(m, L[j])
-                if (e - m) / R >= K: jk = j; break
+                m = min(m, L[j]) if sd < 0 else max(m, H[j])
+                if sd * (m - e) / R >= K: jk = j; break
             if jk is None: continue
             jm, mm = jk, m
             for j in range(jk + 1, end + 1):
-                if L[j] < mm: mm, jm = L[j], j
-            imp = e - mm; Z = mm + 0.618 * imp; jb = None; W1 = min(n, jm + 361)
-            for j in range(jm + 1, W1):
-                if L[j] < mm: break
-                if C[j] > Z: jb = j; break
-            if jb is None: continue
-            for q in range(jb + 1, min(W1, jb + 19)):
-                if C[q] < Z:
-                    ent = C[q]; slv = Z + 0.25 * imp; tpv = (ent + mm) / 2; rpp = (slv - ent) / ent
-                    if rpp >= 0.003:
-                        Rr, hr, _ = walk(H, L, C, q + 1, 360, -1, ent, slv, tpv); tin = t[q] + 14400
-                        rp.append((s, K, tin, 10 * (Rr - cost(hr, rpp))))
-                    break
+                if (L[j] < mm) if sd < 0 else (H[j] > mm): mm, jm = (L[j] if sd < 0 else H[j]), j
+            imp = abs(e - mm); W1 = min(n, jm + 361)
+            for FB in (0.5, 0.618, 0.786):
+                Z = mm - sd * FB * imp; jb = None
+                for j in range(jm + 1, W1):
+                    if (L[j] < mm) if sd < 0 else (H[j] > mm): break
+                    if (C[j] > Z) if sd < 0 else (C[j] < Z): jb = j; break
+                if jb is None: continue
+                for q in range(jb + 1, min(W1, jb + 19)):
+                    if (C[q] < Z) if sd < 0 else (C[q] > Z):
+                        ent = C[q]; slv = Z - sd * 0.25 * imp; tpv = (ent + mm) / 2; rpp = abs(slv - ent) / ent
+                        if rpp >= 0.003 and sd * (tpv - ent) > 0:
+                            Rr, hr, _ = walk(H, L, C, q + 1, 360, sd, ent, slv, tpv); tin = t[q] + 14400
+                            rp.append((s, K, tin, 10 * (Rr - cost(hr, rpp)), FB, sd))
+                        break
     return sw, rp
 SWR, RPR = [], []; BTC = None; nd = 0
 with ThreadPoolExecutor(24) as ex:
@@ -123,7 +124,7 @@ with ThreadPoolExecutor(24) as ex:
 pr(f"монет з достатньою історією: {nd}")
 grp = lambda s: "метали, нафта, газ, акції" if s in TRADFI else ("42 монети СВІНГу" if s in OLD else "інші крипто")
 W = pd.DataFrame(SWR, columns=["s", "t", "sd", "u"]); W["g"] = W.s.map(grp); W["y"] = pd.to_datetime(W.t, unit="s").dt.year
-X = pd.DataFrame(RPR, columns=["s", "K", "t", "u"]); X["g"] = X.s.map(grp); X["y"] = pd.to_datetime(X.t, unit="s").dt.year; X["dow"] = pd.to_datetime(X.t, unit="s").dt.day_of_week
+XA = pd.DataFrame(RPR, columns=["s", "K", "t", "u", "fb", "sd"]); X = XA[(XA.fb == 0.618) & (XA.sd == -1)].copy(); X["g"] = X.s.map(grp); X["y"] = pd.to_datetime(X.t, unit="s").dt.year; X["dow"] = pd.to_datetime(X.t, unit="s").dt.day_of_week
 reg = {}
 if BTC is not None:
     bd = pd.Series(BTC[:, 3], index=(BTC[:, 0] // 86400).astype(int)).groupby(level=0).last(); ma = bd.rolling(200, min_periods=150).mean()
@@ -148,3 +149,27 @@ for g in ("42 монети СВІНГу", "інші крипто", "метали
         pr("   режим (без пт): " + " · ".join(f"{r}: {F_(nf[nf.reg == r])}" for r in ("ведмідь", "боковик", "бик")))
         pr("   день тижня: " + " · ".join(f"{w}: {F_(z[z.dow == i])}" for i, w in enumerate(["пн", "вт", "ср", "чт", "пт", "сб", "нд"])))
         if g != "42 монети СВІНГу" and K == 5: pr("   найкращі / найгірші монети: " + ", ".join(f"{s.replace('USDT','')} {v:+.0f}" for s, v in nf.groupby("s").u.sum().sort_values().iloc[[0, 1, 2, -3, -2, -1]].items()) if nf.s.nunique() >= 6 else "")
+
+
+# ---------- РОЗШИРЕННЯ ПОВТОРУ (08.12.2026, власниця: «ПОВТОРІВ мало — розширити можливості, перебери варіанти») ----------
+# Записано ДО запуску. Усі варіанти без п'ятниці. «Не бик» = BTC не в бичачому режимі (там ПОВТОР SHORT у мінусі). Дзеркальний LONG — після сильного СВІНГ LONG.
+XA["g"] = XA.s.map(grp); XA["y"] = pd.to_datetime(XA.t, unit="s").dt.year; XA["dow"] = pd.to_datetime(XA.t, unit="s").dt.day_of_week
+XA["reg"] = [r3(v) for v in XA.t] if BTC is not None else "—"
+XA = XA[XA.dow != 4]
+months = (XA.t.max() - XA.t.min()) / 86400 / 30.4
+V = [("Зараз: 42 монети, SHORT ≥5R, 0,618", (XA.g == "42 монети СВІНГу") & (XA.K == 5) & (XA.fb == 0.618) & (XA.sd == -1)),
+     ("+ інші крипто, SHORT ≥5R, BTC не бик", (XA.g == "інші крипто") & (XA.K == 5) & (XA.fb == 0.618) & (XA.sd == -1) & (XA.reg != "бик")),
+     ("+ інші крипто, SHORT ≥5R, лише BTC боком", (XA.g == "інші крипто") & (XA.K == 5) & (XA.fb == 0.618) & (XA.sd == -1) & (XA.reg == "боковик")),
+     ("42 монети, SHORT ≥3R, BTC не бик", (XA.g == "42 монети СВІНГу") & (XA.K == 3) & (XA.fb == 0.618) & (XA.sd == -1) & (XA.reg != "бик")),
+     ("42 монети, SHORT ≥5R, рівень 0,5", (XA.g == "42 монети СВІНГу") & (XA.K == 5) & (XA.fb == 0.5) & (XA.sd == -1)),
+     ("42 монети, SHORT ≥5R, рівень 0,786", (XA.g == "42 монети СВІНГу") & (XA.K == 5) & (XA.fb == 0.786) & (XA.sd == -1)),
+     ("ДЗЕРКАЛО LONG: 42 монети ≥5R, 0,618", (XA.g == "42 монети СВІНГу") & (XA.K == 5) & (XA.fb == 0.618) & (XA.sd == 1)),
+     ("ДЗЕРКАЛО LONG: 42 монети ≥5R, BTC не ведмідь", (XA.g == "42 монети СВІНГу") & (XA.K == 5) & (XA.fb == 0.618) & (XA.sd == 1) & (XA.reg != "ведмідь")),
+     ("ДЗЕРКАЛО LONG: інші крипто ≥5R, BTC не ведмідь", (XA.g == "інші крипто") & (XA.K == 5) & (XA.fb == 0.618) & (XA.sd == 1) & (XA.reg != "ведмідь"))]
+pr(f"\n=== РОЗШИРЕННЯ ПОВТОРУ (без п'ятниці; {months:.0f} міс. історії) ===")
+for nm, m in V:
+    z = XA[m]
+    if not len(z): pr(f"  {nm}: угод немає"); continue
+    a_, b_ = z[z.y <= 2024], z[z.y >= 2025]
+    pr(f"  {nm}: {F_(z)} · ≈{len(z)/months:.1f} на місяць · 2022–24 {F_(a_)} · 2025–26 {F_(b_)}")
+    pr("     по роках: " + " · ".join(f"{y}: {F_(z[z.y == y])}" for y in sorted(z.y.unique())))
