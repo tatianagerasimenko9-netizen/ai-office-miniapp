@@ -1065,3 +1065,60 @@ for r in good.head(25).itertuples():
     pr(f"   {r.вид} · " + " · ".join(f"{a}={b}" for a, b in r.умова) + f": 2024 {r.n24} угод {100*r.wr24:.0f}% ${r.u24:+.2f} → 2025–26 {r.n25} угод {100*r.wr25:.0f}% ${r.u25:+.2f}")
 bad = C_[(C_.n25 >= 15) & ((C_.wr25 < 0.55) | (C_.u25 <= 0))]
 pr(f"  а розвалились на 2025–26 (<55% або мінус): {len(bad)} — це ціна «підгонки»")
+
+# ---------- НАМИСТИНКИ v24 (08.12.2026, власниця: «покращуй своє рівняння, шукай ще намистинки») ----------
+# Записано ДО запуску. Набір: кроки 1–4 + R7–R9 (2024–26, усі види). Вибір ЛИШЕ на 2024, перевірка на 2025–26.
+#  N1 «чорний список монет»: монети, де наші угоди (усі види) у 2024 ≤ −$2 на угоду і ≥ 15 угод → прибрати; дивимось 2025–26.
+#  N2 «година входу ІНТРАДЕЮ»: години UTC, де ІНТРАДЕЙ у 2024 ≤ −$3 на угоду і ≥ 20 угод → прибрати.
+#  N3 «сила монети відносно BTC за 30 днів»: LONG лише на монетах сильніших за BTC, SHORT — на слабших (і навпаки) — $ на угоду.
+#  N4 «СВІНГ LONG на свіжому дні BTC у бичачому ринку» (як ⭐ ВІДСКОК TOP) — $ і % у плюсі.
+#  N5 «скільки наших угод уже відкрито в цей бік» на момент входу (0–5 / 6–15 / 16+).
+pr("\n=== НАМИСТИНКИ v24 (вибір 2024 → перевірка 2025–26) ===")
+D = ALL[ALL.t_in >= pd.Timestamp("2024-01-01").timestamp()]
+k4 = best4(D).reset_index(drop=True)
+I = [ind(t) for t in k4.t_in]; okm = np.array([i is not None for i in I]); k4 = k4[okm].reset_index(drop=True); I = [i for i in I if i is not None]
+F = [btc_feat(t) or {"c20": 0.0} for t in k4.t_in]
+k4 = k4[~(((k4.side < 0).to_numpy() & np.array([f["c20"] <= -0.15 for f in F])) | ((k4.side < 0).to_numpy() & np.array([i["RSI14"] == ">70" for i in I])) | ((k4.side > 0).to_numpy() & np.array([i["MA20 росте, ціна під MA50"] == "так" for i in I])))].reset_index(drop=True)
+k4["yr"] = pd.to_datetime(k4.t_in, unit="s").dt.year; E_ = k4[k4.yr == 2024]; L_ = k4[k4.yr >= 2025]
+days_ = (k4.t_in.max() - k4.t_in.min()) / 86400
+pr(f"  база: {fmt3(k4, days_)}")
+# N1
+cs = E_[E_.sym.notna()].groupby("sym").u.agg(["mean", "size"]); black = list(cs[(cs["size"] >= 15) & (cs["mean"] <= -2)].index)
+lb = L_[L_.sym.isin(black)]
+pr(f"  N1 чорний список ({len(black)} монет: {', '.join(s.replace('USDT','') for s in black[:20])}): у 2025–26 ці монети {len(lb)} угод ${lb.u.mean() if len(lb) else 0:+.2f}/угоду (решта ${L_[~L_.sym.isin(black)].u.mean():+.2f}) → без них: {fmt3(k4[~(k4.sym.isin(black) & (k4.yr >= 2025))], days_)}")
+# N2
+td = k4[k4.src == "ІНТРАДЕЙ"].copy(); td["h"] = pd.to_datetime(td.t_in, unit="s").dt.hour
+hs = td[td.yr == 2024].groupby("h").u.agg(["mean", "size"]); badh = list(hs[(hs["size"] >= 20) & (hs["mean"] <= -3)].index)
+lh = td[(td.yr >= 2025) & td.h.isin(badh)]
+pr(f"  N2 погані години ІНТРАДЕЮ (UTC) за 2024: {badh} → у 2025–26 ці години {len(lh)} угод ${lh.u.mean() if len(lh) else 0:+.2f} (решта ${td[(td.yr >= 2025) & ~td.h.isin(badh)].u.mean():+.2f})")
+pr("     ІНТРАДЕЙ за годинами UTC [2024 / 2025–26]: " + " · ".join(f"{h}: {td[(td.h == h) & (td.yr == 2024)].u.mean():+.1f}/{td[(td.h == h) & (td.yr >= 2025)].u.mean():+.1f}" for h in range(0, 24, 1)))
+# N3
+def rs30(r):
+    sy = getattr(r, "sym", None)
+    if not isinstance(sy, str) or sy not in C4 or "BTCUSDT" not in C4: return np.nan
+    b = int(r.t_in // 14400 * 14400) - 14400; c, bc = C4[sy], C4["BTCUSDT"]
+    try: return (c.loc[b] / c.loc[b - 180 * 14400]) / (bc.loc[b] / bc.loc[b - 180 * 14400]) - 1
+    except KeyError: return np.nan
+k4["rs"] = [rs30(r) for r in k4.itertuples()]
+for sd in (1, -1):
+    g = k4[(k4.side == sd) & k4.rs.notna()]
+    pr(f"   N3 {'LONG' if sd > 0 else 'SHORT'} — монета {'сильніша' if sd > 0 else 'слабша'} за BTC за 30 дн: " + " · ".join(f"{nm} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]"
+           for nm, x in (("за напрямом", g[sd * g.rs > 0]), ("проти", g[sd * g.rs <= 0]))))
+# N4
+sw = k4[(k4.src == "СВІНГ") & (k4.side > 0)]
+isb = np.array([bool(i := ind(t)) and i["ціна vs MA200"] == "над" and i["днів від 30д мінімуму"] == "0–3" for t in sw.t_in])
+x = sw[isb]; y = sw[~isb]
+pr(f"  N4 СВІНГ LONG, BTC над MA200 і свіже дно BTC (0–3 дн): {len(x)} угод ${x.u.mean() if len(x) else 0:+.2f} {100*(x.u > 0).mean() if len(x) else 0:.0f}% [{x[x.yr == 2024].u.mean() if len(x) else 0:+.2f}/{x[x.yr >= 2025].u.mean() if len(x) else 0:+.2f}] · решта СВІНГ LONG ${y.u.mean():+.2f}")
+# N5
+o_ = k4.sort_values("t_in").reset_index(drop=True); cnt = []
+for r in o_.itertuples():
+    m = (o_.side == r.side) & (o_.t_in < r.t_in) & (o_.t_out > r.t_in); cnt.append(int(m.sum()))
+o_["open"] = cnt
+pr("  N5 скільки вже відкрито в цей бік: " + " · ".join(f"{a}–{b} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]"
+       for a, b in ((0, 5), (6, 15), (16, 30), (31, 999)) for x in [o_[(o_.open >= a) & (o_.open <= b)]] if len(x)))
+
+pr("\n=== РОЗМІР РИЗИКУ НА $4 000 (набір кроки 1–4 + R7–R9, 2024–26; лінійно) ===")
+base = k4
+for R in (10, 15, 20, 25):
+    o = base.sort_values("t_out"); u = o.u * R / 10; e = u.cumsum(); dd = (e - e.cummax()).min(); mo = u.groupby(pd.to_datetime(o.t_out, unit="s").dt.to_period("M")).sum()
+    pr(f"  ризик ${R}: разом ${u.sum():+,.0f} · за рік ≈ ${u.sum() / (days_ / 365):+,.0f} · найбільше падіння ${dd:,.0f} ({100*dd/4000:.0f}% від $4 000) · найгірший місяць ${mo.min():+,.0f}".replace(",", " "))
