@@ -1133,3 +1133,14 @@ for R in (10, 15, 20, 25):
     dd6 = ((eq[:first] - peak[:first]) / peak[:first]).min() if first else float("nan")
     when = pd.Timestamp(o.t_out.iloc[i], unit="s").strftime("%Y-%m"); whenj = pd.Timestamp(o.t_out.iloc[j], unit="s").strftime("%Y-%m")
     pr(f"  ризик ${R}: найбільше падіння в $ {dd_usd:,.0f} ({whenj}, рахунок перед ним ${peak[j]:,.0f}) · найбільше у % від рахунку {100*ddp[i]:.0f}% ({when}) · у перші 6 місяців {100*dd6:.0f}% · рахунок у кінці ${eq[-1]:,.0f}".replace(",", " "))
+
+# ---------- N3 НА РАХУНКУ: LONG на монеті, що обігнала BTC за 30 днів → ризик $5 (08.12.2026) ----------
+# Записано ДО запуску. Набір base (кроки 1–4 + R7–R9, 2024–26). Варіанти: V0 як є; V1 LONG «обігнала BTC» → $5; V2 такі LONG прибрати зовсім; V3 V1 + LONG «відстала» → $15.
+pr("\n=== N3 НА РАХУНКУ: LONG на монеті, яка обігнала біткоїн за 30 днів ===")
+b3 = base.copy(); b3["rs"] = [rs30(r) for r in b3.itertuples()]
+strong = ((b3.side > 0) & (b3.rs > 0)).to_numpy(); weak = ((b3.side > 0) & (b3.rs <= 0)).to_numpy()
+for nm, w in (("V0 як є ($10 усі)", np.ones(len(b3))), ("V1 LONG на монеті, що обігнала BTC → $5", np.where(strong, .5, 1.)),
+              ("V2 такі LONG не брати", np.where(strong, 0., 1.)), ("V3 V1 + LONG на монеті, що відстала → $15", np.where(strong, .5, np.where(weak, 1.5, 1.)))):
+    d_ = b3.assign(u=b3.u * w); d_ = d_[w > 0]
+    o = d_.sort_values("t_out"); eq = 4000 + o.u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+    pr(f"  {nm}: {fmt3(d_, days_)} · найгірше від рахунку {100*((eq - pk) / pk).min():.0f}% · у кінці ${eq[-1]:,.0f}".replace(",", " "))
