@@ -221,6 +221,7 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
         if _vd and _vd[0] == "top":
             L.append("⭐⭐⭐ <b>TOP — БРАТИ</b> ⭐⭐⭐")
             if pfx == "TD": L.append("<i>На історії такі ІНТРАДЕЇ: +$7 на угоду</i>")
+            if pfx == "BN": L.append("<i>На історії такі ВІДСКОКИ: ~9 з 10 у плюсі</i>")
     except Exception:  # noqa: BLE001
         pass
     L += [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",

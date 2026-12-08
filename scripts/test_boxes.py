@@ -78,3 +78,11 @@ print("OK top24")
 assert card.strat(rt)[0] == "ІНТРАДЕЙ ТОП-5" and "🔥 <b>ІНТРАДЕЙ ТОП-5 №" in card.build_td_caption_html(rt)
 assert card.strat(dict(rt, direction="LONG"))[0] == "ІНТРАДЕЙ"
 print("OK top5 strat")
+mk._TREND.update({"day": int(time.time() // 86400), "v": {"c20": 0.0, "rally": False, "rsi": 50.0, "above200": True, "dsl": 2, "adx": 20, "pdi": 20, "mdi": 10}})
+assert mk.bn_top()
+mk._TREND["v"].update({"dsl": 12}); assert not mk.bn_top()
+mk._TREND["v"].update({"adx": 35, "mdi": 30, "pdi": 10}); assert mk.bn_top()
+mk._TREND["v"].update({"above200": False}); assert not mk.bn_top()
+rbn = dict(r, sig_id="BN|ADAUSDT|LONG|1", direction="LONG", hyp_json=json.dumps({"bn_top": True}))
+cb = card.build_td_caption_html(rbn); assert "TOP — БРАТИ" in cb and "~9 з 10" in cb, cb
+print("OK bn top")
