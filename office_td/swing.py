@@ -232,11 +232,13 @@ def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, f
             if v2 and k >= PACK_N: pack = {"no": _pack_no(db, c["bar_open"], c["side"], k), "n": k}
             if v2:
                 if c["flip"] and time.gmtime(now).tm_wday == 0: _shadow_mute(db, "SW_FLIP_MON", c, now); continue
-                if not c["flip"] and time.gmtime(c["bar_open"] + PER).tm_wday not in (2, 3, 4) and k < PACK_N: _shadow_mute(db, "SW_DAY", c, now); continue
+                eo = c["side"] > 0 and c["sym"] not in COMMODITIES and _mk.eth_open(c["sym"], now)      # відкривач ETH/BTC (10.12.2026)
+                if eo: c["eth_open"] = True
+                if not c["flip"] and not eo and time.gmtime(c["bar_open"] + PER).tm_wday not in (2, 3, 4) and k < PACK_N: _shadow_mute(db, "SW_DAY", c, now); continue
                 # кроки 1 і 4 (рішення власниці 07.12.2026, журнал EA/EB): у боковику BTC — без СВІНГ-болінджера; SHORT — не при «сходинках угору»
-                if not c["flip"] and set(c["keys"]) == {"bollinger"} and flat is not None and flat() and os.getenv("SW_MUTE_BOLL_FLAT", "1").strip().lower() in ("1", "true", "yes", "on"):
+                if not c["flip"] and not eo and set(c["keys"]) == {"bollinger"} and flat is not None and flat() and os.getenv("SW_MUTE_BOLL_FLAT", "1").strip().lower() in ("1", "true", "yes", "on"):
                     _shadow_mute(db, "SW_BOLL_FLAT", c, now); continue
-                _br = None if c["sym"] in COMMODITIES else _mk.block_reason("SHORT" if c["side"] < 0 else "LONG", now)   # метали/нафта/газ/акції — без правил біткоїна (журнал CZ)
+                _br = None if c["sym"] in COMMODITIES else _mk.block_reason("SHORT" if c["side"] < 0 else "LONG", now, c["sym"])   # метали/нафта/газ/акції — без правил біткоїна (журнал CZ)
                 if _br: _shadow_mute(db, "SW_" + _br, c, now); continue          # крок 4, R7, R9 (07.12.2026)
             sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack, bigbox=bool(c.get("bigbox")))
             if sid: made += 1; print(f"[sw] СИГНАЛ {sid} entry={c['close']:.6g} atr={c['atr']:.6g} правила={c['keys']}" + (f" пачка №{pack['no']} ({k})" if pack else ""), flush=True)

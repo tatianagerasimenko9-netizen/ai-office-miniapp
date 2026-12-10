@@ -103,3 +103,16 @@ h_ = {}; mk.apply_rs_risk(h_, "SHORT", "ADAUSDT"); assert h_ == {}
 rv = dict(r, sig_id="SW|ADAUSDT|LONG|1", direction="LONG", hyp_json=json.dumps({"risk_usd": 15, "risk_why": "rs_weak"}))
 assert "Ризик $15" in card.build_td_caption_html(rv) and card.risk_of(rv) == 15
 print("OK v3")
+# відкривач ETH/BTC (10.12.2026)
+dnow = int(time.time() // 86400)
+mk._ETH.update({"day": dnow, "v": True}); mk._STEPS.update({"day": dnow, "v": ""}); mk._TREND.update({"day": dnow, "v": {"c20": 0.0, "rally": True, "rsi": 50.0}})
+assert mk.block_reason("LONG", None, "ADAUSDT") is None and mk.block_reason("LONG", None, "ETHUSDT") == "RALLY" and mk.block_reason("LONG") == "RALLY"
+mk._ETH.update({"v": False}); assert mk.block_reason("LONG", None, "ADAUSDT") == "RALLY"
+mk._TREND["v"].update({"rally": False})
+mon = 1796000000 - 1796000000 % 14400
+while time.gmtime(mon + 14400).tm_wday != 0: mon += 14400
+nowm = mon + 14400 + 60; mk._ETH.update({"day": int(nowm // 86400), "v": True}); mk._STEPS.update({"day": int(nowm // 86400), "v": ""}); mk._TREND.update({"day": int(nowm // 86400), "v": {"c20": 0.0, "rally": False, "rsi": 50.0}})
+Cm = lambda sym, side: dict(sym=sym, side=side, keys=["breakout"], bar_open=float(mon), close=100.0, atr=1.0, hot=False, flip=False)
+assert swing._decide(db, [Cm("EEUSDT", 1)], nowm, lambda: 1.0, lambda: False) == 1           # LONG по альту в понеділок — відкрито
+assert swing._decide(db, [Cm("FFUSDT", -1)], nowm, lambda: 1.0, lambda: False) == 0          # SHORT — як було (SW_DAY)
+print("OK eth open")
