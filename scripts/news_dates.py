@@ -28,6 +28,16 @@ for kind, page, pat in (("CPI", "https://www.bls.gov/bls/news-release/cpi.htm", 
         y, m, d = int(yy), int(mm), int(dd)
         if y >= 2021 and (y, m, d) not in got: got.add((y, m, d)); rows.append((kind, f"{y}-{m:02d}-{d:02d}", ts(y, m, d, 8, 30), page))
     print(f"{kind}: {len(got)} дат з {page}", flush=True)
+for kind, rid in (("CPI", 10), ("NFP", 50)):                                      # якщо bls.gov не віддав: ті самі дати з календаря FRED (ФРБ Сент-Луїса)
+    if any(r[0] == kind for r in rows): continue
+    got = set()
+    for y in range(2021, 2027):
+        url = f"https://fred.stlouisfed.org/releases/calendar?rid={rid}&y={y}"; html = get(url)
+        for mon, dd, yy in re.findall(r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s+(20\d\d)", html):
+            if int(yy) == y and (y, MON[mon], int(dd)) not in got:
+                got.add((y, MON[mon], int(dd))); rows.append((kind, f"{y}-{MON[mon]:02d}-{int(dd):02d}", ts(y, MON[mon], int(dd), 8, 30), url))
+        time.sleep(1)
+    print(f"{kind}: {len(got)} дат з календаря FRED", flush=True)
 fed = get("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm")
 for y in range(2021, 2022):
     fed += get(f"https://www.federalreserve.gov/monetarypolicy/fomchistorical{y}.htm")
