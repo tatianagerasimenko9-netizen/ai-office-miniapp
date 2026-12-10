@@ -1383,3 +1383,49 @@ if eth is not None:
         pr(f"  + відкрити «{nm}» при ETH/BTC різко впав ({len(add_)} угод): {acct(pd.concat([base, add_], ignore_index=True))}")
     add_ = pd.concat(allu, ignore_index=True).drop_duplicates(subset=["t_in", "sym", "side", "src"])
     pr(f"  + відкрити ВСІ три ({len(add_)} угод): {acct(pd.concat([base, add_], ignore_index=True))}")
+
+# ---------- НЕПЕРЕВІРЕНЕ v34 (10.12.2026, власниця: «шукай те, що ми ще не перевіряли») ----------
+# Записано ДО запуску. На наших угодах (base, 2024–26). Вибір кошика на 2024 → перевірка 2025–26.
+#  U1 «круглі числа»: вхід у межах 0,5% від круглої ціни (1/2/5 × 10^k) — там стоять заявки натовпу.
+#  U2 «що було з попередньою угодою на цій монеті в цей бік за 10 днів»: виграш / програш / не було.
+#  U3 «бета монети до BTC за 60 днів»: низька / середня / висока (як сильно монета повторює BTC).
+#  U4 «альтсезон»: медіана альтів за 7 днів мінус BTC за 7 днів (альти сильніші / рівно / слабші).
+#  U5 «сплеск обсягу» (лише СВІНГ, volx) і «ширина стопу» (risk_pct) — кошики.
+#  U6 «ціна монети»: дешеві (< $0,1) / середні / дорогі (> $10) — дрібні монети рухаються інакше.
+pr("\n=== НЕПЕРЕВІРЕНЕ v34 ===")
+U = base.copy().sort_values("t_in").reset_index(drop=True)
+def ent_px(r):
+    sy = getattr(r, "sym", None)
+    if not isinstance(sy, str) or sy not in C4: return np.nan
+    c = C4[sy]; b = int(r.t_in // 14400 * 14400) - 14400
+    return c.get(b, np.nan)
+U["px"] = [ent_px(r) for r in U.itertuples()]
+def roundness(p):
+    if not np.isfinite(p) or p <= 0: return "—"
+    k = 10 ** np.floor(np.log10(p)); levels = [m * k for m in (1, 2, 2.5, 5, 10)]
+    return "біля круглої" if min(abs(p / L - 1) for L in levels) <= 0.005 else "ні"
+U["U1"] = [roundness(p) for p in U.px]
+prev = []
+last = {}
+for r in U.itertuples():
+    key = (r.sym, r.side); x = last.get(key)
+    prev.append("не було" if (x is None or r.t_in - x[0] > 10 * 86400 or x[0] > r.t_in) else ("попередня в плюсі" if x[1] > 0 else "попередня в мінусі"))
+    if isinstance(r.sym, str): last[key] = (r.t_out, r.u)
+U["U2"] = prev
+dcl = dc.copy(); rr_ = dcl.pct_change(); rb_ = bd_.pct_change()
+beta_ = rr_.rolling(60).cov(rb_).div(rb_.rolling(60).var(), axis=0)
+def bucket_beta(r):
+    sy = getattr(r, "sym", None); d = int(r.t_in // 86400) - 1
+    if not isinstance(sy, str) or sy not in beta_.columns or d not in beta_.index: return "—"
+    b = beta_.at[d, sy]
+    return "—" if not np.isfinite(b) else ("низька <0,8" if b < 0.8 else ("висока >1,3" if b > 1.3 else "середня"))
+U["U3"] = [bucket_beta(r) for r in U.itertuples()]
+alt7 = (dcl / dcl.shift(7) - 1).median(axis=1) - (bd_ / bd_.shift(7) - 1)
+U["U4"] = [("альти сильніші >+3%" if v > 0.03 else ("альти слабші <−3%" if v < -0.03 else "рівно")) if np.isfinite(v := alt7.get(int(t // 86400) - 1, np.nan)) else "—" for t in U.t_in]
+U["U5v"] = np.where(U.src == "СВІНГ", pd.cut(U.volx, [-1, 1.0, 1.5, 2.5, 1e9], labels=["обсяг <1", "1–1,5", "1,5–2,5", ">2,5"]).astype(str), "—")
+U["U5r"] = np.where(U.src == "СВІНГ", pd.cut(U.risk_pct, [-1, 0.05, 0.08, 0.12, 9], labels=["стоп <5%", "5–8%", "8–12%", ">12%"]).astype(str), "—")
+U["U6"] = [("—" if not np.isfinite(p) else ("дешева <$0,1" if p < 0.1 else ("дорога >$10" if p > 10 else "середня"))) for p in U.px]
+for col, nm in (("U1", "U1 круглі числа"), ("U2", "U2 попередня угода"), ("U3", "U3 бета до BTC"), ("U4", "U4 альтсезон"), ("U5v", "U5 сплеск обсягу (СВІНГ)"), ("U5r", "U5 ширина стопу (СВІНГ)"), ("U6", "U6 ціна монети")):
+    for sd in (1, -1):
+        g0 = U[(U.side == sd) & (U[col] != "—")]
+        pr(f"  {nm} · {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g0.groupby(col) if len(x) >= 20))
