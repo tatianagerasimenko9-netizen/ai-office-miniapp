@@ -438,7 +438,7 @@ def side30_usd(db: str, direction: str, now: Optional[float] = None) -> Optional
         now = time.time() if now is None else now; tot = 0.0; n = 0
         rows = _fetchall(db, "SELECT s.sig_id, s.entry, s.sl, s.targets_json, s.status, e.price, e.touched_ts FROM br_test_signal s JOIN br_test_event e ON e.sig_id = s.sig_id AND e.level = s.status "
                              "WHERE s.direction = ? AND s.status IN ('SL', 'TP1', 'TP3', 'TIMEOUT') AND s.msg_id > 0 AND e.touched_ts >= ? "
-                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%' OR s.sig_id LIKE 'TR|%' OR s.sig_id LIKE 'PR|%')", (direction, now - 30 * 86400))
+                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%' OR s.sig_id LIKE 'TR|%' OR s.sig_id LIKE 'PR|%' OR s.sig_id LIKE 'DP|%')", (direction, now - 30 * 86400))
         for sid, e, sl, tj, st, px, _t in rows:
             e, sl = float(e), float(sl); risk = abs(e - sl); sd = 1 if direction == "LONG" else -1
             if risk <= 0: continue
@@ -541,6 +541,7 @@ def btc_trend(now: Optional[float] = None, fetch=None) -> Optional[Dict[str, Any
 BLOCK_WHY = {"STEPS": STEPS_WHY,
              "LATE": "НЕ НАДІСЛАНО — біткоїн за 20 днів уже впав на 15%+: SHORT запізнілий. На історії −$3,74 (2022–24) і −$1,13 (2025–26) на угоду.",
              "BTCHOT": "НЕ НАДІСЛАНО — біткоїн перегрітий угору (RSI понад 70), але ще росте: SHORT вибиває. На історії −$7,20 (2022–24) і −$7,40 (2025–26) на угоду.",
+             "ALTRUN": "НЕ НАДІСЛАНО — альти за 7 днів уже на 3%+ сильніші за біткоїн: LONG запізнілий. На історії +$3,0 (2022–24) і −$1,3 (2025–26) на угоду.",
              "RALLY": "НЕ НАДІСЛАНО — біткоїн під MA50, а MA20 повертає вгору: відскок усередині падіння, LONG часто вибиває. На історії −$2,66 на угоду (мінус в обох періодах)."}
 
 
@@ -554,6 +555,9 @@ def block_reason(direction: str, now: Optional[float] = None, sym: Optional[str]
         if direction == "SHORT" and on("R7_MUTE") and t["c20"] <= -0.15: return "LATE"
         if direction == "SHORT" and on("R8_MUTE") and float(t.get("rsi") or 0) > 70: return "BTCHOT"
         if direction == "LONG" and on("R9_MUTE") and t["rally"] and not eth_open(sym, now): return "RALLY"
+    if direction == "LONG" and on("ALT_RUN_MUTE") and not _commodity(sym):                # A (згода власниці 10.12.2026, журнал EN)
+        a = alts_run(now)
+        if a is not None and a > 0.03: return "ALTRUN"
     return None
 
 
@@ -592,12 +596,20 @@ def rs30(sym: str, now: Optional[float] = None, fetch=None) -> Optional[float]:
 def apply_rs_risk(hyp: Dict[str, Any], direction: str, sym: str, now: Optional[float] = None) -> None:
     """V3 (рішення власниці 08.12.2026, журнал EK, all_lab v26): LONG на монеті, що за 30 днів обігнала BTC → ризик $5; відстала → $15.
     Лише монети СВІНГу (на історії перевірено на них). Правило «$5 після −$300» має пріоритет (менший ризик). Вимикач RS_RISK=0."""
-    if direction != "LONG" or not rules_v2() or os.getenv("RS_RISK", "1").strip() == "0": return
+    if not rules_v2() or os.getenv("RS_RISK", "1").strip() == "0": return
     try:
         from office_td.swing import SYMBOLS as _SY, COMMODITIES as _CM
         if sym not in _SY or sym in _CM or sym == "BTCUSDT": return
     except Exception:  # noqa: BLE001
         return
+    if direction == "SHORT":                                                                # 10.12.2026 (згода власниці, журнал EN): SHORT на монеті з бетою > 1,3 → $15
+        if os.getenv("BETA_RISK", "1").strip() == "0": return
+        b = beta60(sym, now)
+        if b is None: return
+        hyp["beta60"] = round(b, 2)
+        if b > 1.3 and not (hyp.get("risk_usd") and float(hyp["risk_usd"]) < 10): hyp["risk_usd"] = 15; hyp["risk_why"] = "beta_hi"
+        return
+    if direction != "LONG": return
     v = rs30(sym, now)
     if v is None: return
     hyp["rs30"] = round(100 * v, 1)
@@ -633,3 +645,68 @@ def eth_open(sym: Optional[str], now: Optional[float] = None) -> bool:
     На історії 2024–26: +160 угод (≈5/міс.), +$241, падіння не більше. Вимикач ETH_OPEN=0."""
     if not sym or sym in ("BTCUSDT", "ETHUSDT") or os.getenv("ETH_OPEN", "1").strip() == "0": return False
     return bool(ethbtc_low(now))
+
+
+def _commodity(sym: Optional[str]) -> bool:
+    try:
+        from office_td.swing import COMMODITIES as _CM
+        return bool(sym) and sym in _CM
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_ALT: Dict[str, Any] = {"day": -1, "v": None}
+
+
+def alts_run(now: Optional[float] = None, fetch=None) -> Optional[float]:
+    """A (журнал EN, all_lab v34/v36): медіана зміни за 7 днів монет СВІНГу (без BTC і сировини) мінус зміна BTC, на вчорашньому закритті. Кеш на добу.
+    > 0,03 — «альти вже сильно виросли»: LONG не надсилаємо (тихий запис ALTRUN). Вимикач ALT_RUN_MUTE=0."""
+    now = time.time() if now is None else now; day = int(now // 86400)
+    if _ALT["day"] == day: return _ALT["v"]
+    if now - float(_ALT.get("tried") or 0) < 3600: return None                              # невдала спроба — повтор не частіше ніж раз на годину
+    _ALT["tried"] = now; v = None
+    try:
+        if fetch is None:
+            from office_market_data import fetch_candles_futures as fetch
+        from office_td.swing import SYMBOLS as _SY, COMMODITIES as _CM
+        ch = lambda r: float(r[-1]["close"]) / float(r[-8]["close"]) - 1.0
+        b = fetch("BTCUSDT", "1d", 10, closed_only=True); rs = []
+        for s in _SY:
+            if s in _CM or s == "BTCUSDT": continue
+            try:
+                a = fetch(s, "1d", 10, closed_only=True)
+                if isinstance(a, list) and len(a) >= 8: rs.append(ch(a))
+            except Exception:  # noqa: BLE001
+                pass
+        if isinstance(b, list) and len(b) >= 8 and len(rs) >= 10:
+            rs.sort(); m = rs[len(rs) // 2] if len(rs) % 2 else 0.5 * (rs[len(rs) // 2 - 1] + rs[len(rs) // 2])
+            v = m - ch(b)
+    except Exception:  # noqa: BLE001
+        v = None
+    if v is not None: _ALT.update({"day": day, "v": v})
+    return v
+
+
+_BETA: Dict[Any, Any] = {}
+
+
+def beta60(sym: str, now: Optional[float] = None, fetch=None) -> Optional[float]:
+    """Бета монети до BTC за 60 денних змін (як all_lab v34 U3). Кеш на добу. None — немає даних."""
+    now = time.time() if now is None else now; key = (sym, int(now // 86400))
+    if key in _BETA: return _BETA[key]
+    v = None
+    try:
+        if fetch is None:
+            from office_market_data import fetch_candles_futures as fetch
+        a = fetch(sym, "1d", 62, closed_only=True); b = fetch("BTCUSDT", "1d", 62, closed_only=True)
+        if isinstance(a, list) and isinstance(b, list) and len(a) >= 61 and len(b) >= 61:
+            ca = [float(x["close"]) for x in a[-61:]]; cb = [float(x["close"]) for x in b[-61:]]
+            ra = [ca[i] / ca[i - 1] - 1 for i in range(1, 61)]; rb = [cb[i] / cb[i - 1] - 1 for i in range(1, 61)]
+            ma, mb = sum(ra) / 60, sum(rb) / 60
+            cov = sum((x - ma) * (y - mb) for x, y in zip(ra, rb)) / 59; var = sum((y - mb) ** 2 for y in rb) / 59
+            v = cov / var if var > 0 else None
+    except Exception:  # noqa: BLE001
+        v = None
+    if len(_BETA) > 2000: _BETA.clear()
+    _BETA[key] = v
+    return v

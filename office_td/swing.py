@@ -182,7 +182,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
 def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
     """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
     from office_bridge import _execute, _fetchall
-    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY', 'SW_BTCHOT') AND symbol = ? AND status = 'OPEN'", (sym,)):
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY', 'SW_BTCHOT', 'SW_ALTRUN', 'SW_SWEPT') AND symbol = ? AND status = 'OPEN'", (sym,)):
         sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
         if risk <= 0: continue
         for i in idx:
@@ -217,6 +217,17 @@ def _shadow_mute(db: str, kind: str, c: Dict[str, Any], now: float) -> None:
     print(f"[swing] {c['sym']} {'LONG' if sd > 0 else 'SHORT'}: {kind} — не надіслано, тихий запис", flush=True)
 
 
+def swept_long(b: Dict[str, np.ndarray]) -> bool:
+    """C (журнал EN, all_lab v35 S3): за останні 6 закритих 4-год барів ціна проколола 20-барний мінімум і закрилась назад вище (і не було такого проколу максимуму).
+    СВІНГ LONG після цього на історії ≈ $0 в обох періодах — тихий запис SW_SWEPT."""
+    h, l, c = b["h"], b["l"], b["c"]; n = len(c); fav = adv = False
+    for j in range(max(20, n - 6), n):
+        lo, hi = float(np.min(l[j - 20:j])), float(np.max(h[j - 20:j]))
+        if l[j] < lo and c[j] > lo: fav = True
+        if h[j] > hi and c[j] < hi: adv = True
+    return fav and not adv
+
+
 def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, flat: Optional[Callable] = None) -> int:
     """Рішення власниці 06.12.2026 (RULES_V2, журнал DU–DV): СВІНГ надсилаємо в ср–пт (UTC, день закриття бару); у пн/вт/сб/нд — лише якщо на цьому барі 10+ СВІНГів в один бік (пачка);
     перевернутий СВІНГ — будь-коли, крім понеділка. Решта — тихий запис (sw_shadow: SW_DAY / SW_FLIP_MON). Без RULES_V2 — як було: надсилаємо всі."""
@@ -240,6 +251,8 @@ def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, f
                     _shadow_mute(db, "SW_BOLL_FLAT", c, now); continue
                 _br = None if c["sym"] in COMMODITIES else _mk.block_reason("SHORT" if c["side"] < 0 else "LONG", now, c["sym"])   # метали/нафта/газ/акції — без правил біткоїна (журнал CZ)
                 if _br: _shadow_mute(db, "SW_" + _br, c, now); continue          # крок 4, R7, R9 (07.12.2026)
+                if c.get("swept") and os.getenv("SW_MUTE_SWEPT", "1").strip().lower() in ("1", "true", "yes", "on"):   # C (згода власниці 10.12.2026, журнал EN)
+                    _shadow_mute(db, "SW_SWEPT", c, now); continue
             sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack, bigbox=bool(c.get("bigbox")))
             if sid: made += 1; print(f"[sw] СИГНАЛ {sid} entry={c['close']:.6g} atr={c['atr']:.6g} правила={c['keys']}" + (f" пачка №{pack['no']} ({k})" if pack else ""), flush=True)
         except Exception as exc:  # noqa: BLE001
@@ -317,7 +330,8 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
                     bigbox = _bxx.big_exit_up(fetch, sym)
                 except Exception:  # noqa: BLE001
                     bigbox = False
-            cands.append(dict(sym=sym, side=side, keys=keys, bar_open=bar_open, close=close, atr=atr, hot=hot, flip=flip, bigbox=bigbox))
+            swept = side > 0 and not flip and sym not in COMMODITIES and swept_long(b)
+            cands.append(dict(sym=sym, side=side, keys=keys, bar_open=bar_open, close=close, atr=atr, hot=hot, flip=flip, bigbox=bigbox, swept=swept))
         except Exception as exc:  # noqa: BLE001
             print(f"[sw] scan {sym}: {type(exc).__name__}: {exc}", flush=True)
     n += _decide(db, cands, now, _btc24, _flat)
