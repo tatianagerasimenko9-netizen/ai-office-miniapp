@@ -1195,11 +1195,22 @@ for i in np.where((ts_.dayofweek == 6) & (ts_.hour == 22))[0]:
         sd = -1 if g > 0 else 1; e = sun; slv = e - sd * abs(sun - fri); Rv, how, jx = walk2(bH_, bL_, bC_, i + 1, 120, sd, e, slv, fri); u = 10 * (Rv - cost(how, abs(e - slv) / e))
     gaps.append(dict(t=bt_[i], g=g, f1=filled[1], f3=filled[3], f5=filled[5], u=u))
 G = pd.DataFrame(gaps)
+# КОНТРОЛЬ: той самий «розрив» за 49 год, але в будні (ср 22:00 проти пн 21:00) — щоб відрізнити справжній ефект CME від звичайного блукання ціни
+ctrl = []
+for i in np.where((ts_.dayofweek == 2) & (ts_.hour == 22))[0]:
+    j = int(np.searchsorted(bt_, bt_[i] - 49 * 3600))
+    if j <= 0 or abs(bt_[j] - (bt_[i] - 49 * 3600)) > 1: continue
+    g = bC_[i] / bC_[j] - 1
+    if abs(g) < 0.002: continue
+    k = int(np.searchsorted(bt_, bt_[i] + 3 * 86400)); seg = slice(i + 1, k)
+    ctrl.append(dict(g=g, f3=bool((bL_[seg] <= bC_[j]).any() if g > 0 else (bH_[seg] >= bC_[j]).any())))
+CT = pd.DataFrame(ctrl)
 if len(G):
     G["late"] = [late_(t) for t in G.t]
     for lo_, hi_ in ((0.002, 0.01), (0.01, 0.03), (0.03, 1)):
         x = G[(G.g.abs() >= lo_) & (G.g.abs() < hi_)]
-        if len(x): pr(f"  H1 розрив CME {100*lo_:.1f}–{100*hi_:.0f}%: {len(x)} тижнів · закрився за 1 день {100*x.f1.mean():.0f}% · за 3 дні {100*x.f3.mean():.0f}% · за 5 днів {100*x.f5.mean():.0f}%")
+        cx = CT[(CT.g.abs() >= lo_) & (CT.g.abs() < hi_)] if len(CT) else CT
+        if len(x): pr(f"  H1 розрив CME {100*lo_:.1f}–{100*hi_:.0f}%: {len(x)} тижнів · закрився за 1 день {100*x.f1.mean():.0f}% · за 3 дні {100*x.f3.mean():.0f}% · за 5 днів {100*x.f5.mean():.0f}% │ КОНТРОЛЬ (будні) за 3 дні {100*cx.f3.mean() if len(cx) else float('nan'):.0f}% ({len(cx)})")
     tr = G[G.u.notna()]
     if len(tr): pr(f"     угода на закриття розриву ≥1%: {len(tr)} · ${tr.u.mean():+.2f}/угоду · у плюсі {100*(tr.u > 0).mean():.0f}% · 2022–24 ${tr[~tr.late].u.mean():+.2f} / 2025–26 ${tr[tr.late].u.mean():+.2f}")
 # H2
