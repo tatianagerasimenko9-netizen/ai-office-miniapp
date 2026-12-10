@@ -133,6 +133,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
     direction = "LONG" if side > 0 else "SHORT"; sid = f"SW|{sym}|{direction}|{int(bar_open)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
     risk = STOP_ATR * atr; sl = entry - side * risk; tp = entry + side * TP_R * risk
+    if tp <= 0: tp = entry * 0.1                                                          # SHORT з дуже широким стопом: ціль 6R нижче нуля → ціль −90% (10.12.2026)
     nxt = _fetchone(db, "SELECT COALESCE(MAX(seq), 0) + 1 FROM br_test_signal WHERE sig_id LIKE 'SW|%'"); seq = int(nxt[0]) if nxt else 1
     names = "; ".join(RULE_NAMES[k] for k in why_keys)
     trend = "вище" if side > 0 else "нижче"
@@ -235,7 +236,7 @@ def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, f
                 # кроки 1 і 4 (рішення власниці 07.12.2026, журнал EA/EB): у боковику BTC — без СВІНГ-болінджера; SHORT — не при «сходинках угору»
                 if not c["flip"] and set(c["keys"]) == {"bollinger"} and flat is not None and flat() and os.getenv("SW_MUTE_BOLL_FLAT", "1").strip().lower() in ("1", "true", "yes", "on"):
                     _shadow_mute(db, "SW_BOLL_FLAT", c, now); continue
-                _br = _mk.block_reason("SHORT" if c["side"] < 0 else "LONG", now)
+                _br = None if c["sym"] in COMMODITIES else _mk.block_reason("SHORT" if c["side"] < 0 else "LONG", now)   # метали/нафта/газ/акції — без правил біткоїна (журнал CZ)
                 if _br: _shadow_mute(db, "SW_" + _br, c, now); continue          # крок 4, R7, R9 (07.12.2026)
             sid = record(db, c["sym"], c["side"], c["keys"], c["bar_open"], c["close"], c["atr"], now, hot=c["hot"], btc24=(None if c["sym"] == "BTCUSDT" else btc24()), flip=c["flip"], pack=pack, bigbox=bool(c.get("bigbox")))
             if sid: made += 1; print(f"[sw] СИГНАЛ {sid} entry={c['close']:.6g} atr={c['atr']:.6g} правила={c['keys']}" + (f" пачка №{pack['no']} ({k})" if pack else ""), flush=True)
