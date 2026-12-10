@@ -1369,3 +1369,17 @@ if eth is not None:
         for lab_, mm in (("ETH/BTC різко впав", m & D.low), ("решта часу", m & ~D.low)):
             x = D[mm]
             if len(x): pr(f"  {nm} · {lab_}: {len(x)} угод (≈{len(x)/mon:.1f}/міс.) · ${x.u.mean():+.2f} · у плюсі {100*(x.u > 0).mean():.0f}% [2024 {x[x.yr == 2024].u.mean():+.2f} / 2025–26 {x[x.yr >= 2025].u.mean():+.2f}]")
+
+# ---------- ВІДКРИВАЧ НА РАХУНКУ: прибуток, падіння, сигнали на день (10.12.2026, власниця: «по грошах: прибуток, збиток, просадка») ----------
+pr("\n=== ВІДКРИВАЧ ETH/BTC НА РАХУНКУ (2024–26, $10, старт $4 000) ===")
+if eth is not None:
+    def acct(d_):
+        o = d_.sort_values("t_out"); eq = 4000 + o.u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+        return f"{fmt3(d_, days_)} · найгірше від рахунку {100*((eq - pk) / pk).min():.0f}% · у кінці ${eq[-1]:,.0f}".replace(",", " ")
+    pr(f"  як зараз: {acct(base)}")
+    allu = []
+    for nm, m in cats.items():
+        add_ = D[m & D.low]; allu.append(add_)
+        pr(f"  + відкрити «{nm}» при ETH/BTC різко впав ({len(add_)} угод): {acct(pd.concat([base, add_], ignore_index=True))}")
+    add_ = pd.concat(allu, ignore_index=True).drop_duplicates(subset=["t_in", "sym", "side", "src"])
+    pr(f"  + відкрити ВСІ три ({len(add_)} угод): {acct(pd.concat([base, add_], ignore_index=True))}")
