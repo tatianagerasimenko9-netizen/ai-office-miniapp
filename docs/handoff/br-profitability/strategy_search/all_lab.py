@@ -1449,7 +1449,7 @@ for s, G in SWr.groupby("sym"):
         if how == "sl":
             wick = float(any(((c[k] > sl) if sd > 0 else (c[k] < sl)) for k in range(jx, min(end, jx + 3))))
             tpa = float(any(((h[k] >= tp) if sd > 0 else (l[k] <= tp)) for k in range(jx, end)))
-            hr = int(t[jx] // 3600 % 24); dw = int(pd.Timestamp(t[jx], unit="s").dayofweek)
+            hr = int(t[jx] // 3600 % 24); dw = int(pd.Timestamp(t[jx], unit="s").day_of_week)
         k4 = int(np.searchsorted(t4, q.t_in - 14400, side="right"))
         if k4 < 21: continue
         lvl = l4[k4 - 20:k4].min() if sd > 0 else h4[k4 - 20:k4].max()
@@ -1523,3 +1523,51 @@ def sweep_before(r):
 V = base.copy(); V["sb"] = [sweep_before(r) for r in V.itertuples()]
 for (src, sd), x in V[V.sb != "—"].groupby(["src", "side"]):
     pr(f"  S3 {src} {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(y)} ${y.u.mean():+.2f} {100*(y.u > 0).mean():.0f}% [{y[y.yr == 2024].u.mean():+.1f}/{y[y.yr >= 2025].u.mean():+.1f}]" for k, y in x.groupby("sb") if len(y) >= 15))
+
+# ---------- v36: знахідки v34/v35 на портфель $4000 (записано ДО запуску) ----------
+# A: глушити LONG, коли альти за 7 днів сильніші за BTC >3% (U4). B: ризик за бетою: LONG бета>1,3 → $5, SHORT бета>1,3 → $15 (U3).
+# C: глушити СВІНГ LONG, якщо перед входом був прокол на нашу користь (S3). D: НОВИЙ сигнал «ГЛИБОКИЙ ПРОКОЛ» —
+#    доба проколола 60-денний мінімум глибше 0,75 ATR і закрилась назад вище → LONG на закритті, стоп під мінімумом доби, ціль 3R, до 20 діб.
+#    E: дзеркало SHORT (60-денний максимум) лише коли BTC < 200-денної. Вибір меж — по 2022–24 (v35), перевірка — 2025–26.
+pr("\n=== v36 НА ПОРТФЕЛЬ $4000 ===")
+P0 = U.copy(); P0["sb"] = [sweep_before(r) for r in P0.itertuples()]
+def deep_sweep(sd_want, need_bear):
+    out = []
+    for s, (t4, h4, l4, c4) in B4.items():
+        d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": h4, "l": l4, "c": c4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+        dd, dh, dl, dcc = d.index.to_numpy(), d.h.to_numpy(), d.l.to_numpy(), d.c.to_numpy(); busy = -1
+        tr_ = np.maximum(dh[1:], dcc[:-1]) - np.minimum(dl[1:], dcc[:-1]); atr = pd.Series(np.r_[np.nan, tr_]).rolling(14).mean().to_numpy()
+        for k in range(61, len(dd) - 2):
+            if not np.isfinite(atr[k]) or dd[k] <= busy: continue
+            lo, hi = dl[k - 60:k].min(), dh[k - 60:k].max()
+            if sd_want > 0: ok = dl[k] < lo - 0.75 * atr[k] and dcc[k] > lo; ext = dl[k]
+            else: ok = dh[k] > hi + 0.75 * atr[k] and dcc[k] < hi; ext = dh[k]
+            if not ok: continue
+            bu = bool(BD.get(dd[k] - 1, np.nan) > BMA.get(dd[k] - 1, np.nan))
+            if need_bear and bu: continue
+            e = dcc[k]; sl = ext * (1 - sd_want * 0.002); R = abs(e - sl); rp = R / e
+            if rp < 0.01 or rp > 0.25: continue
+            j0 = int(np.searchsorted(t4, (dd[k] + 1) * 86400))
+            if j0 >= len(c4) - 2: continue
+            Rv, how, jx = walk2(h4, l4, c4, j0, 120, sd_want, e, sl, e + sd_want * 3 * R)
+            out.append(dict(src="ГЛИБОКИЙ ПРОКОЛ", sym=s, side=sd_want, t_in=(dd[k] + 1) * 86400, t_out=t4[jx] + 14400, u=10 * (Rv - cost(how, rp)), how=how))
+            busy = int((t4[jx] + 14400) // 86400)
+    return pd.DataFrame(out)
+DL = deep_sweep(1, False); DS = deep_sweep(-1, True)
+for nm_, x in (("D глибокий прокол LONG", DL), ("E глибокий прокол SHORT (BTC<200)", DS)):
+    x = x.copy(); x["yr"] = pd.to_datetime(x.t_in, unit="s").dt.year
+    pr(f"  {nm_}: {len(x)} угод ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% · роки " + " ".join(f"{y}:{g.u.sum():+.0f}({len(g)})" for y, g in x.groupby("yr")))
+lo_ = P0.t_in.min(); hi_ = P0.t_in.max()
+DLp = DL[(DL.t_in >= lo_) & (DL.t_in <= hi_)].assign(yr=lambda z: pd.to_datetime(z.t_in, unit="s").dt.year)
+DSp = DS[(DS.t_in >= lo_) & (DS.t_in <= hi_)].assign(yr=lambda z: pd.to_datetime(z.t_in, unit="s").dt.year)
+mA = (P0.side > 0) & (P0.U4 == "альти сильніші >+3%")
+mC = (P0.src == "СВІНГ") & (P0.side > 0) & (P0.sb == "прокол НА нашу користь")
+Bw = P0.copy(); Bw["u"] = np.where((Bw.U3 == "висока >1,3") & (Bw.side > 0), Bw.u * 0.5, np.where((Bw.U3 == "висока >1,3") & (Bw.side < 0), Bw.u * 1.5, Bw.u))
+def eqline(d_):
+    o = d_.sort_values("t_out"); eq = 4000 + o.u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+    return f"{fmt3(d_, days_)} · найгірше від рахунку {100*((eq - pk) / pk).min():.0f}% · у кінці ${eq[-1]:,.0f}".replace(",", " ")
+cols = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]
+for nm_, d_ in (("0 як зараз", P0), ("A без LONG після росту альтів", P0[~mA]), ("B ризик за бетою", Bw), ("C без СВІНГ LONG після проколу на нашу користь", P0[~mC]),
+                ("D + ГЛИБОКИЙ ПРОКОЛ LONG", pd.concat([P0[cols], DLp[cols]])), ("D+E + обидва глибокі проколи", pd.concat([P0[cols], DLp[cols], DSp[cols]])),
+                ("A+C+D", pd.concat([P0[~mA & ~mC][cols], DLp[cols]]))):
+    pr(f"  {nm_}: {eqline(d_)}")
