@@ -8,7 +8,10 @@
    E1 «пробій» — денне закриття за межею; E2 «другий вхід» — за 20 днів після пробою ціна повернулась до рівня (до 5% ширини) і закрилась за ним.
    Стоп — чверть коробки всередину від рівня, ціль — висота коробки від рівня, до 20 діб (v17: чистими після фандингу +$5,06 пробій, +$3,66 другий вхід; 61% і 58% у плюсі). Історія 2022–26: E1 69 угод +$5,62, E2 52 угоди +$3,73.
 Раз на добу після 00:10 UTC, монети СВІНГу (криптовалюти). Вимкнути: TR_LIVE=0 / PR_LIVE=0 (тоді нічого не пишемо).
-Крок 4: SHORT при «сходинках угору» BTC — тихий запис (hyp.mute = STEPS); ризик $5 після −$300 — як в інших сигналах."""
+Крок 4: SHORT при «сходинках угору» BTC — тихий запис (hyp.mute = STEPS); ризик $5 після −$300 — як в інших сигналах.
+🎣 ГЛИБОКИЙ ПРОКОЛ (DP|) — згода власниці 10.12.2026 (журнал EN, all_lab v35–v37). ГІПОТЕЗА (ідея «збору стопів» — ЗОВНІШНЄ):
+   доба проколола 60-денний мінімум глибше 0,75 ATR(14) і закрилась назад вище нього → LONG на закритті, стоп під мінімумом доби (−0,2%), ціль 3R, до 20 діб.
+   Історія 2021–26: 189 угод, +$3,12 на угоду, 53% у плюсі (2022–24 +$2,70, 2025–26 +$3,90). Без фільтрів біткоїна і без ризику V3 — як на історії. Вимикач DP_LIVE=0."""
 from __future__ import annotations
 
 import json
@@ -20,7 +23,7 @@ import numpy as np
 
 _LAST_DAY = 0
 LS = (60, 120, 250)
-HOLD = {"TR": "до 20 діб", "PR": "до 20 діб"}   # 07.12.2026: строк 20 діб (all_lab v17: з фандингом 20 діб краще за 120)
+HOLD = {"TR": "до 20 діб", "PR": "до 20 діб", "DP": "до 20 діб"}   # 07.12.2026: строк 20 діб (all_lab v17: з фандингом 20 діб краще за 120)
 
 
 def _on(k: str) -> bool:
@@ -74,6 +77,18 @@ def big_exit_up(fetch: Callable, sym: str) -> bool:
     return bool(d) and exit_up(d[1], d[2], d[3])
 
 
+def deep_sweep(h: np.ndarray, l: np.ndarray, c: np.ndarray) -> Optional[dict]:
+    """🎣 на ОСТАННЬОМУ закритому дні (як all_lab v36 deep_sweep). None — немає."""
+    n = len(c); k = n - 1
+    if n < 75: return None
+    tr = np.maximum(h[1:], c[:-1]) - np.minimum(l[1:], c[:-1]); atr = float(np.mean(tr[k - 14:k]))       # TR днів k−13…k (як rolling(14) у лабораторії)
+    lo = float(l[k - 60:k].min())
+    if not (atr > 0 and l[k] < lo - 0.75 * atr and c[k] > lo): return None
+    e = float(c[k]); sl = float(l[k]) * 0.998; R = e - sl
+    if not (0.01 <= R / e <= 0.25): return None
+    return {"kind": "DP", "side": 1, "entry": e, "sl": sl, "tp": e + 3 * R, "level": lo, "low": float(l[k]), "depth": (lo - float(l[k])) / atr}
+
+
 def _sig(kind: str, sd: int, e: float, lvl: float, b: dict, days_ago: int = 0) -> Optional[dict]:
     sl = lvl - sd * 0.25 * b["w"]; tp = lvl + sd * b["w"]
     if abs(e - sl) / e < 0.003 or sd * (e - sl) <= 0 or sd * (tp - e) <= 0: return None
@@ -84,13 +99,16 @@ def _insert(db: str, pfx: str, sym: str, sig: dict, day_ts: float, now: float, h
     from office_bridge import _execute, _fetchone
     direction = "LONG" if sig["side"] > 0 else "SHORT"; sid = f"{pfx}|{sym}|{direction}|{int(day_ts)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
+    if pfx == "DP" and _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id LIKE ? AND created_ts >= ?", (f"DP|{sym}|%", now - 20 * 86400)): return None
     if pfx == "PR" and sig.get("kind") == "E1" and _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id LIKE ? AND created_ts >= ?", (f"PR|{sym}|%", now - 30 * 86400)): return None
     hyp.update({"tf_s": 86400, "hold": HOLD[pfx]})
     try:
         import office_marks as _mk
-        _mk.apply_half_risk(db, hyp, direction, now); _mk.apply_rs_risk(hyp, direction, sym, now)
-        _br = _mk.block_reason(direction, now, sym)
-        if _br: hyp["mute"] = _br
+        _mk.apply_half_risk(db, hyp, direction, now)
+        if pfx != "DP":                                                                   # 🎣 — без V3 і без фільтрів біткоїна (так перевірено на історії)
+            _mk.apply_rs_risk(hyp, direction, sym, now)
+            _br = _mk.block_reason(direction, now, sym)
+            if _br: hyp["mute"] = _br
         if pfx == "PR" and direction == "SHORT" and os.getenv("PR_SHORT_LIVE", "0").strip() != "1": hyp["mute"] = hyp.get("mute") or "PR_SHORT"   # 07.12.2026: ПРЯМОКУТНИК лише LONG (SHORT 2022–24 у мінусі)
     except Exception:  # noqa: BLE001
         pass
@@ -107,8 +125,8 @@ def _insert(db: str, pfx: str, sym: str, sig: dict, day_ts: float, now: float, h
 def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> int:
     """Раз на добу (≥ 00:10 UTC). Повертає кількість нових сигналів."""
     global _LAST_DAY
-    tr, pr = _on("TR_LIVE"), _on("PR_LIVE")
-    if not (tr or pr): return 0
+    tr, pr, dp = _on("TR_LIVE"), _on("PR_LIVE"), _on("DP_LIVE")
+    if not (tr or pr or dp): return 0
     try:
         import office_marks as _mk
         if not _mk.rules_v2(): return 0
@@ -149,6 +167,13 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> int:
                                                                     else f"{sg['days_ago']} дн. тому пробила, тепер повернулась до рівня {_n(sg['level'], sym)} і втрималась — другий вхід."))
                     hyp = {"strategy": "RECT", "kind": sg["kind"], "why": why, "box": {"days": sg["L"], "top": sg["top"], "bot": sg["bot"], "touches": sg["nt"]}}
                     if _insert(db, "PR", sym, sg, float(t[-1]), now, hyp): made += 1
+            if dp:
+                sd_ = deep_sweep(h, l, c)
+                if sd_:
+                    why = (f"{sym.replace('USDT', '')} за добу провалилась нижче 60-денного мінімуму {_n(sd_['level'], sym)} до {_n(sd_['low'], sym)} "
+                           f"(глибоко — вибило стопи), але закрилась назад вище. Ставимо на рух угору.")
+                    hyp = {"strategy": "DEEP", "why": why, "depth_atr": round(sd_["depth"], 2)}
+                    if _insert(db, "DP", sym, sd_, float(t[-1]), now, hyp): made += 1
         except Exception as exc:  # noqa: BLE001
             print(f"[boxes] {sym}: {type(exc).__name__}: {exc}", flush=True)
     return made

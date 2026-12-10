@@ -116,3 +116,61 @@ Cm = lambda sym, side: dict(sym=sym, side=side, keys=["breakout"], bar_open=floa
 assert swing._decide(db, [Cm("EEUSDT", 1)], nowm, lambda: 1.0, lambda: False) == 1           # LONG по альту в понеділок — відкрито
 assert swing._decide(db, [Cm("FFUSDT", -1)], nowm, lambda: 1.0, lambda: False) == 0          # SHORT — як було (SW_DAY)
 print("OK eth open")
+# --- 10.12.2026 (журнал EN): A ALTRUN, C SW_SWEPT, ризик $15 за бетою, 🎣 ГЛИБОКИЙ ПРОКОЛ
+dnow = int(time.time() // 86400)
+mk._ETH.update({"day": dnow, "v": False}); mk._STEPS.update({"day": dnow, "v": ""}); mk._TREND.update({"day": dnow, "v": {"c20": 0.0, "rally": False, "rsi": 50.0}})
+mk._ALT.update({"day": dnow, "v": 0.05}); assert mk.block_reason("LONG", None, "ADAUSDT") == "ALTRUN" and mk.block_reason("SHORT", None, "ADAUSDT") is None
+assert mk.block_reason("LONG", None, "XAUUSDT") is None or "XAUUSDT" not in swing.COMMODITIES
+mk._ALT.update({"v": 0.01}); assert mk.block_reason("LONG", None, "ADAUSDT") is None
+os.environ["ALT_RUN_MUTE"] = "0"; mk._ALT.update({"v": 0.05}); assert mk.block_reason("LONG", None, "ADAUSDT") is None; os.environ.pop("ALT_RUN_MUTE")
+mk._ALT.update({"v": 0.0})
+# alts_run на моках
+mk._ALT.update({"day": -1, "v": None, "tried": 0})
+fx = lambda sym, tf, n, closed_only=True: [{"close": 100.0}] * 3 + [{"close": 100.0 if sym == "BTCUSDT" else 100.0}] * 4 + [{"close": 100.0}] * 2 + [{"close": 101.0 if sym == "BTCUSDT" else 106.0}]
+v = mk.alts_run(time.time() + 10 * 86400, fetch=fx); assert v is not None and abs(v - 0.05) < 1e-9, v
+mk._ALT.update({"day": dnow, "v": 0.0})
+# бета
+import random
+random.seed(1); bb = [100.0]; aa = [100.0]
+for i in range(61):
+    rb = random.uniform(-0.03, 0.03); bb.append(bb[-1] * (1 + rb)); aa.append(aa[-1] * (1 + 2 * rb))
+fb = lambda sym, tf, n, closed_only=True: [{"close": x} for x in (bb if sym == "BTCUSDT" else aa)][-n:]
+assert abs(mk.beta60("ADAUSDT", 5e9, fetch=fb) - 2.0) < 1e-6
+mk._BETA[("ADAUSDT", dnow)] = 1.8; h_ = {}; mk.apply_rs_risk(h_, "SHORT", "ADAUSDT"); assert h_["risk_usd"] == 15 and h_["risk_why"] == "beta_hi", h_
+mk._BETA[("ADAUSDT", dnow)] = 1.1; h_ = {}; mk.apply_rs_risk(h_, "SHORT", "ADAUSDT"); assert "risk_usd" not in h_ and h_["beta60"] == 1.1
+mk._BETA[("ADAUSDT", dnow)] = 1.8; h_ = {"risk_usd": 5}; mk.apply_rs_risk(h_, "SHORT", "ADAUSDT"); assert h_["risk_usd"] == 5
+rbh = dict(r, sig_id="SW|ADAUSDT|SHORT|1", direction="SHORT", hyp_json=json.dumps({"risk_usd": 15, "risk_why": "beta_hi"}))
+assert "скаче сильніше" in card.build_td_caption_html(rbh) and card.risk_of(rbh) == 15
+print("OK altrun beta")
+# C: прокол 20-барного мінімуму і повернення на останніх 6 барах
+cc = np.full(40, 100.0); hh = cc + 1; ll = cc - 1; ll[-3] = 97.0
+assert swing.swept_long({"h": hh, "l": ll, "c": cc})
+hh2 = hh.copy(); hh2[-2] = 103.0; assert not swing.swept_long({"h": hh2, "l": ll, "c": cc})         # прокол і вгору — не глушимо
+assert not swing.swept_long({"h": hh, "l": cc - 1, "c": cc})
+Cs = lambda sym: dict(sym=sym, side=1, keys=["breakout"], bar_open=float(mon), close=100.0, atr=1.0, hot=False, flip=False, swept=True)
+wed = mon
+while time.gmtime(wed + 14400).tm_wday != 2: wed += 14400
+noww = wed + 14400 + 60
+for k_ in (mk._ETH, mk._STEPS, mk._TREND, mk._ALT): k_["day"] = int(noww // 86400)
+Cw = lambda sym, sw: dict(sym=sym, side=1, keys=["breakout"], bar_open=float(wed), close=100.0, atr=1.0, hot=False, flip=False, swept=sw)
+assert swing._decide(db, [Cw("GGUSDT", True)], noww, lambda: 1.0, lambda: False) == 0
+assert _fetchall(db, "SELECT kind FROM sw_shadow WHERE symbol = 'GGUSDT'")[0][0] == "SW_SWEPT"
+assert swing._decide(db, [Cw("HHUSDT", False)], noww, lambda: 1.0, lambda: False) == 1
+print("OK swept")
+# 🎣 ГЛИБОКИЙ ПРОКОЛ
+cd_ = np.array([100.0 + 3 * np.sin(i / 5.0) for i in range(120)]); hd = cd_ + 1.0; ld = cd_ - 1.0
+lo60 = ld[-61:-1].min(); ld[-1] = lo60 - 3.0; cd_[-1] = lo60 + 0.5; hd[-1] = cd_[-1] + 0.5
+dps = boxes.deep_sweep(hd, ld, cd_); assert dps and dps["side"] == 1 and abs(dps["tp"] - (dps["entry"] + 3 * (dps["entry"] - dps["sl"]))) < 1e-9, dps
+ld2 = ld.copy(); ld2[-1] = lo60 - 0.3; assert boxes.deep_sweep(hd, ld2, cd_) is None                 # мілкий прокол — нічого
+cd2 = cd_.copy(); cd2[-1] = lo60 - 0.5; assert boxes.deep_sweep(hd, ld, cd2) is None                 # закрилась нижче — нічого
+mk._ALT.update({"v": 0.09})                                                                          # фільтри біткоїна / альтів на 🎣 не діють
+sid_dp = boxes._insert(db, "DP", "SOLUSDT", dps, now - 86400, now, {"strategy": "DEEP", "why": "x"})
+assert sid_dp and sid_dp.startswith("DP|SOLUSDT|LONG|")
+rdp = dict(zip(cols, _fetchall(db, f"SELECT {', '.join(cols)} FROM br_test_signal WHERE sig_id = ?", (sid_dp,))[0]))
+assert "mute" not in json.loads(rdp["hyp_json"]) and rdp["seq"] == 1
+assert card.is_td(rdp) and card.is_h4(rdp) and card.hold_hours(rdp) == 480 and card.strat(rdp)[0] == "ГЛИБОКИЙ ПРОКОЛ"
+cdp = card.build_td_caption_html(rdp); assert "Очікується: після вибивання стопів" in cdp and "#ТЕСТ" not in cdp, cdp
+assert boxes._insert(db, "DP", "SOLUSDT", dps, now - 2 * 86400, now, {}) is None                      # одна угода на монету за 20 діб
+import office_lev; assert office_lev._strat(sid_dp) == "ГЛИБОКИЙ ПРОКОЛ" and office_lev._hold_s(sid_dp) == 20 * 86400.0
+mk._ALT.update({"v": 0.0})
+print("OK deep sweep")

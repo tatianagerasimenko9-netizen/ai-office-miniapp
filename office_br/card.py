@@ -22,7 +22,7 @@ TD_TAG = "#ТЕСТ"
 
 
 def is_td(row: Dict[str, Any]) -> bool:
-    return str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|", "TR|", "PR|"))
+    return str(row.get("sig_id", "")).startswith(("TD|", "SW|", "BN|", "IM|", "RP|", "TR|", "PR|", "DP|"))
 
 
 STRATS = {"TD": ("ІНТРАДЕЙ", "🟨", "#ffd500", "#2a2200", "15 хв · угоди до 2 діб"), "SW": ("СВІНГ", "🟦", "#0057b7", "#ffffff", "4 год · угоди до 10 діб"),
@@ -30,7 +30,8 @@ STRATS = {"TD": ("ІНТРАДЕЙ", "🟨", "#ffd500", "#2a2200", "15 хв · �
           "IM": ("ПРОБІЙ", "🟪", "#7C5CFF", "#ffffff", "1 год · угоди до 3 діб"),
           "RP": ("ПОВТОР", "🟥", "#E11D48", "#ffffff", "4 год · угоди до 60 діб"),
           "TR": ("ВИХІД З КАНАЛУ", "🔀", "#0891B2", "#ffffff", "1 день · угоди до 20 діб"),        # рішення власниці 07.12.2026: вихід після хибного виносу (колишній BOXF), бірюзовий
-          "PR": ("ПРЯМОКУТНИК", "🟫", "#8B5E34", "#ffffff", "1 день · угоди до 20 діб")}   # рішення власниці 07.12.2026: пробій великої коробки / другий вхід, коричневий   # п'ятий вид (рішення власниці 06.12.2026: новий колір): SHORT після видихлого відскоку сильного СВІНГу   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
+          "PR": ("ПРЯМОКУТНИК", "🟫", "#8B5E34", "#ffffff", "1 день · угоди до 20 діб"),
+          "DP": ("ГЛИБОКИЙ ПРОКОЛ", "🎣", "#0F766E", "#ffffff", "1 день · угоди до 20 діб")}   # рішення власниці 07.12.2026: пробій великої коробки / другий вхід, коричневий   # п'ятий вид (рішення власниці 06.12.2026: новий колір): SHORT після видихлого відскоку сильного СВІНГу   # третій вид сигналу (рішення власниці 27.11.2026): лонг після глибокого зливу, на перевірці
 
 
 FLIP_STRAT = ("СВІНГ", "🟩", "#15803D", "#ffffff", "4 год · угоди до 10 діб · ПЕРЕВЕРНУТО")    # перевернутий СВІНГ (рішення власниці 05.12.2026: інший колір, не помаранчевий)
@@ -64,21 +65,21 @@ def is_swing(row: Dict[str, Any]) -> bool:
 
 def is_h4(row: Dict[str, Any]) -> bool:
     """Сигнали на 4-год свічках (СВІНГ і ПОВТОР): вхід на закритті 4-год бару, картинка на 4-год свічках."""
-    return str(row.get("sig_id", "")).startswith(("SW|", "RP|", "TR|", "PR|"))
+    return str(row.get("sig_id", "")).startswith(("SW|", "RP|", "TR|", "PR|", "DP|"))
 
 
 def hold_hours(row: Dict[str, Any]) -> int:
     """Скільки тримати: ІНТРАДЕЙ — до 48 год, СВІНГ — до 10 діб."""
     if str(row.get("sig_id", "")).startswith("RP|"): return 1440
     if str(row.get("sig_id", "")).startswith("TR|"): return 480
-    if str(row.get("sig_id", "")).startswith("PR|"): return 480
+    if str(row.get("sig_id", "")).startswith(("PR|", "DP|")): return 480
     return 240 if is_swing(row) else (72 if str(row.get("sig_id", "")).startswith("IM|") else 48)
 
 
 def hold_text(row: Dict[str, Any]) -> str:
     if str(row.get("sig_id", "")).startswith("RP|"): return "до 60 діб"
     if str(row.get("sig_id", "")).startswith("TR|"): return "до 20 діб"
-    if str(row.get("sig_id", "")).startswith("PR|"): return "до 20 діб"
+    if str(row.get("sig_id", "")).startswith(("PR|", "DP|")): return "до 20 діб"
     return "до 10 діб" if is_swing(row) else ("до 3 діб" if str(row.get("sig_id", "")).startswith("IM|") else "до 48 год")
 
 
@@ -204,7 +205,8 @@ def r_levels(row: Dict[str, Any]) -> list:
 
 HOLD_V2 = {"SW": "до тейку або 10 діб · стоп у беззбиток не переносити", "TD": "до тейку або 48 год",
            "BN": "до тейку або 2 доби · не закривати рано і не ставити беззбиток", "IM": "до тейку або 3 доби", "RP": "до тейку або 60 діб",
-           "TR": "до тейку або 20 діб · стоп у беззбиток не переносити", "PR": "до тейку або 20 діб · стоп у беззбиток не переносити"}
+           "TR": "до тейку або 20 діб · стоп у беззбиток не переносити", "PR": "до тейку або 20 діб · стоп у беззбиток не переносити",
+           "DP": "до тейку або 20 діб · стоп у беззбиток не переносити"}
 
 
 def build_caption_v2(row: Dict[str, Any]) -> str:
@@ -235,6 +237,7 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     for k_ in ("opp", "pair", "rep"):
         if hy.get(k_): L.append("⚠️ " + linkify(hy[k_], hy))
     if hy.get("risk_why") == "rs_strong": L.append("🔻 <b>Ризик $5, а не $10</b> — монета вже обігнала біткоїн")            # V3 (08.12.2026)
+    elif hy.get("risk_why") == "beta_hi": L.append("🔺 <b>Ризик $15, а не $10</b> — монета скаче сильніше за біткоїн, такі SHORT на історії кращі")   # 10.12.2026
     elif hy.get("risk_why") == "rs_weak": L.append("🔺 <b>Ризик $15, а не $10</b> — монета відстала від біткоїна")
     elif hy.get("risk_usd") and float(hy["risk_usd"]) < 10: L.append(f"🔻 <b>Ризик ${float(hy['risk_usd']):.0f}, а не $10</b>: угоди в цей бік за місяць уже −${abs(float(hy.get('side30') or 0)):.0f}")
     if pfx == "BN": L.append("📉 Після різкого падіння")
@@ -245,8 +248,9 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if pfx == "SW" and hy.get("bigbox") and d == "LONG": L.append("📦 Монета нещодавно пробила велику коробку вгору")
     if pfx == "TR": L.append("🔀 Очікується: хибний винос " + ("униз → рух угору" if d == "LONG" else "угору → рух униз"))
     if pfx == "PR": L.append("📦 Очікується: " + (("вихід з коробки " if hy.get("kind") != "E2" else "після повернення до рівня — рух ") + ("угору" if d == "LONG" else "униз")))
+    if pfx == "DP": L.append("🎣 Очікується: після вибивання стопів — рух угору")
     L.append("⏱ тримати " + html.escape(HOLD_V2.get(pfx, hold_text(row))))
-    if pfx not in ("TR", "PR"): L.append(TD_TAG)       # нові види — без #ТЕСТ (прохання власниці 07.12.2026)
+    if pfx not in ("TR", "PR", "DP"): L.append(TD_TAG)       # нові види — без #ТЕСТ (прохання власниці 07.12.2026)
     return "\n".join(L)
 
 
