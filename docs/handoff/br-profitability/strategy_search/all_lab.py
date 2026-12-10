@@ -1617,3 +1617,20 @@ for col, nm in (("W1", "W1 великий день BTC"), ("W2", "W2 корел�
     for sd in (1, -1):
         g0 = W[(W.side == sd) & (W[col] != "—")]
         pr(f"  {nm} · {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g0.groupby(col) if len(x) >= 20))
+
+# ---------- v39: «пачка наших угод» на портфель, поверх того, що ввімкнено 10.12 (записано ДО запуску) ----------
+# База = V3 + A + C + SHORT бета $15 + ГЛИБОКИЙ ПРОКОЛ. Варіанти: угода, перед якою за 24 год уже 11+ наших угод у той самий бік → ризик ×1,5 (не більше $15);
+# те саме з порогом 6+; LONG після великого дня BTC у наш бік → ×1,5. Кількість рахується по всіх надісланих угодах бази.
+pr("\n=== v39 ПАЧКА НАШИХ УГОД ===")
+L0 = P3.assign(w=wB)[(~mA & ~mC).to_numpy()][cols + ["w"]]; L0["u"] = L0.u * L0.w
+L0 = pd.concat([L0, DLp[cols].assign(w=1.0)]).sort_values("t_in").reset_index(drop=True)
+L0["yr"] = pd.to_datetime(L0.t_in, unit="s").dt.year
+ti, sdx = L0.t_in.to_numpy(), L0.side.to_numpy(); L0["cr"] = [int(((ti < ti[i]) & (ti >= ti[i] - 86400) & (sdx == sdx[i])).sum()) for i in range(len(L0))]
+L0["bd"] = [bch.get(int(t // 86400) - 1, np.nan) for t in L0.t_in]
+def up(m):
+    d_ = L0.copy(); k = np.where(m, np.minimum(d_.w * 1.5, 1.5) / d_.w, 1.0); d_["u"] = d_.u * k; return d_
+for nm_, d_ in (("база (як тепер у боті)", L0), ("пачка 11+ → ×1,5", up(L0.cr >= 11)), ("пачка 6+ → ×1,5", up(L0.cr >= 6)),
+                ("LONG після великого дня BTC у наш бік → ×1,5", up((L0.side > 0) & (L0.bd > 0.04))), ("обидва (11+ і великий день)", up((L0.cr >= 11) | ((L0.side > 0) & (L0.bd > 0.04))))):
+    pr(f"  {nm_}: {eqline(d_)}"); pr("      по роках: " + " ".join(f"{y}:{g.u.sum():+.0f}" for y, g in d_.groupby("yr")))
+for k_, g in L0.groupby(pd.cut(L0.cr, [-1, 0, 5, 10, 999], labels=["0", "1–5", "6–10", "11+"]), observed=True):
+    pr(f"  пачка {k_}: {len(g)} угод ${g.u.mean():+.2f} [{g[g.yr == 2024].u.mean():+.2f}/{g[g.yr >= 2025].u.mean():+.2f}]")
