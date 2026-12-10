@@ -1262,3 +1262,60 @@ if eth is not None:
     for sd in (1, -1):
         g0 = b5[b5.side == sd]
         pr(f"  {'LONG' if sd > 0 else 'SHORT'} по альтах: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]" for k, x in g0.groupby("k")))
+
+# ---------- НЕОЧЕВИДНІ ЗАКОНОМІРНОСТІ НА АЛЬТАХ (10.12.2026, власниця: «а як себе інші монети ведуть — нам цікаві саме альти») ----------
+# Записано ДО запуску. Ті самі перевірки H1–H6, але на всіх альтах СВІНГу (годинні, 2022–26), разом по всіх монетах, з контролем.
+pr("\n=== НЕОЧЕВИДНІ ЗАКОНОМІРНОСТІ НА АЛЬТАХ (усі монети СВІНГу разом) ===")
+AG, AC, AX, AH, AM = [], [], [], [], []
+btc_ts = pd.to_datetime(bt_, unit="s")
+for s, a in H1.items():
+    if s in ("BTCUSDT",) or len(a) < 2000: continue
+    t, H_, L_, C_ = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; ts = pd.to_datetime(t, unit="s")
+    # A-H1 розрив вихідних (пт 21:00 → нд 22:00) і контроль (пн 21:00 → ср 22:00)
+    for dow, out in ((6, AG), (2, AC)):
+        for i in np.where((ts.dayofweek == dow) & (ts.hour == 22))[0]:
+            j = int(np.searchsorted(t, t[i] - 49 * 3600))
+            if j <= 0 or abs(t[j] - (t[i] - 49 * 3600)) > 1: continue
+            g = C_[i] / C_[j] - 1
+            if abs(g) < 0.01: continue
+            k = int(np.searchsorted(t, t[i] + 3 * 86400)); seg = slice(i + 1, k)
+            out.append(dict(g=abs(g), f3=bool((L_[seg] <= C_[j]).any() if g > 0 else (H_[seg] >= C_[j]).any()), y=ts[i].year))
+    # A-H2 експірація
+    for (y, m), _ in pd.DataFrame({"y": ts.year, "m": ts.month}).drop_duplicates().groupby(["y", "m"]):
+        fr_ = ts[(ts.year == y) & (ts.month == m) & (ts.dayofweek == 4) & (ts.hour == 8)]
+        if not len(fr_): continue
+        te = fr_.max().timestamp(); k = int(np.searchsorted(t, te)); a_ = int(np.searchsorted(t, te - 4 * 86400)); b_ = int(np.searchsorted(t, te + 3 * 86400))
+        if b_ >= len(C_) or a_ <= 0: continue
+        AX.append(dict(pre=C_[k] / C_[a_] - 1, post=C_[b_] / C_[k] - 1, y=y))
+    # A-H3 години
+    r1a = np.r_[np.nan, C_[1:] / C_[:-1] - 1]; AH.append(pd.DataFrame({"h": ts.hour, "y": ts.year, "r": r1a}))
+    # A-H6 місяць
+    dser = pd.Series(C_, index=(t // 86400).astype(int)).groupby(level=0).last(); dd2 = pd.to_datetime(dser.index * 86400, unit="s")
+    AM.append(pd.DataFrame({"r": dser.pct_change().to_numpy(), "day": dd2.day, "end": (dd2 + pd.Timedelta(days=3)).month != dd2.month, "y": dd2.year}))
+G2, C2_ = pd.DataFrame(AG), pd.DataFrame(AC)
+for lo_, hi_ in ((0.01, 0.03), (0.03, 0.06), (0.06, 1)):
+    x = G2[(G2.g >= lo_) & (G2.g < hi_)]; cx = C2_[(C2_.g >= lo_) & (C2_.g < hi_)]
+    if len(x): pr(f"  H1 альти: рух за вихідні {100*lo_:.0f}–{100*hi_:.0f}%: {len(x)} випадків · повернулись за 3 дні {100*x.f3.mean():.0f}% [2022–24 {100*x[x.y <= 2024].f3.mean():.0f}% / 2025–26 {100*x[x.y >= 2025].f3.mean():.0f}%] │ КОНТРОЛЬ будні {100*cx.f3.mean():.0f}% ({len(cx)})")
+X2 = pd.DataFrame(AX)
+if len(X2):
+    big = X2[X2.pre.abs() > .08]
+    pr(f"  H2 альти, експірація: {len(X2)} випадків · ДО {100*X2.pre.mean():+.2f}% · ПІСЛЯ {100*X2.post.mean():+.2f}% · розворот {100*(np.sign(X2.pre) != np.sign(X2.post)).mean():.0f}% · якщо ДО >8%: розворот {100*(np.sign(big.pre) != np.sign(big.post)).mean():.0f}% ({len(big)})")
+H3a = pd.concat(AH, ignore_index=True)
+pr("  H3 альти, рух за годину (%) [2022–24 / 2025–26]: " + " · ".join(f"{h}:00 {100*H3a[(H3a.h == h) & (H3a.y <= 2024)].r.mean():+.3f}/{100*H3a[(H3a.h == h) & (H3a.y >= 2025)].r.mean():+.3f}" for h in range(24)))
+M2 = pd.concat(AM, ignore_index=True).dropna()
+for nm, m in (("перші 3 дні місяця", M2.day <= 3), ("останні 3 дні", M2.end), ("решта", (M2.day > 3) & ~M2.end)):
+    x = M2[m]; pr(f"  H6 альти, {nm}: за день {100*x.r.mean():+.3f}% · вгору {100*(x.r > 0).mean():.0f}% [2022–24 {100*x[x.y <= 2024].r.mean():+.3f}% / 2025–26 {100*x[x.y >= 2025].r.mean():+.3f}%]")
+# H7 альти після розриву CME самого BTC: якщо BTC за вихідні виріс/впав ≥1% — що роблять альти з нд 22:00 до ср 22:00 (у середньому по всіх)
+if len(G):
+    rows_ = []
+    for r in G.itertuples():
+        if abs(r.g) < 0.01: continue
+        t0 = r.t; mv = []
+        for s, a in H1.items():
+            if s == "BTCUSDT": continue
+            t = a[:, 0]; i = int(np.searchsorted(t, t0)); k = int(np.searchsorted(t, t0 + 3 * 86400))
+            if i < len(t) and k < len(t) and abs(t[i] - t0) < 3601: mv.append(a[k, 3] / a[i, 3] - 1)
+        if mv: rows_.append(dict(g=r.g, alt=np.mean(mv), y=pd.Timestamp(t0, unit="s").year))
+    R7_ = pd.DataFrame(rows_)
+    for nm, m in (("BTC за вихідні виріс ≥1%", R7_.g > 0), ("BTC за вихідні впав ≥1%", R7_.g < 0)):
+        x = R7_[m]; pr(f"  H7 {nm}: альти за наступні 3 дні {100*x.alt.mean():+.2f}% · вниз у {100*(x.alt < 0).mean():.0f}% тижнів [2022–24 {100*x[x.y <= 2024].alt.mean():+.2f}% / 2025–26 {100*x[x.y >= 2025].alt.mean():+.2f}%] ({len(x)})")
