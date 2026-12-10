@@ -1701,3 +1701,17 @@ if len(NW):
     for (src, sd), g in L0.groupby(["src", "side"]):
         pr(f"  N3 {src} {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} [{x[x.yr == 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g.groupby("nw") if len(x) >= 15))
     for k, x in L0.groupby("nw"): pr(f"  N3 усі: {k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]")
+
+# ---------- v41: угоди поруч із рішенням ФРС (±24 год) на портфель — записано ДО запуску ----------
+pr("\n=== v41 ФРС ±24 год НА ПОРТФЕЛЬ ===")
+if len(NW):
+    fts = NW[NW.kind == "FOMC"].ts_utc.to_numpy(int)
+    near = np.array([bool((np.abs(fts - t) <= 86400).any()) for t in L0.t_in])
+    pk = (L0.cr >= 11).to_numpy()
+    def mul(m):
+        d_ = L0.copy(); k = np.where(m, np.minimum(d_.w * 1.5, 1.5) / d_.w, 1.0); d_["u"] = d_.u * k; return d_
+    for nm_, d_ in (("набір 10.12 без пачки", L0), ("+ пачка (як тепер у боті)", mul(pk)), ("+ пачка + ФРС ±24 год ×1,5", mul(pk | near))):
+        pr(f"  {nm_}: {eqline(d_)}"); pr("      по роках: " + " ".join(f"{y}:{g.u.sum():+.0f}" for y, g in d_.groupby("yr")))
+    x = L0[near].copy(); pr(f"  угод поруч із ФРС: {len(x)} (≈{len(x) / 35:.1f} на місяць), ${x.u.mean():+.2f}, {100*(x.u > 0).mean():.0f}% у плюсі; по роках " + " ".join(f"{y}:{g.u.mean():+.1f}({len(g)})" for y, g in x.groupby("yr")))
+    x["fm"] = [int(fts[np.argmin(np.abs(fts - t))] // 86400) for t in x.t_in]
+    pr("  по засіданнях (сума $): " + " ".join(f"{pd.Timestamp(d * 86400, unit='s').strftime('%y-%m')}:{g.u.sum():+.0f}" for d, g in x.groupby("fm")))
