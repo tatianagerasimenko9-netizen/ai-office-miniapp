@@ -1144,3 +1144,242 @@ for nm, w in (("V0 як є ($10 усі)", np.ones(len(b3))), ("V1 LONG на мо
     d_ = b3.assign(u=b3.u * w); d_ = d_[w > 0]
     o = d_.sort_values("t_out"); eq = 4000 + o.u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
     pr(f"  {nm}: {fmt3(d_, days_)} · найгірше від рахунку {100*((eq - pk) / pk).min():.0f}% · у кінці ${eq[-1]:,.0f}".replace(",", " "))
+
+# ---------- ЩО ПРАЦЮЄ ПІСЛЯ ОБВАЛУ (BTC за 20 днів ≤ −15%) (10.12.2026, власниця: «шукай намистинки, щоб не сидіти без торгівлі») ----------
+# Записано ДО запуску. Беремо ВСІ наші угоди (кроки 1–4, без R7/R8/R9), 2022–26 без ІНТРАДЕЮ і 2024–26 з ним, лише дні, коли BTC за 20 днів ≤ −15%.
+# Ділимо за видом/напрямом і за ознаками: днів від дна BTC, на скільки BTC уже відскочив від 30-денного дна, RSI14 BTC, MA20 BTC росте/падає.
+# Вибір кошика на 2022–24 (≥ 20 угод, ≥ +$2/угоду) → перевірка 2025–26.
+pr("\n=== ЩО ПРАЦЮЄ ПІСЛЯ ОБВАЛУ (BTC за 20 днів ≤ −15%) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    k4 = best4(D).reset_index(drop=True)
+    F = [btc_feat(t) or {"c20": 0.0} for t in k4.t_in]; k4["c20"] = [f["c20"] for f in F]
+    cr = k4[k4.c20 <= -0.15].copy()
+    I = [ind(t) for t in cr.t_in]; okc = np.array([i is not None for i in I]); cr = cr[okc].reset_index(drop=True); I = [i for i in I if i is not None]
+    for f in ("днів від 30д мінімуму", "від 30д мінімуму", "RSI14", "MA20 за 5 днів", "ціна vs MA20"): cr[f] = [i[f] for i in I]
+    cr["вид"] = [f"{r.src}{' 🔄' if r.flip else ''} {'LONG' if r.side > 0 else 'SHORT'}" for r in cr.itertuples()]
+    cr["yr"] = pd.to_datetime(cr.t_in, unit="s").dt.year; nd = len(set((cr.t_in // 86400).astype(int)))
+    pr(f"  {lab}: днів після обвалу з угодами {nd}, угод {len(cr)} · ${cr.u.mean():+.2f} · у плюсі {100*(cr.u > 0).mean():.0f}%")
+    for v, g in cr.groupby("вид"):
+        if len(g) < 15: continue
+        pr(f"   {v}: {len(g)} угод · ${g.u.mean():+.2f} · у плюсі {100*(g.u > 0).mean():.0f}% · [2022–24 {g[g.yr <= 2024].u.mean():+.2f} / 2025–26 {g[g.yr >= 2025].u.mean():+.2f}]")
+        for f in ("днів від 30д мінімуму", "від 30д мінімуму", "RSI14", "MA20 за 5 днів", "ціна vs MA20"):
+            pr(f"      {f}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr <= 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g.groupby(f) if len(x) >= 8))
+
+# ---------- НЕОЧЕВИДНІ ЗАКОНОМІРНОСТІ (10.12.2026, власниця: «обійди стілець — побач 4 ніжки, хто і чому його поставив») ----------
+# Записано ДО запуску. ЗОВНІШНЄ/ГІПОТЕЗА. Структура ринку, а не графік: хто, коли і чому змушений купувати/продавати. BTC годинні (Binance), 2022–26.
+#  H1 «Розрив CME»: CME-ф'ючерс BTC не торгується з пт 21:00 до нд 22:00 UTC. Розрив = ціна нд 22:00 проти пт 21:00. Чи повертається ціна до рівня п'ятниці за 1 / 3 / 5 днів?
+#     Угода: при розриві ≥ 1% — вхід нд 22:00 у бік закриття розриву, ціль = рівень пт, стоп = 1 розрив з іншого боку, до 5 днів.
+#  H2 «Експірація опціонів» (остання п'ятниця місяця, 08:00 UTC, Deribit): рух BTC пн→пт 08:00 перед експірацією і пт 08:00→пн після; як часто розворот після.
+#  H3 «Години фандингу» 00/08/16 UTC: середній рух BTC за годину ДО і ПІСЛЯ проти решти годин (натовп закриває перед оплатою?).
+#  H4 «Ширина ринку»: частка монет СВІНГу над MA20 (денні). BTC на 20-денному максимумі, але над MA20 < 40% монет («вузький ріст») → BTC за 5 днів; дзеркально BTC на мінімумі, але над MA20 > 40% («приховане відновлення»).
+#  H5 «ETH/BTC веде альти»: зміна ETH/BTC за 3 дні (верх/низ 20%) → середній рух інших монет СВІНГу за наступні 3 дні.
+#  H6 «Початок/кінець місяця»: рух BTC у перші 3 дні місяця і останні 3 дні проти решти.
+pr("\n=== НЕОЧЕВИДНІ ЗАКОНОМІРНОСТІ (BTC, 2022–26) ===")
+bh = H1["BTCUSDT"]; bt_, bH_, bL_, bC_ = bh[:, 0], bh[:, 1], bh[:, 2], bh[:, 3]
+ts_ = pd.to_datetime(bt_, unit="s"); late_ = lambda t: pd.Timestamp(t, unit="s").year >= 2025
+# H1
+gaps = []
+for i in np.where((ts_.dayofweek == 6) & (ts_.hour == 22))[0]:
+    j = int(np.searchsorted(bt_, bt_[i] - 49 * 3600))
+    if j <= 0 or abs(bt_[j] - (bt_[i] - 49 * 3600)) > 1: continue
+    fri = bC_[j]; sun = bC_[i]; g = sun / fri - 1
+    if abs(g) < 0.002: continue
+    filled = {}
+    for dd in (1, 3, 5):
+        k = int(np.searchsorted(bt_, bt_[i] + dd * 86400))
+        seg = slice(i + 1, k); filled[dd] = bool(((bL_[seg] <= fri).any()) if g > 0 else ((bH_[seg] >= fri).any()))
+    u = None
+    if abs(g) >= 0.01:
+        sd = -1 if g > 0 else 1; e = sun; slv = e - sd * abs(sun - fri); Rv, how, jx = walk2(bH_, bL_, bC_, i + 1, 120, sd, e, slv, fri); u = 10 * (Rv - cost(how, abs(e - slv) / e))
+    gaps.append(dict(t=bt_[i], g=g, f1=filled[1], f3=filled[3], f5=filled[5], u=u))
+G = pd.DataFrame(gaps)
+# КОНТРОЛЬ: той самий «розрив» за 49 год, але в будні (ср 22:00 проти пн 21:00) — щоб відрізнити справжній ефект CME від звичайного блукання ціни
+ctrl = []
+for i in np.where((ts_.dayofweek == 2) & (ts_.hour == 22))[0]:
+    j = int(np.searchsorted(bt_, bt_[i] - 49 * 3600))
+    if j <= 0 or abs(bt_[j] - (bt_[i] - 49 * 3600)) > 1: continue
+    g = bC_[i] / bC_[j] - 1
+    if abs(g) < 0.002: continue
+    k = int(np.searchsorted(bt_, bt_[i] + 3 * 86400)); seg = slice(i + 1, k)
+    ctrl.append(dict(g=g, f3=bool((bL_[seg] <= bC_[j]).any() if g > 0 else (bH_[seg] >= bC_[j]).any())))
+CT = pd.DataFrame(ctrl)
+if len(G):
+    G["late"] = [late_(t) for t in G.t]
+    for lo_, hi_ in ((0.002, 0.01), (0.01, 0.03), (0.03, 1)):
+        x = G[(G.g.abs() >= lo_) & (G.g.abs() < hi_)]
+        cx = CT[(CT.g.abs() >= lo_) & (CT.g.abs() < hi_)] if len(CT) else CT
+        if len(x): pr(f"  H1 розрив CME {100*lo_:.1f}–{100*hi_:.0f}%: {len(x)} тижнів · закрився за 1 день {100*x.f1.mean():.0f}% · за 3 дні {100*x.f3.mean():.0f}% · за 5 днів {100*x.f5.mean():.0f}% │ КОНТРОЛЬ (будні) за 3 дні {100*cx.f3.mean() if len(cx) else float('nan'):.0f}% ({len(cx)})")
+    tr = G[G.u.notna()]
+    if len(tr): pr(f"     угода на закриття розриву ≥1%: {len(tr)} · ${tr.u.mean():+.2f}/угоду · у плюсі {100*(tr.u > 0).mean():.0f}% · 2022–24 ${tr[~tr.late].u.mean():+.2f} / 2025–26 ${tr[tr.late].u.mean():+.2f}")
+# H2
+ex = []
+for (y, m), g in pd.DataFrame({"t": bt_, "c": bC_}).assign(y=ts_.year, m=ts_.month).groupby(["y", "m"]):
+    fr_ = ts_[(ts_.year == y) & (ts_.month == m) & (ts_.dayofweek == 4) & (ts_.hour == 8)]
+    if not len(fr_): continue
+    te = fr_.max().timestamp(); k = int(np.searchsorted(bt_, te))
+    a = int(np.searchsorted(bt_, te - 4 * 86400)); b = int(np.searchsorted(bt_, te + 3 * 86400))
+    if b >= len(bC_) or a <= 0: continue
+    ex.append(dict(t=te, pre=bC_[k] / bC_[a] - 1, post=bC_[b] / bC_[k] - 1))
+X_ = pd.DataFrame(ex)
+if len(X_):
+    rev = (np.sign(X_.pre) != np.sign(X_.post)).mean()
+    pr(f"  H2 експірація: {len(X_)} місяців · рух за 4 дні ДО {100*X_.pre.mean():+.2f}% · за 3 дні ПІСЛЯ {100*X_.post.mean():+.2f}% · розворот після {100*rev:.0f}% · |ДО|>3% → розворот {100*(np.sign(X_[X_.pre.abs() > .03].pre) != np.sign(X_[X_.pre.abs() > .03].post)).mean():.0f}% ({(X_.pre.abs() > .03).sum()})")
+# H3
+r1 = pd.Series(bC_).pct_change().to_numpy(); hr = ts_.hour.to_numpy()
+pr("  H3 рух BTC за годину (%), середнє [2022–24 / 2025–26]: " + " · ".join(f"{h}:00 {100*np.nanmean(r1[(hr == h) & (ts_.year <= 2024)]):+.3f}/{100*np.nanmean(r1[(hr == h) & (ts_.year >= 2025)]):+.3f}" for h in range(24)))
+# H4
+dc = pd.DataFrame({s: pd.Series(a[:, 3], index=(a[:, 0] // 86400).astype(int)).groupby(level=0).last() for s, a in H1.items() if s != "BTCUSDT"})
+br_ = (dc > dc.rolling(20).mean()).sum(axis=1) / dc.notna().sum(axis=1)
+bd_ = BD.reindex(dc.index); hi20 = bd_.rolling(20).max(); lo20 = bd_.rolling(20).min(); f5 = bd_.shift(-5) / bd_ - 1
+nar = (bd_ >= hi20) & (br_ < 0.4); hid = (bd_ <= lo20) & (br_ > 0.4)
+for nm, m in (("BTC на 20-денному максимумі, але над MA20 < 40% монет", nar), ("BTC на 20-денному максимумі, над MA20 ≥ 40%", (bd_ >= hi20) & ~nar), ("BTC на 20-денному мінімумі, але над MA20 > 40% монет", hid), ("BTC на мінімумі, над MA20 ≤ 40%", (bd_ <= lo20) & ~hid)):
+    x = f5[m].dropna(); yrs = pd.to_datetime(x.index * 86400, unit="s").year
+    if len(x): pr(f"  H4 {nm}: {len(x)} днів · BTC за 5 днів {100*x.mean():+.2f}% · вгору {100*(x > 0).mean():.0f}% · [2022–24 {100*x[yrs <= 2024].mean():+.2f}% / 2025–26 {100*x[yrs >= 2025].mean():+.2f}%]")
+# H5
+eth = dc.get("ETHUSDT")
+if eth is not None:
+    rat = (eth / bd_).pct_change(3); alts = dc.drop(columns=[c_ for c_ in ("ETHUSDT",) if c_ in dc.columns]); fwd = (alts.shift(-3) / alts - 1).mean(axis=1)
+    q = rat.quantile([.2, .8])
+    for nm, m in (("ETH/BTC за 3 дні у верхніх 20%", rat >= q.iloc[1]), ("у нижніх 20%", rat <= q.iloc[0]), ("решта", (rat > q.iloc[0]) & (rat < q.iloc[1]))):
+        x = fwd[m].dropna(); yrs = pd.to_datetime(x.index * 86400, unit="s").year
+        pr(f"  H5 {nm}: альти за наступні 3 дні {100*x.mean():+.2f}% [2022–24 {100*x[yrs <= 2024].mean():+.2f}% / 2025–26 {100*x[yrs >= 2025].mean():+.2f}%] ({len(x)})")
+# H6
+dd_ = pd.to_datetime(bd_.index * 86400, unit="s"); r1d = bd_.pct_change()
+for nm, m in (("перші 3 дні місяця", dd_.day <= 3), ("останні 3 дні", dd_.is_month_end | (dd_ + pd.Timedelta(days=1)).is_month_end | (dd_ + pd.Timedelta(days=2)).is_month_end), ("решта", (dd_.day > 3))):
+    x = r1d[np.asarray(m)].dropna(); yrs = pd.to_datetime(x.index * 86400, unit="s").year
+    pr(f"  H6 {nm}: BTC за день {100*x.mean():+.3f}% · вгору {100*(x > 0).mean():.0f}% [2022–24 {100*x[yrs <= 2024].mean():+.3f}% / 2025–26 {100*x[yrs >= 2025].mean():+.3f}%]")
+
+# ---------- H5 НА НАШИХ УГОДАХ: ETH/BTC за 3 дні як підказка (10.12.2026) ----------
+# Записано ДО запуску. v28: коли ETH/BTC за 3 дні у нижніх 20% → альти за 3 дні +1,12% (обидва періоди плюс); у верхніх 20% → −0,32%.
+# Перевіряємо на наших угодах (кроки 1–4 + R7–R9, 2024–26): LONG і SHORT по альтах (не BTC/ETH) за кошиками ETH/BTC (вчорашнє закриття, межі — з усієї історії).
+pr("\n=== H5 НА НАШИХ УГОДАХ: ETH/BTC за 3 дні ===")
+if eth is not None:
+    qq = rat.quantile([.2, .8]); b5 = base[~base.sym.isin(["BTCUSDT", "ETHUSDT"])].copy()
+    b5["eb"] = [rat.get(int(t // 86400) - 1, np.nan) for t in b5.t_in]; b5 = b5[b5.eb.notna()]
+    b5["k"] = np.where(b5.eb <= qq.iloc[0], "ETH/BTC різко впав (нижні 20%)", np.where(b5.eb >= qq.iloc[1], "ETH/BTC різко виріс (верхні 20%)", "решта"))
+    for sd in (1, -1):
+        g0 = b5[b5.side == sd]
+        pr(f"  {'LONG' if sd > 0 else 'SHORT'} по альтах: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]" for k, x in g0.groupby("k")))
+
+# ---------- НЕОЧЕВИДНІ ЗАКОНОМІРНОСТІ НА АЛЬТАХ (10.12.2026, власниця: «а як себе інші монети ведуть — нам цікаві саме альти») ----------
+# Записано ДО запуску. Ті самі перевірки H1–H6, але на всіх альтах СВІНГу (годинні, 2022–26), разом по всіх монетах, з контролем.
+pr("\n=== НЕОЧЕВИДНІ ЗАКОНОМІРНОСТІ НА АЛЬТАХ (усі монети СВІНГу разом) ===")
+AG, AC, AX, AH, AM = [], [], [], [], []
+btc_ts = pd.to_datetime(bt_, unit="s")
+for s, a in H1.items():
+    if s in ("BTCUSDT",) or len(a) < 2000: continue
+    t, H_, L_, C_ = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; ts = pd.to_datetime(t, unit="s")
+    # A-H1 розрив вихідних (пт 21:00 → нд 22:00) і контроль (пн 21:00 → ср 22:00)
+    for dow, out in ((6, AG), (2, AC)):
+        for i in np.where((ts.dayofweek == dow) & (ts.hour == 22))[0]:
+            j = int(np.searchsorted(t, t[i] - 49 * 3600))
+            if j <= 0 or abs(t[j] - (t[i] - 49 * 3600)) > 1: continue
+            g = C_[i] / C_[j] - 1
+            if abs(g) < 0.01: continue
+            k = int(np.searchsorted(t, t[i] + 3 * 86400)); seg = slice(i + 1, k)
+            out.append(dict(g=abs(g), f3=bool((L_[seg] <= C_[j]).any() if g > 0 else (H_[seg] >= C_[j]).any()), y=ts[i].year))
+    # A-H2 експірація
+    for (y, m), _ in pd.DataFrame({"y": ts.year, "m": ts.month}).drop_duplicates().groupby(["y", "m"]):
+        fr_ = ts[(ts.year == y) & (ts.month == m) & (ts.dayofweek == 4) & (ts.hour == 8)]
+        if not len(fr_): continue
+        te = fr_.max().timestamp(); k = int(np.searchsorted(t, te)); a_ = int(np.searchsorted(t, te - 4 * 86400)); b_ = int(np.searchsorted(t, te + 3 * 86400))
+        if b_ >= len(C_) or a_ <= 0: continue
+        AX.append(dict(pre=C_[k] / C_[a_] - 1, post=C_[b_] / C_[k] - 1, y=y))
+    # A-H3 години
+    r1a = np.r_[np.nan, C_[1:] / C_[:-1] - 1]; AH.append(pd.DataFrame({"h": ts.hour, "y": ts.year, "r": r1a}))
+    # A-H6 місяць
+    dser = pd.Series(C_, index=(t // 86400).astype(int)).groupby(level=0).last(); dd2 = pd.to_datetime(dser.index * 86400, unit="s")
+    AM.append(pd.DataFrame({"r": dser.pct_change().to_numpy(), "day": dd2.day, "end": (dd2 + pd.Timedelta(days=3)).month != dd2.month, "y": dd2.year}))
+G2, C2_ = pd.DataFrame(AG), pd.DataFrame(AC)
+for lo_, hi_ in ((0.01, 0.03), (0.03, 0.06), (0.06, 1)):
+    x = G2[(G2.g >= lo_) & (G2.g < hi_)]; cx = C2_[(C2_.g >= lo_) & (C2_.g < hi_)]
+    if len(x): pr(f"  H1 альти: рух за вихідні {100*lo_:.0f}–{100*hi_:.0f}%: {len(x)} випадків · повернулись за 3 дні {100*x.f3.mean():.0f}% [2022–24 {100*x[x.y <= 2024].f3.mean():.0f}% / 2025–26 {100*x[x.y >= 2025].f3.mean():.0f}%] │ КОНТРОЛЬ будні {100*cx.f3.mean():.0f}% ({len(cx)})")
+X2 = pd.DataFrame(AX)
+if len(X2):
+    big = X2[X2.pre.abs() > .08]
+    pr(f"  H2 альти, експірація: {len(X2)} випадків · ДО {100*X2.pre.mean():+.2f}% · ПІСЛЯ {100*X2.post.mean():+.2f}% · розворот {100*(np.sign(X2.pre) != np.sign(X2.post)).mean():.0f}% · якщо ДО >8%: розворот {100*(np.sign(big.pre) != np.sign(big.post)).mean():.0f}% ({len(big)})")
+H3a = pd.concat(AH, ignore_index=True)
+pr("  H3 альти, рух за годину (%) [2022–24 / 2025–26]: " + " · ".join(f"{h}:00 {100*H3a[(H3a.h == h) & (H3a.y <= 2024)].r.mean():+.3f}/{100*H3a[(H3a.h == h) & (H3a.y >= 2025)].r.mean():+.3f}" for h in range(24)))
+M2 = pd.concat(AM, ignore_index=True).dropna()
+for nm, m in (("перші 3 дні місяця", M2.day <= 3), ("останні 3 дні", M2.end), ("решта", (M2.day > 3) & ~M2.end)):
+    x = M2[m]; pr(f"  H6 альти, {nm}: за день {100*x.r.mean():+.3f}% · вгору {100*(x.r > 0).mean():.0f}% [2022–24 {100*x[x.y <= 2024].r.mean():+.3f}% / 2025–26 {100*x[x.y >= 2025].r.mean():+.3f}%]")
+# H7 альти після розриву CME самого BTC: якщо BTC за вихідні виріс/впав ≥1% — що роблять альти з нд 22:00 до ср 22:00 (у середньому по всіх)
+if len(G):
+    rows_ = []
+    for r in G.itertuples():
+        if abs(r.g) < 0.01: continue
+        t0 = r.t; mv = []
+        for s, a in H1.items():
+            if s == "BTCUSDT": continue
+            t = a[:, 0]; i = int(np.searchsorted(t, t0)); k = int(np.searchsorted(t, t0 + 3 * 86400))
+            if i < len(t) and k < len(t) and abs(t[i] - t0) < 3601: mv.append(a[k, 3] / a[i, 3] - 1)
+        if mv: rows_.append(dict(g=r.g, alt=np.mean(mv), y=pd.Timestamp(t0, unit="s").year))
+    R7_ = pd.DataFrame(rows_)
+    for nm, m in (("BTC за вихідні виріс ≥1%", R7_.g > 0), ("BTC за вихідні впав ≥1%", R7_.g < 0)):
+        x = R7_[m]; pr(f"  H7 {nm}: альти за наступні 3 дні {100*x.alt.mean():+.2f}% · вниз у {100*(x.alt < 0).mean():.0f}% тижнів [2022–24 {100*x[x.y <= 2024].alt.mean():+.2f}% / 2025–26 {100*x[x.y >= 2025].alt.mean():+.2f}%] ({len(x)})")
+
+# ---------- «ВИХІДНІ ПОВЕРТАЮТЬСЯ» ЯК УГОДА НА АЛЬТАХ (10.12.2026) ----------
+# Записано ДО запуску. v30: рух альту за вихідні (пт 21:00 → нд 22:00 UTC) повертається частіше, ніж такий самий рух у будні (3–6%: 62% проти 51%; 6%+: 34% проти 24%), в обох періодах.
+# Угода: нд 22:00 вхід проти руху вихідних, ціль = ціна пт 21:00, стоп = за екстремумом вихідних + 0,25 руху, до 3 днів. Кошики руху 3–6% / 6–12% / 12%+; окремо коли BTC за вихідні рухався в той самий бік ≥1% чи ні.
+pr("\n=== «ВИХІДНІ ПОВЕРТАЮТЬСЯ»: угода проти руху альту за вихідні ===")
+WK = []
+for s, a in H1.items():
+    if s in ("BTCUSDT",) or len(a) < 2000: continue
+    t, H_, L_, C_ = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; ts = pd.to_datetime(t, unit="s")
+    for i in np.where((ts.dayofweek == 6) & (ts.hour == 22))[0]:
+        j = int(np.searchsorted(t, t[i] - 49 * 3600))
+        if j <= 0 or abs(t[j] - (t[i] - 49 * 3600)) > 1 or i + 2 >= len(C_): continue
+        g = C_[i] / C_[j] - 1
+        if abs(g) < 0.03: continue
+        sd = -1 if g > 0 else 1; e = C_[i]; ext = H_[j:i + 1].max() if g > 0 else L_[j:i + 1].min()
+        slv = ext - sd * 0.25 * abs(C_[i] - C_[j]); tpv = C_[j]
+        if sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: continue
+        rp = abs(e - slv) / e
+        if rp < 0.003: continue
+        Rv, how, jx = walk2(H_, L_, C_, i + 1, 72, sd, e, slv, tpv)
+        k_ = int(np.searchsorted(bt_, t[i])); kb = int(np.searchsorted(bt_, t[j]))
+        bg = (bC_[k_] / bC_[kb] - 1) if (k_ < len(bC_) and kb < len(bC_)) else 0.0
+        WK.append(dict(s=s, g=abs(g), up=g > 0, btc_same=(np.sign(bg) == np.sign(g)) and abs(bg) >= 0.01, y=ts[i].year, u=10 * (Rv - cost(how, rp))))
+W_ = pd.DataFrame(WK)
+if len(W_):
+    F2 = lambda z: f"{len(z)} угод · ${z.u.mean():+.2f} · у плюсі {100*(z.u > 0).mean():.0f}% [2022–24 {z[z.y <= 2024].u.mean():+.2f} / 2025–26 {z[z.y >= 2025].u.mean():+.2f}]" if len(z) else "—"
+    pr(f"  усі (рух ≥3%): {F2(W_)} · ≈{len(W_) / 250:.1f} на тиждень")
+    for lo_, hi_ in ((0.03, 0.06), (0.06, 0.12), (0.12, 9)):
+        pr(f"   рух {int(100*lo_)}–{int(100*hi_) if hi_ < 9 else '∞'}%: {F2(W_[(W_.g >= lo_) & (W_.g < hi_)])}")
+    pr(f"   альт виріс → SHORT: {F2(W_[W_.up])} · альт впав → LONG: {F2(W_[~W_.up])}")
+    pr(f"   BTC за вихідні рухався туди ж ≥1%: {F2(W_[W_.btc_same])} · BTC стояв або навпаки: {F2(W_[~W_.btc_same])}")
+
+# ---------- ETH/BTC ЯК «ВІДКРИВАЧ»: чи можна НАДСИЛАТИ зараз заблоковані LONG по альтах (10.12.2026, власниця: «чи стане сигналів більше?») ----------
+# Записано ДО запуску. Заблоковані LONG (не надсилаються): СВІНГ у пн/вт/сб/нд без пачки; R9 (BTC під MA50, MA20 росте); СВІНГ-болінджер у боковику.
+# Якщо в день входу ETH/BTC за 3 дні у нижніх 20% — чи вони прибуткові? Скільки додаткових сигналів на місяць? 2024–26, усі види.
+pr("\n=== ETH/BTC ЯК ВІДКРИВАЧ ЗАБЛОКОВАНИХ LONG ===")
+if eth is not None:
+    D = ALL[ALL.t_in >= pd.Timestamp("2024-01-01").timestamp()].reset_index(drop=True)
+    D = D[~D.sym.isin(["BTCUSDT", "ETHUSDT"])].copy(); D["n"] = D["n"].fillna(0)
+    D["eb"] = [rat.get(int(t // 86400) - 1, np.nan) for t in D.t_in]; D["low"] = D.eb <= qq.iloc[0]
+    D["yr"] = pd.to_datetime(D.t_in, unit="s").dt.year; mon = (D.t_in.max() - D.t_in.min()) / 86400 / 30.4
+    I = [ind(t) for t in D.t_in]; D["rally"] = [bool(i) and i["MA20 росте, ціна під MA50"] == "так" for i in I]
+    isfl = np.array([regime3(t) == "боковик" for t in D.t_in])
+    cats = {"СВІНГ LONG пн/вт/сб/нд без пачки": (D.src == "СВІНГ") & (D.side > 0) & ~D.flip.astype(bool) & ~D.dow.isin([2, 3, 4]) & (D.n < 10),
+            "LONG під R9 (відскок під MA50)": (D.side > 0) & D.rally,
+            "СВІНГ-болінджер LONG у боковику": (D.src == "СВІНГ") & (D.side > 0) & (D.sig.astype(str) == "boll") & isfl}
+    for nm, m in cats.items():
+        for lab_, mm in (("ETH/BTC різко впав", m & D.low), ("решта часу", m & ~D.low)):
+            x = D[mm]
+            if len(x): pr(f"  {nm} · {lab_}: {len(x)} угод (≈{len(x)/mon:.1f}/міс.) · ${x.u.mean():+.2f} · у плюсі {100*(x.u > 0).mean():.0f}% [2024 {x[x.yr == 2024].u.mean():+.2f} / 2025–26 {x[x.yr >= 2025].u.mean():+.2f}]")
+
+# ---------- ВІДКРИВАЧ НА РАХУНКУ: прибуток, падіння, сигнали на день (10.12.2026, власниця: «по грошах: прибуток, збиток, просадка») ----------
+pr("\n=== ВІДКРИВАЧ ETH/BTC НА РАХУНКУ (2024–26, $10, старт $4 000) ===")
+if eth is not None:
+    def acct(d_):
+        o = d_.sort_values("t_out"); eq = 4000 + o.u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+        return f"{fmt3(d_, days_)} · найгірше від рахунку {100*((eq - pk) / pk).min():.0f}% · у кінці ${eq[-1]:,.0f}".replace(",", " ")
+    pr(f"  як зараз: {acct(base)}")
+    allu = []
+    for nm, m in cats.items():
+        add_ = D[m & D.low]; allu.append(add_)
+        pr(f"  + відкрити «{nm}» при ETH/BTC різко впав ({len(add_)} угод): {acct(pd.concat([base, add_], ignore_index=True))}")
+    add_ = pd.concat(allu, ignore_index=True).drop_duplicates(subset=["t_in", "sym", "side", "src"])
+    pr(f"  + відкрити ВСІ три ({len(add_)} угод): {acct(pd.concat([base, add_], ignore_index=True))}")

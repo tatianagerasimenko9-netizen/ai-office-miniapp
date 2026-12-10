@@ -544,7 +544,7 @@ BLOCK_WHY = {"STEPS": STEPS_WHY,
              "RALLY": "НЕ НАДІСЛАНО — біткоїн під MA50, а MA20 повертає вгору: відскок усередині падіння, LONG часто вибиває. На історії −$2,66 на угоду (мінус в обох періодах)."}
 
 
-def block_reason(direction: str, now: Optional[float] = None) -> Optional[str]:
+def block_reason(direction: str, now: Optional[float] = None, sym: Optional[str] = None) -> Optional[str]:
     """Тихий запис замість надсилання (RULES_V2): STEPS (крок 4), LATE (R7, згода 07.12.2026), BTCHOT (R8), RALLY (R9, згода 07.12.2026). Вимикачі: STEPS_MUTE, R7_MUTE, R9_MUTE."""
     if not rules_v2(): return None
     on = lambda k: os.getenv(k, "1").strip().lower() in ("1", "true", "yes", "on")
@@ -553,7 +553,7 @@ def block_reason(direction: str, now: Optional[float] = None) -> Optional[str]:
     if t:
         if direction == "SHORT" and on("R7_MUTE") and t["c20"] <= -0.15: return "LATE"
         if direction == "SHORT" and on("R8_MUTE") and float(t.get("rsi") or 0) > 70: return "BTCHOT"
-        if direction == "LONG" and on("R9_MUTE") and t["rally"]: return "RALLY"
+        if direction == "LONG" and on("R9_MUTE") and t["rally"] and not eth_open(sym, now): return "RALLY"
     return None
 
 
@@ -603,3 +603,33 @@ def apply_rs_risk(hyp: Dict[str, Any], direction: str, sym: str, now: Optional[f
     hyp["rs30"] = round(100 * v, 1)
     if hyp.get("risk_usd") and float(hyp["risk_usd"]) < 10: return                      # уже $5 після −$300 — лишаємо менший
     hyp["risk_usd"] = 5 if v > 0 else 15; hyp["risk_why"] = "rs_strong" if v > 0 else "rs_weak"
+
+
+
+_ETH: Dict[str, Any] = {"day": -1, "v": None}
+
+
+def ethbtc_low(now: Optional[float] = None, fetch=None) -> Optional[bool]:
+    """ETH/BTC за 3 дні у нижніх 20% за ~2 роки (на вчорашньому закритті) — «гроші от-от перетечуть в альти» (журнал EM, all_lab v29–v33). Кеш на добу."""
+    now = time.time() if now is None else now; day = int(now // 86400)
+    if _ETH["day"] == day: return _ETH["v"]
+    v = None
+    try:
+        if fetch is None:
+            from office_market_data import fetch_candles_futures as fetch
+        e = fetch("ETHUSDT", "1d", 760, closed_only=True); b = fetch("BTCUSDT", "1d", 760, closed_only=True)
+        if isinstance(e, list) and isinstance(b, list) and len(e) >= 200 and len(b) >= 200:
+            n = min(len(e), len(b)); r = [float(e[-n + i]["close"]) / float(b[-n + i]["close"]) for i in range(n)]
+            ch = [r[i] / r[i - 3] - 1 for i in range(3, n)]; q = sorted(ch)[int(0.2 * len(ch))]
+            v = ch[-1] <= q
+    except Exception:  # noqa: BLE001
+        v = None
+    if v is not None: _ETH.update({"day": day, "v": v})
+    return v
+
+
+def eth_open(sym: Optional[str], now: Optional[float] = None) -> bool:
+    """Відкривач (згода власниці 10.12.2026): LONG по альту (не BTC/ETH) пропускаємо через блоки СВІНГ пн/вт/вихідні, R9, болінджер у боковику, коли ETH/BTC різко впав.
+    На історії 2024–26: +160 угод (≈5/міс.), +$241, падіння не більше. Вимикач ETH_OPEN=0."""
+    if not sym or sym in ("BTCUSDT", "ETHUSDT") or os.getenv("ETH_OPEN", "1").strip() == "0": return False
+    return bool(ethbtc_low(now))

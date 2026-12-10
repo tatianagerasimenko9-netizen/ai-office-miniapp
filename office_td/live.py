@@ -188,7 +188,7 @@ def mute_reason(row: dict, hyp: dict) -> Optional[str]:
         pass
     try:                                                                              # крок 4 (рішення власниці 07.12.2026): SHORT при «сходинках угору» BTC у боковику
         import office_marks as _mk3
-        _br = _mk3.block_reason(row["direction"])
+        _br = _mk3.block_reason(row["direction"], None, row.get("symbol"))
         if _br: return _br
         if _mk3.rules_v2() and hyp.get("warn") and on("TD_MUTE_WEAK"): return "WEAK"     # рішення власниці 07.12.2026: «слабкий сигнал» не надсилати (наживо −$2 на угоду проти +$15)
     except Exception:  # noqa: BLE001
