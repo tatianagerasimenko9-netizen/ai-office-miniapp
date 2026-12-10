@@ -236,7 +236,8 @@ def build_caption_v2(row: Dict[str, Any]) -> str:
     if lv: L.append("📍 орієнтири: " + " · ".join(f"+${10 * k} → <code>{plain(p)}</code>" for k, p in lv))
     for k_ in ("opp", "pair", "rep"):
         if hy.get(k_): L.append("⚠️ " + linkify(hy[k_], hy))
-    if hy.get("risk_why") == "rs_strong": L.append("🔻 <b>Ризик $5, а не $10</b> — монета вже обігнала біткоїн")            # V3 (08.12.2026)
+    if hy.get("risk_why") == "pack": L.append(f"🔺 <b>Ризик ${float(hy.get('risk_usd') or 10):g}, а не ${float(hy.get('risk_usd') or 10) / 1.5:g}</b> — за добу вже {int(hy.get('pack24') or 0)} наших сигналів у цей бік, такі угоди на історії найкращі")   # 10.12.2026
+    elif hy.get("risk_why") == "rs_strong": L.append("🔻 <b>Ризик $5, а не $10</b> — монета вже обігнала біткоїн")            # V3 (08.12.2026)
     elif hy.get("risk_why") == "beta_hi": L.append("🔺 <b>Ризик $15, а не $10</b> — монета скаче сильніше за біткоїн, такі SHORT на історії кращі")   # 10.12.2026
     elif hy.get("risk_why") == "rs_weak": L.append("🔺 <b>Ризик $15, а не $10</b> — монета відстала від біткоїна")
     elif hy.get("risk_usd") and float(hy["risk_usd"]) < 10: L.append(f"🔻 <b>Ризик ${float(hy['risk_usd']):.0f}, а не $10</b>: угоди в цей бік за місяць уже −${abs(float(hy.get('side30') or 0)):.0f}")

@@ -710,3 +710,33 @@ def beta60(sym: str, now: Optional[float] = None, fetch=None) -> Optional[float]
     if len(_BETA) > 2000: _BETA.clear()
     _BETA[key] = v
     return v
+
+
+PACK_N = 11
+
+
+def pack24(db: str, direction: str, now: Optional[float] = None) -> int:
+    """Скільки НАДІСЛАНИХ сигналів Офісу (усі стратегії) у цей бік за останні 24 год."""
+    from office_bridge import _fetchone
+    now = time.time() if now is None else now
+    r = _fetchone(db, "SELECT COUNT(*) FROM br_test_signal WHERE direction = ? AND created_ts >= ? AND created_ts < ? AND COALESCE(seq, 0) > 0 "
+                      "AND (hyp_json IS NULL OR hyp_json NOT LIKE ?) AND (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%' "
+                      "OR sig_id LIKE 'RP|%' OR sig_id LIKE 'TR|%' OR sig_id LIKE 'PR|%' OR sig_id LIKE 'DP|%')", (direction, now - 86400, now, '%"mute"%'))
+    return int(r[0]) if r and r[0] is not None else 0
+
+
+def apply_pack_risk(db: str, hyp: Dict[str, Any], direction: str, now: Optional[float] = None) -> None:
+    """Згода власниці 10.12.2026 (журнал EN, all_lab v38–v39): якщо за добу вже 11+ наших сигналів у цей бік — ризик ×1,5 (не більше $15).
+    На історії такі угоди +$10,31 проти +$4–5; за 2024–26 +$621, падіння −$1 029 замість −$1 005. Вимикач PACK_RISK=0."""
+    if not rules_v2() or os.getenv("PACK_RISK", "1").strip() == "0" or hyp.get("mute"): return
+    try:
+        n = pack24(db, direction, now)
+    except Exception:  # noqa: BLE001
+        return
+    if n < PACK_N: return
+    r0 = float(hyp.get("risk_usd") or 10.0); r1 = min(r0 * 1.5, 15.0)
+    hyp["pack24"] = n
+    if r1 <= r0: return
+    hyp["risk_usd"] = round(r1, 1)
+    if hyp.get("risk_why"): hyp["risk_why0"] = hyp["risk_why"]
+    hyp["risk_why"] = "pack"
