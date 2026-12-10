@@ -1319,3 +1319,34 @@ if len(G):
     R7_ = pd.DataFrame(rows_)
     for nm, m in (("BTC за вихідні виріс ≥1%", R7_.g > 0), ("BTC за вихідні впав ≥1%", R7_.g < 0)):
         x = R7_[m]; pr(f"  H7 {nm}: альти за наступні 3 дні {100*x.alt.mean():+.2f}% · вниз у {100*(x.alt < 0).mean():.0f}% тижнів [2022–24 {100*x[x.y <= 2024].alt.mean():+.2f}% / 2025–26 {100*x[x.y >= 2025].alt.mean():+.2f}%] ({len(x)})")
+
+# ---------- «ВИХІДНІ ПОВЕРТАЮТЬСЯ» ЯК УГОДА НА АЛЬТАХ (10.12.2026) ----------
+# Записано ДО запуску. v30: рух альту за вихідні (пт 21:00 → нд 22:00 UTC) повертається частіше, ніж такий самий рух у будні (3–6%: 62% проти 51%; 6%+: 34% проти 24%), в обох періодах.
+# Угода: нд 22:00 вхід проти руху вихідних, ціль = ціна пт 21:00, стоп = за екстремумом вихідних + 0,25 руху, до 3 днів. Кошики руху 3–6% / 6–12% / 12%+; окремо коли BTC за вихідні рухався в той самий бік ≥1% чи ні.
+pr("\n=== «ВИХІДНІ ПОВЕРТАЮТЬСЯ»: угода проти руху альту за вихідні ===")
+WK = []
+for s, a in H1.items():
+    if s in ("BTCUSDT",) or len(a) < 2000: continue
+    t, H_, L_, C_ = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; ts = pd.to_datetime(t, unit="s")
+    for i in np.where((ts.dayofweek == 6) & (ts.hour == 22))[0]:
+        j = int(np.searchsorted(t, t[i] - 49 * 3600))
+        if j <= 0 or abs(t[j] - (t[i] - 49 * 3600)) > 1 or i + 2 >= len(C_): continue
+        g = C_[i] / C_[j] - 1
+        if abs(g) < 0.03: continue
+        sd = -1 if g > 0 else 1; e = C_[i]; ext = H_[j:i + 1].max() if g > 0 else L_[j:i + 1].min()
+        slv = ext - sd * 0.25 * abs(C_[i] - C_[j]); tpv = C_[j]
+        if sd * (e - slv) <= 0 or sd * (tpv - e) <= 0: continue
+        rp = abs(e - slv) / e
+        if rp < 0.003: continue
+        Rv, how, jx = walk2(H_, L_, C_, i + 1, 72, sd, e, slv, tpv)
+        k_ = int(np.searchsorted(bt_, t[i])); kb = int(np.searchsorted(bt_, t[j]))
+        bg = (bC_[k_] / bC_[kb] - 1) if (k_ < len(bC_) and kb < len(bC_)) else 0.0
+        WK.append(dict(s=s, g=abs(g), up=g > 0, btc_same=(np.sign(bg) == np.sign(g)) and abs(bg) >= 0.01, y=ts[i].year, u=10 * (Rv - cost(how, rp))))
+W_ = pd.DataFrame(WK)
+if len(W_):
+    F2 = lambda z: f"{len(z)} угод · ${z.u.mean():+.2f} · у плюсі {100*(z.u > 0).mean():.0f}% [2022–24 {z[z.y <= 2024].u.mean():+.2f} / 2025–26 {z[z.y >= 2025].u.mean():+.2f}]" if len(z) else "—"
+    pr(f"  усі (рух ≥3%): {F2(W_)} · ≈{len(W_) / 250:.1f} на тиждень")
+    for lo_, hi_ in ((0.03, 0.06), (0.06, 0.12), (0.12, 9)):
+        pr(f"   рух {int(100*lo_)}–{int(100*hi_) if hi_ < 9 else '∞'}%: {F2(W_[(W_.g >= lo_) & (W_.g < hi_)])}")
+    pr(f"   альт виріс → SHORT: {F2(W_[W_.up])} · альт впав → LONG: {F2(W_[~W_.up])}")
+    pr(f"   BTC за вихідні рухався туди ж ≥1%: {F2(W_[W_.btc_same])} · BTC стояв або навпаки: {F2(W_[~W_.btc_same])}")
