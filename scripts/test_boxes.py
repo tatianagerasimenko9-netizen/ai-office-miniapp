@@ -174,3 +174,19 @@ assert boxes._insert(db, "DP", "SOLUSDT", dps, now - 2 * 86400, now, {}) is None
 import office_lev; assert office_lev._strat(sid_dp) == "ГЛИБОКИЙ ПРОКОЛ" and office_lev._hold_s(sid_dp) == 20 * 86400.0
 mk._ALT.update({"v": 0.0})
 print("OK deep sweep")
+# --- пачка 11+ наших сигналів за добу → ризик ×1,5 (10.12.2026)
+from office_bridge import _execute
+dbp = os.path.join(tempfile.mkdtemp(), "p.db"); store.init(dbp); tp_ = 1797000000.0
+for i in range(11):
+    _execute(dbp, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             (f"SW|C{i}USDT|LONG|1", i + 1, f"C{i}USDT", "LONG", 1, 1, 1, 1, 1.0, 0.9, "[]", "{}", tp_ - 3600 * i, "SENT"))
+_execute(dbp, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         ("TD|MUUSDT|LONG|1", 0, "MUUSDT", "LONG", 1, 1, 1, 1, 1.0, 0.9, "[]", json.dumps({"mute": "WEAK"}), tp_ - 60, "SENT"))
+assert mk.pack24(dbp, "LONG", tp_ + 1) == 11 and mk.pack24(dbp, "SHORT", tp_ + 1) == 0
+h_ = {}; mk.apply_pack_risk(dbp, h_, "LONG", tp_ + 1); assert h_["risk_usd"] == 15 and h_["risk_why"] == "pack" and h_["pack24"] == 11, h_
+h_ = {"risk_usd": 5, "risk_why": "rs_strong"}; mk.apply_pack_risk(dbp, h_, "LONG", tp_ + 1); assert h_["risk_usd"] == 7.5 and h_["risk_why0"] == "rs_strong"
+h_ = {"risk_usd": 15, "risk_why": "rs_weak"}; mk.apply_pack_risk(dbp, h_, "LONG", tp_ + 1); assert h_["risk_usd"] == 15 and h_["risk_why"] == "rs_weak"
+h_ = {}; mk.apply_pack_risk(dbp, h_, "LONG", tp_ + 3600 * 15); assert "risk_usd" not in h_          # частина вже старша за добу
+rpk = dict(r, sig_id="SW|ADAUSDT|LONG|1", direction="LONG", hyp_json=json.dumps({"risk_usd": 15, "risk_why": "pack", "pack24": 12}))
+cpk = card.build_td_caption_html(rpk); assert "Ризик $15, а не $10" in cpk and "12 наших сигналів" in cpk, cpk
+print("OK pack")

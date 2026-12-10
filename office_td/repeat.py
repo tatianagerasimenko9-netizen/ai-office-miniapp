@@ -106,7 +106,7 @@ def step(db: str, sym: str, b: Dict[str, np.ndarray], now: Optional[float] = Non
             if row and row[0] and int(row[0]) > 0: hyp["links"] = {f"СВІНГ №{int(sw_seq or 0)}": int(row[0])}      # посилання на картку СВІНГу в чаті
         except Exception: pass
         try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
-            import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "SHORT", now); _mkh.apply_rs_risk(hyp, "SHORT", sym, now)
+            import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "SHORT", now); _mkh.apply_rs_risk(hyp, "SHORT", sym, now); _mkh.apply_pack_risk(db, hyp, "SHORT", now)
             _br = _mkh.block_reason("SHORT", now, sym)
             if _br: hyp["mute"] = _br       # крок 4, R7 (07.12.2026)
         except Exception:  # noqa: BLE001

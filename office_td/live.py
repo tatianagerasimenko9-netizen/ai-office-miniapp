@@ -244,7 +244,7 @@ def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[floa
         hyp["mute"] = _mute; seq = 0                                                      # не надсилаємо, номер не займаємо (рішення власниці 01.12.2026)
         print(f"[td] {sid}: {_mute} — не надсилаємо, тихий запис", flush=True)
     try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
-        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, cand["direction"], now); _mkh.apply_rs_risk(hyp, cand["direction"], cand["symbol"], now)
+        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, cand["direction"], now); _mkh.apply_rs_risk(hyp, cand["direction"], cand["symbol"], now); _mkh.apply_pack_risk(db, hyp, cand["direction"], now)
     except Exception:  # noqa: BLE001
         pass
     _execute(db, "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",

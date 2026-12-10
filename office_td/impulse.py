@@ -66,7 +66,7 @@ def signal(db: str, sym: str, d: Dict[str, Any], now: float) -> Optional[str]:
     except Exception:  # noqa: BLE001
         pass
     try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
-        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, direction, now); _mkh.apply_rs_risk(hyp, direction, sym, now)
+        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, direction, now); _mkh.apply_rs_risk(hyp, direction, sym, now); _mkh.apply_pack_risk(db, hyp, direction, now)
         _br = _mkh.block_reason(direction, now, sym)
         if _br: hyp["mute"] = _br       # крок 4, R7, R9 (07.12.2026)
     except Exception:  # noqa: BLE001

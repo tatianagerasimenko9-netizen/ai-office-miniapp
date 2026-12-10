@@ -119,7 +119,7 @@ def signal(db: str, sym: str, b, f: int, e: float, sl: float, tp: float, k: int,
         hyp["opp"] = f"Шорт СВІНГ №{int(sw[0])} по {sym.replace('USDT', '')} не закривати — у нього свій стоп"
         if sw[1]: hyp["links"] = {f"СВІНГ №{int(sw[0])}": int(sw[1])}
     try:                                                                              # RULES_V2: ризик $5 після −$300 у цей бік за 30 днів (журнал DY)
-        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "LONG", now); _mkh.apply_rs_risk(hyp, "LONG", sym, now)
+        import office_marks as _mkh; _mkh.apply_half_risk(db, hyp, "LONG", now); _mkh.apply_rs_risk(hyp, "LONG", sym, now); _mkh.apply_pack_risk(db, hyp, "LONG", now)
         _br = _mkh.block_reason("LONG", now, sym)
         if _br: hyp["mute"] = _br       # R9 (07.12.2026)
         if _mkh.bn_top(now): hyp["bn_top"] = True       # ⭐ ВІДСКОК TOP (08.12.2026)
