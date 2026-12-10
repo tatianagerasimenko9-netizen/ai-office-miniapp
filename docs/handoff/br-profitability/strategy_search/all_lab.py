@@ -1250,3 +1250,15 @@ dd_ = pd.to_datetime(bd_.index * 86400, unit="s"); r1d = bd_.pct_change()
 for nm, m in (("перші 3 дні місяця", dd_.day <= 3), ("останні 3 дні", dd_.is_month_end | (dd_ + pd.Timedelta(days=1)).is_month_end | (dd_ + pd.Timedelta(days=2)).is_month_end), ("решта", (dd_.day > 3))):
     x = r1d[np.asarray(m)].dropna(); yrs = pd.to_datetime(x.index * 86400, unit="s").year
     pr(f"  H6 {nm}: BTC за день {100*x.mean():+.3f}% · вгору {100*(x > 0).mean():.0f}% [2022–24 {100*x[yrs <= 2024].mean():+.3f}% / 2025–26 {100*x[yrs >= 2025].mean():+.3f}%]")
+
+# ---------- H5 НА НАШИХ УГОДАХ: ETH/BTC за 3 дні як підказка (10.12.2026) ----------
+# Записано ДО запуску. v28: коли ETH/BTC за 3 дні у нижніх 20% → альти за 3 дні +1,12% (обидва періоди плюс); у верхніх 20% → −0,32%.
+# Перевіряємо на наших угодах (кроки 1–4 + R7–R9, 2024–26): LONG і SHORT по альтах (не BTC/ETH) за кошиками ETH/BTC (вчорашнє закриття, межі — з усієї історії).
+pr("\n=== H5 НА НАШИХ УГОДАХ: ETH/BTC за 3 дні ===")
+if eth is not None:
+    qq = rat.quantile([.2, .8]); b5 = base[~base.sym.isin(["BTCUSDT", "ETHUSDT"])].copy()
+    b5["eb"] = [rat.get(int(t // 86400) - 1, np.nan) for t in b5.t_in]; b5 = b5[b5.eb.notna()]
+    b5["k"] = np.where(b5.eb <= qq.iloc[0], "ETH/BTC різко впав (нижні 20%)", np.where(b5.eb >= qq.iloc[1], "ETH/BTC різко виріс (верхні 20%)", "решта"))
+    for sd in (1, -1):
+        g0 = b5[b5.side == sd]
+        pr(f"  {'LONG' if sd > 0 else 'SHORT'} по альтах: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]" for k, x in g0.groupby("k")))
