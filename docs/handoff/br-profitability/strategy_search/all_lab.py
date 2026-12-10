@@ -1350,3 +1350,22 @@ if len(W_):
         pr(f"   рух {int(100*lo_)}–{int(100*hi_) if hi_ < 9 else '∞'}%: {F2(W_[(W_.g >= lo_) & (W_.g < hi_)])}")
     pr(f"   альт виріс → SHORT: {F2(W_[W_.up])} · альт впав → LONG: {F2(W_[~W_.up])}")
     pr(f"   BTC за вихідні рухався туди ж ≥1%: {F2(W_[W_.btc_same])} · BTC стояв або навпаки: {F2(W_[~W_.btc_same])}")
+
+# ---------- ETH/BTC ЯК «ВІДКРИВАЧ»: чи можна НАДСИЛАТИ зараз заблоковані LONG по альтах (10.12.2026, власниця: «чи стане сигналів більше?») ----------
+# Записано ДО запуску. Заблоковані LONG (не надсилаються): СВІНГ у пн/вт/сб/нд без пачки; R9 (BTC під MA50, MA20 росте); СВІНГ-болінджер у боковику.
+# Якщо в день входу ETH/BTC за 3 дні у нижніх 20% — чи вони прибуткові? Скільки додаткових сигналів на місяць? 2024–26, усі види.
+pr("\n=== ETH/BTC ЯК ВІДКРИВАЧ ЗАБЛОКОВАНИХ LONG ===")
+if eth is not None:
+    D = ALL[ALL.t_in >= pd.Timestamp("2024-01-01").timestamp()].reset_index(drop=True)
+    D = D[~D.sym.isin(["BTCUSDT", "ETHUSDT"])].copy(); D["n"] = D["n"].fillna(0)
+    D["eb"] = [rat.get(int(t // 86400) - 1, np.nan) for t in D.t_in]; D["low"] = D.eb <= qq.iloc[0]
+    D["yr"] = pd.to_datetime(D.t_in, unit="s").dt.year; mon = (D.t_in.max() - D.t_in.min()) / 86400 / 30.4
+    I = [ind(t) for t in D.t_in]; D["rally"] = [bool(i) and i["MA20 росте, ціна під MA50"] == "так" for i in I]
+    isfl = np.array([regime3(t) == "боковик" for t in D.t_in])
+    cats = {"СВІНГ LONG пн/вт/сб/нд без пачки": (D.src == "СВІНГ") & (D.side > 0) & ~D.flip.astype(bool) & ~D.dow.isin([2, 3, 4]) & (D.n < 10),
+            "LONG під R9 (відскок під MA50)": (D.side > 0) & D.rally,
+            "СВІНГ-болінджер LONG у боковику": (D.src == "СВІНГ") & (D.side > 0) & (D.sig.astype(str) == "boll") & isfl}
+    for nm, m in cats.items():
+        for lab_, mm in (("ETH/BTC різко впав", m & D.low), ("решта часу", m & ~D.low)):
+            x = D[mm]
+            if len(x): pr(f"  {nm} · {lab_}: {len(x)} угод (≈{len(x)/mon:.1f}/міс.) · ${x.u.mean():+.2f} · у плюсі {100*(x.u > 0).mean():.0f}% [2024 {x[x.yr == 2024].u.mean():+.2f} / 2025–26 {x[x.yr >= 2025].u.mean():+.2f}]")
