@@ -1429,3 +1429,97 @@ for col, nm in (("U1", "U1 круглі числа"), ("U2", "U2 поперед�
     for sd in (1, -1):
         g0 = U[(U.side == sd) & (U[col] != "—")]
         pr(f"  {nm} · {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g0.groupby(col) if len(x) >= 20))
+
+# ---------- ВИБИВАННЯ СТОПІВ v35 (10.12.2026, власниця: «проколюють мінімум/максимум і ціна повертається») ----------
+# Записано ДО запуску. ГІПОТЕЗА (ідея «збору стопів» — ЗОВНІШНЄ). Раніше перевірено: ІНТРАДЕЙ (stophunt), входи на H1/H4/M15 (sweep, spring) — збиткові.
+# Нове тут: S1 стопи СВІНГУ — як часто «вибило і пішло», де стоїть стоп відносно очевидного рівня, стоп за рівнем ($10 ризик, ціль та сама ціна);
+#           S2 збір стопів на ДЕННИХ свічках (прокол 20/60-денного мінімуму/максимуму і закриття назад), контроль — пробій;
+#           S3 фільтр наших угод: чи був перед входом прокол на нашу/проти нашої сторони; S4 коли вибиває (година, вихідні).
+pr("\n=== ВИБИВАННЯ СТОПІВ v35 ===")
+SWr = pd.read_csv(sys.argv[1]); SWr["t_in"] = SWr.ts + 14400; srows = []
+for s, G in SWr.groupby("sym"):
+    if s not in H1 or s not in B4: continue
+    a = H1[s]; t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; t4, h4, l4, c4 = B4[s]
+    for q in G.itertuples():
+        i = int(np.searchsorted(t, q.t_in))
+        if i < 1 or i + 2 >= len(t) or abs(t[i] - q.t_in) > 60: continue
+        sd = int(q.side); e = c[i - 1]; R = e * q.risk_pct; sl = e - sd * R; tp = e + sd * 6 * R; end = min(len(c), i + 240)
+        Rv, how, jx = walk2(h, l, c, i, 240, sd, e, sl, tp)
+        wick = tpa = np.nan; hr = dw = -1
+        if how == "sl":
+            wick = float(any(((c[k] > sl) if sd > 0 else (c[k] < sl)) for k in range(jx, min(end, jx + 3))))
+            tpa = float(any(((h[k] >= tp) if sd > 0 else (l[k] <= tp)) for k in range(jx, end)))
+            hr = int(t[jx] // 3600 % 24); dw = int(pd.Timestamp(t[jx], unit="s").dayofweek)
+        k4 = int(np.searchsorted(t4, q.t_in - 14400, side="right"))
+        if k4 < 21: continue
+        lvl = l4[k4 - 20:k4].min() if sd > 0 else h4[k4 - 20:k4].max()
+        g = sd * (lvl - sl) / e * 100
+        out = dict(yr=int(pd.Timestamp(q.t_in, unit="s").year), side=sd, how=how, u=10 * (Rv - cost(how, q.risk_pct)), wick=wick, tpa=tpa, hr=hr, dw=dw, g=g)
+        for nm, pad in (("w05", 0.005), ("w15", 0.015)):
+            sl2 = lvl * (1 - sd * pad)
+            if sd * (sl - sl2) <= 0 or g > 3: out[nm] = out["u"]; continue
+            rp2 = abs(e - sl2) / e
+            if rp2 > 2.5 * q.risk_pct: out[nm] = np.nan; continue
+            R2, h2, _ = walk2(h, l, c, i, 240, sd, e, sl2, tp); out[nm] = 10 * (R2 - cost(h2, rp2))
+        srows.append(out)
+S1 = pd.DataFrame(srows); st = S1[S1.how == "sl"]
+pr(f"S1 СВІНГ: угод {len(S1)}, стопів {len(st)} ({100*len(st)/len(S1):.0f}%). Із стопів: свічка закрилась назад за стопом протягом 3 год — {100*st.wick.mean():.0f}%; ціна потім таки дійшла до цілі — {100*st.tpa.mean():.0f}%")
+S1["gb"] = pd.cut(S1.g, [-99, 0, 0.5, 1.5, 3, 99], labels=["стоп ПЕРЕД рівнем", "за рівнем 0–0,5%", "0,5–1,5%", "1,5–3%", ">3% далеко"])
+for k, x in S1.groupby("gb", observed=True):
+    sx = x[x.how == "sl"]
+    pr(f"  {k}: {len(x)} угод ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% · стопів {100*len(sx)/len(x):.0f}%, з них «вибило і пішло до цілі» {100*sx.tpa.mean():.0f}% · роки " + " ".join(f"{y}:{x[x.yr == y].u.sum():+.0f}" for y in sorted(x.yr.unique())))
+for nm, lab in (("u", "як зараз"), ("w05", "стоп за рівнем +0,5%"), ("w15", "стоп за рівнем +1,5%")):
+    x = S1.dropna(subset=[nm]); pr(f"  ВАРІАНТ {lab}: {len(x)} угод ${x[nm].mean():+.2f} {100*(x[nm] > 0).mean():.0f}% сума ${x[nm].sum():+,.0f} · 2022–24 ${x[x.yr <= 2024][nm].sum():+,.0f} · 2025–26 ${x[x.yr >= 2025][nm].sum():+,.0f}")
+pr("  S4 коли вибиває (стопи СВІНГУ, UTC год, частка «закрилась назад»): " + " · ".join(f"{a_}-{a_+3}: {len(x)} {100*x.wick.mean():.0f}%" for a_, x in st.groupby(st.hr // 4 * 4)))
+pr("  S4 день тижня стопу (0=пн): " + " · ".join(f"{d}: {len(x)} {100*x.wick.mean():.0f}% до цілі {100*x.tpa.mean():.0f}%" for d, x in st.groupby("dw")))
+
+# S2 денні проколи
+drows = []
+for s, (t4, h4, l4, c4) in B4.items():
+    if s == "BTCUSDT" and False: continue
+    d = pd.DataFrame({"d": (t4 // 86400).astype(int), "h": h4, "l": l4, "c": c4}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+    dd, dh, dl, dcc = d.index.to_numpy(), d.h.to_numpy(), d.l.to_numpy(), d.c.to_numpy(); busy = -1
+    tr_ = np.maximum(dh[1:], dcc[:-1]) - np.minimum(dl[1:], dcc[:-1]); atr = pd.Series(np.r_[np.nan, tr_]).rolling(14).mean().to_numpy()
+    for k in range(61, len(dd) - 2):
+        for L in (20, 60):
+            lo, hi = dl[k - L:k].min(), dh[k - L:k].max()
+            for sd, kind in ((1, "прокол вниз → LONG"), (-1, "прокол вгору → SHORT"), (-1, "КОНТРОЛЬ пробій вниз → SHORT"), (1, "КОНТРОЛЬ пробій вгору → LONG")):
+                ctl = kind.startswith("КОНТРОЛЬ")
+                if not ctl and sd > 0: ok = dl[k] < lo and dcc[k] > lo; ext = dl[k]
+                elif not ctl: ok = dh[k] > hi and dcc[k] < hi; ext = dh[k]
+                elif sd < 0: ok = dcc[k] < lo; ext = dh[k]
+                else: ok = dcc[k] > hi; ext = dl[k]
+                if not ok or not np.isfinite(atr[k]): continue
+                e = dcc[k]; sl = ext * (1 - sd * 0.002) if not ctl else e - sd * atr[k]
+                R = abs(e - sl); rp = R / e
+                if rp < 0.01 or rp > 0.25: continue
+                j0 = int(np.searchsorted(t4, (dd[k] + 1) * 86400))
+                if j0 >= len(c4) - 2: continue
+                for tg in (2, 3):
+                    Rv, how, jx = walk2(h4, l4, c4, j0, 120, sd, e, sl, e + sd * tg * R)
+                    drows.append(dict(sym=s, d=dd[k], L=L, kind=kind, sd=sd, tg=tg, u=10 * (Rv - cost(how, rp)), depth=abs(ext - (lo if sd > 0 else hi)) / atr[k] if not ctl else np.nan,
+                                      cpos=(dcc[k] - dl[k]) / max(dh[k] - dl[k], 1e-12), btc_up=bool(BD.get(dd[k] - 1, np.nan) > BMA.get(dd[k] - 1, np.nan))))
+S2 = pd.DataFrame(drows); S2["yr"] = pd.to_datetime(S2.d * 86400, unit="s").dt.year
+pr(f"S2 ДЕННІ ПРОКОЛИ: монет {S2.sym.nunique()}, записів {len(S2)}; утримання до 20 діб; формат: n $/угоду виграшних [2022–24 | 2025–26]")
+def s2f(x): return f"{len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr <= 2024].u.mean():+.2f} | {x[x.yr >= 2025].u.mean():+.2f}]"
+for (L, kind, tg), x in S2.groupby(["L", "kind", "tg"]):
+    pr(f"  L{L} {kind} ціль {tg}R: {s2f(x)} · BTC>200: {s2f(x[x.btc_up])} · BTC<200: {s2f(x[~x.btc_up])}")
+    if not kind.startswith("КОНТРОЛЬ") and tg == 3:
+        pr("     глибина проколу (ATR): " + " · ".join(f"{b}: {s2f(y)}" for b, y in x.groupby(pd.cut(x.depth, [-1, 0.25, 0.75, 99], labels=["<0,25", "0,25–0,75", ">0,75"]), observed=True)))
+        pr("     де закрилась доба (0 низ,1 верх): " + " · ".join(f"{b}: {s2f(y)}" for b, y in x.groupby(pd.cut(x.cpos, [-0.01, 0.33, 0.66, 1.01], labels=["низ", "середина", "верх"]), observed=True)))
+
+# S3 фільтр наших угод: прокол на 4 год за останні 6 барів перед входом
+def sweep_before(r):
+    sy = getattr(r, "sym", None)
+    if not isinstance(sy, str) or sy not in B4: return "—"
+    t4, h4, l4, c4 = B4[sy]; k = int(np.searchsorted(t4, r.t_in - 14400, side="right"))
+    if k < 30: return "—"
+    fav = adv = False
+    for j in range(k - 6, k):
+        lo, hi = l4[j - 20:j].min(), h4[j - 20:j].max()
+        if l4[j] < lo and c4[j] > lo: fav |= r.side > 0; adv |= r.side < 0
+        if h4[j] > hi and c4[j] < hi: fav |= r.side < 0; adv |= r.side > 0
+    return "прокол НА нашу користь" if fav and not adv else ("прокол ПРОТИ нас" if adv and not fav else ("обидва" if fav else "не було"))
+V = base.copy(); V["sb"] = [sweep_before(r) for r in V.itertuples()]
+for (src, sd), x in V[V.sb != "—"].groupby(["src", "side"]):
+    pr(f"  S3 {src} {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(y)} ${y.u.mean():+.2f} {100*(y.u > 0).mean():.0f}% [{y[y.yr == 2024].u.mean():+.1f}/{y[y.yr >= 2025].u.mean():+.1f}]" for k, y in x.groupby("sb") if len(y) >= 15))
