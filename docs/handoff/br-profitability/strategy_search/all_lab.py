@@ -1144,3 +1144,25 @@ for nm, w in (("V0 як є ($10 усі)", np.ones(len(b3))), ("V1 LONG на мо
     d_ = b3.assign(u=b3.u * w); d_ = d_[w > 0]
     o = d_.sort_values("t_out"); eq = 4000 + o.u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
     pr(f"  {nm}: {fmt3(d_, days_)} · найгірше від рахунку {100*((eq - pk) / pk).min():.0f}% · у кінці ${eq[-1]:,.0f}".replace(",", " "))
+
+# ---------- ЩО ПРАЦЮЄ ПІСЛЯ ОБВАЛУ (BTC за 20 днів ≤ −15%) (10.12.2026, власниця: «шукай намистинки, щоб не сидіти без торгівлі») ----------
+# Записано ДО запуску. Беремо ВСІ наші угоди (кроки 1–4, без R7/R8/R9), 2022–26 без ІНТРАДЕЮ і 2024–26 з ним, лише дні, коли BTC за 20 днів ≤ −15%.
+# Ділимо за видом/напрямом і за ознаками: днів від дна BTC, на скільки BTC уже відскочив від 30-денного дна, RSI14 BTC, MA20 BTC росте/падає.
+# Вибір кошика на 2022–24 (≥ 20 угод, ≥ +$2/угоду) → перевірка 2025–26.
+pr("\n=== ЩО ПРАЦЮЄ ПІСЛЯ ОБВАЛУ (BTC за 20 днів ≤ −15%) ===")
+for lab, lo in (("2022-02…2026-11 (без ІНТРАДЕЮ)", None), ("2024-01…2026-11 (усі)", pd.Timestamp("2024-01-01").timestamp())):
+    D = ALL if lo is None else ALL[ALL.t_in >= lo]
+    if lo is None: D = D[D.src != "ІНТРАДЕЙ"]
+    k4 = best4(D).reset_index(drop=True)
+    F = [btc_feat(t) or {"c20": 0.0} for t in k4.t_in]; k4["c20"] = [f["c20"] for f in F]
+    cr = k4[k4.c20 <= -0.15].copy()
+    I = [ind(t) for t in cr.t_in]; okc = np.array([i is not None for i in I]); cr = cr[okc].reset_index(drop=True); I = [i for i in I if i is not None]
+    for f in ("днів від 30д мінімуму", "від 30д мінімуму", "RSI14", "MA20 за 5 днів", "ціна vs MA20"): cr[f] = [i[f] for i in I]
+    cr["вид"] = [f"{r.src}{' 🔄' if r.flip else ''} {'LONG' if r.side > 0 else 'SHORT'}" for r in cr.itertuples()]
+    cr["yr"] = pd.to_datetime(cr.t_in, unit="s").dt.year; nd = len(set((cr.t_in // 86400).astype(int)))
+    pr(f"  {lab}: днів після обвалу з угодами {nd}, угод {len(cr)} · ${cr.u.mean():+.2f} · у плюсі {100*(cr.u > 0).mean():.0f}%")
+    for v, g in cr.groupby("вид"):
+        if len(g) < 15: continue
+        pr(f"   {v}: {len(g)} угод · ${g.u.mean():+.2f} · у плюсі {100*(g.u > 0).mean():.0f}% · [2022–24 {g[g.yr <= 2024].u.mean():+.2f} / 2025–26 {g[g.yr >= 2025].u.mean():+.2f}]")
+        for f in ("днів від 30д мінімуму", "від 30д мінімуму", "RSI14", "MA20 за 5 днів", "ціна vs MA20"):
+            pr(f"      {f}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr <= 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g.groupby(f) if len(x) >= 8))
