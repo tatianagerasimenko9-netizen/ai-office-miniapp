@@ -1586,3 +1586,34 @@ for nm_, w, m in (("V3 (як зараз у боті)", w3, None), ("V3 + A", w3,
     pr(f"  {nm_}: {eqline(d_)}")
     pr(f"      по роках: " + " ".join(f"{y}:{g.u.sum():+.0f}" for y, g in d_.groupby("yr")))
 d_ = pd.concat([P3.assign(u=P3.u * wB)[(~mA & ~mC).to_numpy()][cols], DLp[cols]]); pr(f"  V3 + A + C + SHORT стрибуча $15 + ГЛИБОКИЙ ПРОКОЛ: {eqline(d_)}")
+
+# ---------- v38 НЕПЕРЕВІРЕНЕ-2 (10.12.2026, власниця: «шукай далі») — записано ДО запуску ----------
+# W1 учора BTC зробив великий день (|зміна| > 4%) — угода в бік руху / проти. W2 кореляція монети з BTC за 14 днів (відірвалась / звичайна / «прилипла»).
+# W3 скільки НАШИХ угод у той самий бік відкрито за останні 24 год (натовп наших сигналів). W4 волатильність BTC: ATR14 / ціна у верхніх / нижніх 30% за рік.
+# W5 де монета від 30-денного максимуму (глибоко внизу / посередині / біля максимуму).
+pr("\n=== НЕПЕРЕВІРЕНЕ-2 v38 ===")
+W = U.copy(); dB = BDD.copy(); bch = dB.c.pct_change()
+W["d0"] = (W.t_in // 86400).astype(int) - 1
+W["W1"] = [("—" if not np.isfinite(v := bch.get(d, np.nan)) else ("BTC учора спокійний" if abs(v) <= 0.04 else ("великий день У НАШ бік" if np.sign(v) == sd else "великий день ПРОТИ нас"))) for d, sd in zip(W.d0, W.side)]
+cor14 = rr_.rolling(14).corr(rb_)
+def cbin(r):
+    if not isinstance(r.sym, str) or r.sym not in cor14.columns or r.d0 not in cor14.index: return "—"
+    v = cor14.at[r.d0, r.sym]
+    return "—" if not np.isfinite(v) else ("відірвалась <0,3" if v < 0.3 else ("прилипла >0,8" if v > 0.8 else "звичайна"))
+W["W2"] = [cbin(r) for r in W.itertuples()]
+tin = W.t_in.to_numpy(); sds = W.side.to_numpy(); crowd = []
+for i in range(len(W)):
+    m = (tin < tin[i]) & (tin >= tin[i] - 86400) & (sds == sds[i]); crowd.append(int(m.sum()))
+W["W3"] = pd.cut(pd.Series(crowd), [-1, 0, 3, 10, 999], labels=["перша за добу", "1–3", "4–10", "11+"]).astype(str).to_numpy()
+trB = np.maximum(dB.h, dB.c.shift(1)) - np.minimum(dB.l, dB.c.shift(1)); natr = (trB.rolling(14).mean() / dB.c); q30 = natr.rolling(365, min_periods=200).quantile(0.3); q70 = natr.rolling(365, min_periods=200).quantile(0.7)
+W["W4"] = [("—" if not np.isfinite(natr.get(d, np.nan)) or not np.isfinite(q30.get(d, np.nan)) else ("BTC тихий" if natr[d] < q30[d] else ("BTC бурхливий" if natr[d] > q70[d] else "звичайно"))) for d in W.d0]
+hi30 = dcl.rolling(30).max()
+def w5(r):
+    if not isinstance(r.sym, str) or r.sym not in hi30.columns or r.d0 not in hi30.index: return "—"
+    v = dcl.at[r.d0, r.sym] / hi30.at[r.d0, r.sym] - 1
+    return "—" if not np.isfinite(v) else ("біля максимуму 0…−5%" if v > -0.05 else ("−5…−20%" if v > -0.20 else "глибоко −20%+"))
+W["W5"] = [w5(r) for r in W.itertuples()]
+for col, nm in (("W1", "W1 великий день BTC"), ("W2", "W2 кореляція з BTC 14 дн"), ("W3", "W3 наших угод у той бік за 24 год"), ("W4", "W4 волатильність BTC"), ("W5", "W5 від 30-денного максимуму")):
+    for sd in (1, -1):
+        g0 = W[(W.side == sd) & (W[col] != "—")]
+        pr(f"  {nm} · {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g0.groupby(col) if len(x) >= 20))
