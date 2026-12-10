@@ -34,6 +34,9 @@ jobs:
           pattern: life-*
           run-id: 46260536859
           github-token: ${{ github.token }}
+      - name: News dates
+        shell: bash
+        run: python3 scripts/news_dates.py docs/handoff/br-profitability/data/us_news_dates.csv || true
       - name: Run
         shell: bash
         run: |
@@ -45,7 +48,7 @@ jobs:
         shell: bash
         run: |
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
-          git add docs/handoff/br-profitability/allsig_out.txt 
+          git add docs/handoff/br-profitability/data/us_news_dates.csv || true; git add docs/handoff/br-profitability/allsig_out.txt 
           git commit -m "allsig: усі сигнали з новими правилами (автоматично)"
           for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
 
@@ -87,3 +90,4 @@ jobs:
 # v37
 # v38
 # v39
+# v40 новини

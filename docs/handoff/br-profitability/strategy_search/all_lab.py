@@ -1634,3 +1634,70 @@ for nm_, d_ in (("база (як тепер у боті)", L0), ("пачка 11+
     pr(f"  {nm_}: {eqline(d_)}"); pr("      по роках: " + " ".join(f"{y}:{g.u.sum():+.0f}" for y, g in d_.groupby("yr")))
 for k_, g in L0.groupby(pd.cut(L0.cr, [-1, 0, 5, 10, 999], labels=["0", "1–5", "6–10", "11+"]), observed=True):
     pr(f"  пачка {k_}: {len(g)} угод ${g.u.mean():+.2f} [{g[g.yr == 2024].u.mean():+.2f}/{g[g.yr >= 2025].u.mean():+.2f}]")
+
+# ---------- v40 НОВИНИ США (10.12.2026, власниця: скріни каналу з угодою на золоті перед CPI) — записано ДО запуску ----------
+# ГІПОТЕЗА / ЗОВНІШНЄ. Дати — з офіційних сторінок bls.gov і federalreserve.gov (scripts/news_dates.py). Чого нема у файлі — не підтверджено, не рахуємо.
+# N1 як рухається BTC у 2 год після новини проти тих самих годин у звичайні дні; чи продовжується перший рух наступні 24 год.
+# N2 угода на новині: вхід на закритті другої години після виходу новини — ЗА рухом або ПРОТИ руху; стоп за краєм цих 2 год, ціль 2R, до 24 год. Контроль — ті самі години в дні без новин.
+# N3 наші угоди (набір як тепер у боті), відкриті за 0–24 год ДО новини (тримаємо через новину) / 0–24 год ПІСЛЯ / без новин.
+pr("\n=== v40 НОВИНИ США ===")
+NP = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "data", "us_news_dates.csv")
+NW = pd.read_csv(NP) if os.path.exists(NP) and os.path.getsize(NP) > 40 else pd.DataFrame(columns=["kind", "date", "ts_utc", "source"])
+pr("  подій: " + (", ".join(f"{k} {len(g)} ({g.date.min()}…{g.date.max()})" for k, g in NW.groupby("kind")) if len(NW) else "0 — сторінки не завантажились"))
+if len(NW):
+    ev_ts = NW.ts_utc.to_numpy(int); ev_k = NW.kind.to_numpy()
+    evdays = set((ev_ts // 86400).tolist()) | set((ev_ts // 86400 - 1).tolist()) | set((ev_ts // 86400 + 1).tolist())
+    def reaction(a, t0):
+        t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; i0 = int(np.searchsorted(t, t0, side="right")) - 1
+        if i0 < 1 or i0 + 26 >= len(t) or t0 - t[i0] >= 3600: return None
+        o = c[i0 - 1]; e = c[i0 + 1]; mv = e / o - 1; hi = max(h[i0], h[i0 + 1]); lo = min(l[i0], l[i0 + 1])
+        return i0, mv, e, hi, lo, c[i0 + 25] / e - 1
+    b = H1["BTCUSDT"]
+    nrs = [(k, reaction(b, int(x))) for k, x in zip(ev_k, ev_ts)]; nrs = [(k, r) for k, r in nrs if r]
+    for kind in sorted(set(k for k, _ in nrs)) + ["УСІ"]:
+        rr = [r for k, r in nrs if kind == "УСІ" or k == kind]
+        hrs = sorted(set(int(x) % 86400 for k, x in zip(ev_k, ev_ts) if kind == "УСІ" or k == kind))
+        ctl = []
+        for d in range(int(b[0, 0] // 86400) + 2, int(b[-1, 0] // 86400) - 2):
+            if d in evdays or pd.Timestamp(d * 86400, unit="s").dayofweek >= 5: continue
+            for hs in hrs[:2]:
+                r_ = reaction(b, d * 86400 + hs)
+                if r_: ctl.append(r_)
+        f = lambda L: (np.mean([abs(x[1]) for x in L]) * 100, 100 * np.mean([np.sign(x[1]) == np.sign(x[5]) for x in L if x[1] != 0]))
+        a1, c1 = f(rr); a0, c0 = f(ctl)
+        pr(f"  N1 {kind}: {len(rr)} подій · BTC за 2 год рухається в середньому на {a1:.2f}% (звичайні дні {a0:.2f}%) · перший рух продовжився наступні 24 год у {c1:.0f}% (звичайні {c0:.0f}%)")
+    def trade(a, r, mode):
+        i0, mv, e, hi, lo, _ = r; t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+        if mv == 0: return None
+        sd = int(np.sign(mv)) * (1 if mode == "ЗА" else -1); sl = (lo * 0.999) if sd > 0 else (hi * 1.001); rp = abs(e - sl) / e
+        if not (0.002 <= rp <= 0.10): return None
+        Rv, how, jx = walk2(h, l, c, i0 + 2, 24, sd, e, sl, e + sd * 2 * abs(e - sl)); return 10 * (Rv - cost(how, rp))
+    out = []
+    for s, a in H1.items():
+        grp = "BTC/ETH" if s in ("BTCUSDT", "ETHUSDT") else "альти"
+        for k, x in zip(ev_k, ev_ts):
+            r = reaction(a, int(x))
+            if not r: continue
+            for mode in ("ЗА", "ПРОТИ"):
+                u = trade(a, r, mode)
+                if u is not None: out.append(dict(kind=k, mode=mode, grp=grp, yr=pd.Timestamp(int(x), unit="s").year, u=u, ctl=False))
+        for d in range(int(a[0, 0] // 86400) + 2, int(a[-1, 0] // 86400) - 2, 3):           # контроль: кожен 3-й будній день без новин, 12:30 і 13:30 UTC
+            if d in evdays or pd.Timestamp(d * 86400, unit="s").dayofweek >= 5: continue
+            for hs in (45000, 48600):
+                r = reaction(a, d * 86400 + hs)
+                if not r: continue
+                for mode in ("ЗА", "ПРОТИ"):
+                    u = trade(a, r, mode)
+                    if u is not None: out.append(dict(kind="КОНТРОЛЬ", mode=mode, grp=grp, yr=pd.Timestamp(d * 86400, unit="s").year, u=u, ctl=True))
+    NT = pd.DataFrame(out)
+    for (k, mode, grp), g in NT.groupby(["kind", "mode", "grp"]):
+        pr(f"  N2 {k} · {mode} рухом · {grp}: {len(g)} угод ${g.u.mean():+.2f} {100*(g.u > 0).mean():.0f}% [2022–24 {g[g.yr <= 2024].u.mean():+.2f} | 2025–26 {g[g.yr >= 2025].u.mean():+.2f}]")
+    def ntag(t):
+        dlt = ev_ts - t
+        if ((dlt > 0) & (dlt <= 86400)).any(): return "новина в наступні 24 год"
+        if ((dlt <= 0) & (dlt > -86400)).any(): return "новина за останні 24 год"
+        return "без новин"
+    L0["nw"] = [ntag(t) for t in L0.t_in]
+    for (src, sd), g in L0.groupby(["src", "side"]):
+        pr(f"  N3 {src} {'LONG' if sd > 0 else 'SHORT'}: " + " · ".join(f"{k} {len(x)} ${x.u.mean():+.2f} [{x[x.yr == 2024].u.mean():+.1f}/{x[x.yr >= 2025].u.mean():+.1f}]" for k, x in g.groupby("nw") if len(x) >= 15))
+    for k, x in L0.groupby("nw"): pr(f"  N3 усі: {k} {len(x)} ${x.u.mean():+.2f} {100*(x.u > 0).mean():.0f}% [{x[x.yr == 2024].u.mean():+.2f}/{x[x.yr >= 2025].u.mean():+.2f}]")
