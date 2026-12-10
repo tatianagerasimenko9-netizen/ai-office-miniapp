@@ -1571,3 +1571,18 @@ for nm_, d_ in (("0 як зараз", P0), ("A без LONG після росту
                 ("D + ГЛИБОКИЙ ПРОКОЛ LONG", pd.concat([P0[cols], DLp[cols]])), ("D+E + обидва глибокі проколи", pd.concat([P0[cols], DLp[cols], DSp[cols]])),
                 ("A+C+D", pd.concat([P0[~mA & ~mC][cols], DLp[cols]]))):
     pr(f"  {nm_}: {eqline(d_)}")
+
+# ---------- v37: те саме, але поверх уже ввімкненого V3 (ризик за силою монети до BTC) ----------
+pr("\n=== v37 ПОВЕРХ V3 ===")
+P3 = P0.copy(); P3["rs"] = [rs30(r) for r in P3.itertuples()]
+w3 = np.where((P3.side > 0) & (P3.rs > 0), .5, np.where((P3.side > 0) & (P3.rs <= 0), 1.5, 1.))
+hb = (P3.U3 == "висока >1,3").to_numpy(); sh = (P3.side < 0).to_numpy()
+wB = np.where(sh & hb, 1.5, w3); wBL = np.where(sh & hb, 1.5, np.where(~sh & hb, np.minimum(w3, .5), w3))
+for nm_, w, m in (("V3 (як зараз у боті)", w3, None), ("V3 + A", w3, ~mA), ("V3 + C", w3, ~mC), ("V3 + A + C", w3, ~mA & ~mC),
+                  ("V3 + SHORT на «стрибучій» монеті $15", wB, None), ("V3 + бета повністю (LONG стрибуча $5)", wBL, None),
+                  ("V3 + A + C + SHORT стрибуча $15", wB, ~mA & ~mC)):
+    d_ = P3.assign(u=P3.u * w)
+    if m is not None: d_ = d_[m.to_numpy()]
+    pr(f"  {nm_}: {eqline(d_)}")
+    pr(f"      по роках: " + " ".join(f"{y}:{g.u.sum():+.0f}" for y, g in d_.groupby("yr")))
+d_ = pd.concat([P3.assign(u=P3.u * wB)[(~mA & ~mC).to_numpy()][cols], DLp[cols]]); pr(f"  V3 + A + C + SHORT стрибуча $15 + ГЛИБОКИЙ ПРОКОЛ: {eqline(d_)}")
