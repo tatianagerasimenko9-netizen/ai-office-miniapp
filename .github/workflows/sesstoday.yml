@@ -1,0 +1,30 @@
+name: sesstoday
+on:
+  push:
+    branches: [claude/eager-pascal-t9e1ac]
+    paths:
+      - .github/workflows/sesstoday.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/eager-pascal-t9e1ac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run
+        run: python3 docs/handoff/br-profitability/strategy_search/session_today.py docs/handoff/br-profitability/session_today_out.txt 0.25 mid
+      - name: Save
+        shell: bash
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add docs/handoff/br-profitability/session_today_out.txt
+          git commit -m "sesstoday (автоматично)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep 10; done
+# params: stop 0.25 діапазону Лондона, тейк середина (уточнюється після v45/v46)
