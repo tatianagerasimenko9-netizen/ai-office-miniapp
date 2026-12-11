@@ -1773,3 +1773,65 @@ for sym in ("BTCUSDT", "ETHUSDT"):
         pr(f"  D3 {col}: " + " · ".join(rows_))
     for col in ("trend", "yday", "pos"):                                                         # діапазон дня за станом: куди далі ходить
         pr(f"  D4 {col}: " + " · ".join(f"{k_}: вгору {x.up.median():.2f} / вниз {x.dn.median():.2f} ATR" for k_, x in g.groupby(col) if len(x) >= 30 and k_ != "nan"))
+
+# ---------- v43 ПУНКТИ ДУЕТУ НА ПОРТФЕЛЬ $4000 (11.12.2026, прохання власниці) — записано ДО запуску ----------
+# База = як тепер у боті (набір 10.12 + пачка 11+). Варіанти:
+#  P1 «другий суддя» СВІНГу: модель (HistGradientBoosting) оцінює шанс виграшу угоди СВІНГ з її ознак; на кожен рік вчиться лише на попередніх роках
+#     (2024 ← 2022–23, 2025 ← 2022–24, 2026 ← 2022–25); нижні 30% (поріг з навчальних років) — не надсилати, верхні 30% — ризик ×1,5 (до $15).
+#  P3 ⭐ TOP ІНТРАДЕЙ (BTC за добу і за 4 год за нас, монета не пройшла +2,1…4%) → ризик ×1,5 (до $15).
+#  P6 не більше 20 відкритих угод в один бік (21-у не відкриваємо, поки не закриється одна).
+#  P2 докупівля СВІНГу, коли натовп сильно проти (з trade_crowd_lab, data/crowd_add.csv.gz) — якщо файл є.
+pr("\n=== v43 ПУНКТИ ДУЕТУ НА $4000 ===")
+B0 = L0.copy(); B0["u"] = np.where(B0.cr >= 11, B0.u * np.minimum(B0.w * 1.5, 1.5) / B0.w, B0.u); B0["w2"] = np.where(B0.cr >= 11, np.minimum(B0.w * 1.5, 1.5), B0.w)
+def scale(d_, m, f):
+    d_ = d_.copy(); nw = np.where(m, np.minimum(d_.w2 * f, 1.5), d_.w2); d_["u"] = d_.u * nw / d_.w2; d_["w2"] = nw; return d_
+def show(nm_, d_):
+    pr(f"  {nm_}: {eqline(d_)}"); pr("      по роках: " + " ".join(f"{y}:{g.u.sum():+.0f}" for y, g in d_.groupby("yr")) + f" · у плюсі {100*(d_.u > 0).mean():.0f}% угод")
+show("0 як тепер у боті", B0)
+# P1
+try:
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    J = pd.read_csv(sys.argv[1]); J["t_in"] = J.ts + 14400; J["win"] = (J.usd > 0).astype(int); J["sigc"] = J.sig.map({"donchian": 0, "rsi2": 1, "boll": 2}).fillna(3)
+    FX = ["side", "sigc", "ret6", "ret18", "ret42", "ret180", "atr_pct", "dist200", "rsi", "volx", "rpos", "btc7", "btcd", "hour", "dow", "risk_pct"]
+    J["p"] = np.nan; J["lo"] = np.nan; J["hi"] = np.nan
+    for Y in (2024, 2025, 2026):
+        tr_ = J[J.y < Y]; te = J.y == Y
+        mdl = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, max_depth=4, random_state=1).fit(tr_[FX], tr_.win)
+        ptr = mdl.predict_proba(tr_[FX])[:, 1]; J.loc[te, "p"] = mdl.predict_proba(J.loc[te, FX])[:, 1]
+        J.loc[te, "lo"], J.loc[te, "hi"] = np.quantile(ptr, 0.3), np.quantile(ptr, 0.7)
+    J["jd"] = np.where(J.p < J.lo, "слабка", np.where(J.p > J.hi, "сильна", "звичайна"))
+    key = {(s, int(sd), int(t)): j for s, sd, t, j in zip(J.sym, J.side, J.t_in, J.jd)}
+    B0["jd"] = [key.get((s, int(sd), int(t)), "—") if src == "СВІНГ" else "—" for s, sd, t, src in zip(B0.sym, B0.side, B0.t_in, B0.src)]
+    for k_, g in B0[B0.jd != "—"].groupby("jd"): pr(f"  P1 суддя: {k_} {len(g)} угод ${g.u.mean():+.2f} {100*(g.u > 0).mean():.0f}% у плюсі · по роках " + " ".join(f"{y}:{x.u.mean():+.1f}" for y, x in g.groupby("yr")))
+    pr(f"  P1 СВІНГ угод у базі: {(B0.src == 'СВІНГ').sum()}, знайдено оцінку суддi: {(B0.jd != '—').sum()}")
+    P1 = scale(B0[B0.jd != "слабка"], (B0[B0.jd != "слабка"].jd == "сильна").to_numpy(), 1.5); show("P1 «другий суддя» (слабкі не брати, сильні ×1,5)", P1)
+    show("P1a лише «слабкі не брати»", B0[B0.jd != "слабка"]); show("P1b лише «сильні ×1,5»", scale(B0, (B0.jd == "сильна").to_numpy(), 1.5))
+except Exception as exc:
+    pr(f"  P1: помилка {type(exc).__name__}: {exc}"); P1 = None
+# P3
+tk = {(s, int(t)) for s, t, b24, b4, r24 in zip(SENT.sym, SENT.ts, SENT.b24s, SENT.b4s, SENT.r24) if b24 > 0 and b4 > 0 and not (2.1 < r24 <= 4.0)}
+mT = np.array([src == "ІНТРАДЕЙ" and (s, int(t)) in tk for s, t, src in zip(B0.sym, B0.t_in, B0.src)])
+g = B0[mT]; pr(f"  P3 ⭐ TOP ІНТРАДЕЙ у базі: {len(g)} угод ${g.u.mean():+.2f} {100*(g.u > 0).mean():.0f}% · решта ІНТРАДЕЮ ${B0[(B0.src == 'ІНТРАДЕЙ') & ~mT].u.mean():+.2f} · по роках " + " ".join(f"{y}:{x.u.mean():+.1f}" for y, x in g.groupby("yr")))
+P3 = scale(B0, mT, 1.5); show("P3 ⭐ TOP ІНТРАДЕЙ → $15", P3)
+# P6
+def cap20(d_, N=20):
+    d_ = d_.sort_values("t_in"); keep = []; opn = {1: [], -1: []}
+    for r in d_.itertuples():
+        o = [x for x in opn[r.side] if x > r.t_in]; opn[r.side] = o
+        if len(o) >= N: keep.append(False); continue
+        keep.append(True); opn[r.side].append(r.t_out)
+    return d_[np.array(keep)]
+P6 = cap20(B0); show(f"P6 не більше 20 відкритих в один бік (відсіяно {len(B0) - len(P6)})", P6)
+show("P6 з лімітом 30", cap20(B0, 30))
+# P2
+CP = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "data", "crowd_add.csv.gz")
+if os.path.exists(CP):
+    CA = pd.read_csv(CP); sw = B0[B0.src == "СВІНГ"]; keys = {(s, int(sd)): [] for s, sd in zip(sw.sym, sw.side)}
+    for s, sd, t in zip(sw.sym, sw.side, sw.t_in): keys[(s, int(sd))].append(int(t))
+    ok = [any(abs(t0 - x) <= 3600 for x in keys.get((s, int(sd)), [])) for s, sd, t0 in zip(CA.sym, CA.side, CA.ts)]
+    AD = CA[np.array(ok)].copy(); AD = pd.DataFrame({"src": "ДОКУПІВЛЯ", "sym": AD.sym, "side": AD.side, "t_in": AD.t_add, "t_out": AD.t_out, "u": AD.u, "yr": pd.to_datetime(AD.t_add, unit="s").dt.year, "w2": 1.0})
+    pr(f"  P2 докупівель до надісланих СВІНГів: {len(AD)} (із {len(CA)}), ${AD.u.mean():+.2f} на докупівлю, {100*(AD.u > 0).mean():.0f}% у плюсі · по роках " + " ".join(f"{y}:{x.u.mean():+.1f}({len(x)})" for y, x in AD.groupby("yr")))
+    show("P2 + докупівля, коли натовп сильно проти", pd.concat([B0[cols + ["w2"]], AD[cols + ["w2"]]]))
+    show("P2 + P3", pd.concat([P3[cols + ["w2"]], AD[cols + ["w2"]]]))
+else:
+    pr("  P2: файлу докупівель ще немає (trade_crowd_lab не запускався)")
