@@ -131,9 +131,60 @@ def build(now: Optional[float] = None, fetch: Optional[Callable] = None) -> Opti
     if b["trend"] == "up": L.append("👉 Біткоїн у тренді вгору — більшість альтів зазвичай рухаються за ним")
     elif b["trend"] == "down": L.append("👉 Біткоїн у тренді вниз — більшість альтів зазвичай рухаються за ним")
     else: L.append("👉 Біткоїн без чіткого тренду — альти частіше ходять кожен сам по собі")
+    try:
+        L += _setup_lines(setups(fetch))
+    except Exception:  # noqa: BLE001
+        pass
     nw = _news_today(now)
     if nw: L += ["", "<b>Новини США сьогодні</b> (ринок рухається сильніше, напрям наперед невідомий):"] + nw
     ru = _rules_today(now)
     L += ["", "<b>Що сьогодні роблять наші правила</b>:"] + (ru or ["✅ Особливих обмежень немає — сигнали йдуть як зазвичай"])
     L += ["", "<i>Напрям на день ніхто не знає напевно: це стан ринку, а не прогноз і не сигнал. Угоди — лише за картками Офісу.</i>"]
     return "\n".join(L)
+
+
+def setups(fetch: Callable, symbols: Optional[List[str]] = None, near: float = 0.03) -> Dict[str, List[Dict[str, Any]]]:
+    """Сетапи наших перевірених денних стратегій, які ЗАРАЗ формуються (на вчорашньому закритті):
+    📦 ПРЯМОКУТНИК — монета в коробці (ті самі умови, що в office_td/boxes._box), до стелі ≤ near → закриття вище стелі дасть LONG;
+    🎣 ГЛИБОКИЙ ПРОКОЛ — ціна ближче 1,5 ATR до 60-денного дна → прокол нижче дна на 0,75 ATR і закриття вище дна дасть LONG."""
+    import numpy as np
+    from office_td import boxes as bx
+    from office_td.shadow_squeeze import _rows
+    if symbols is None:
+        from office_td.swing import SYMBOLS, COMMODITIES
+        symbols = [x for x in SYMBOLS if x not in COMMODITIES]
+    out: Dict[str, List[Dict[str, Any]]] = {"box": [], "deep": []}
+    for sym in symbols:
+        try:
+            d = _rows(fetch, sym, 300)
+            if d is None: continue
+            _, h, l, c = d; n = len(c); p = float(c[-1])
+            for L in bx.LS:
+                b = bx._box(h, l, c, n, L) if n > L else None
+                if b and 0 < b["top"] / p - 1 <= near:
+                    out["box"].append({"sym": sym, "p": p, "lvl": b["top"], "dist": b["top"] / p - 1, "L": L, "bot": b["bot"], "nt": b["nt"]}); break
+            if n >= 75:
+                tr = np.maximum(h[1:], c[:-1]) - np.minimum(l[1:], c[:-1]); atr = float(np.mean(tr[-14:])); lo = float(l[-60:].min())
+                if atr > 0 and lo < p <= lo + 1.5 * atr:
+                    out["deep"].append({"sym": sym, "p": p, "lvl": lo, "pierce": lo - 0.75 * atr, "dist": p / lo - 1})
+        except Exception:  # noqa: BLE001
+            continue
+    out["box"].sort(key=lambda x: x["dist"]); out["deep"].sort(key=lambda x: x["dist"])
+    return out
+
+
+def _setup_lines(st: Dict[str, List[Dict[str, Any]]]) -> List[str]:
+    L: List[str] = []
+    if st["box"]:
+        L += ["", "<b>📦 ПРЯМОКУТНИК формується</b> (денний графік; на історії пробій +$5,62 на угоду, 69 угод):"]
+        for x in st["box"][:5]:
+            nm = x["sym"].replace("USDT", "")
+            L.append(f"• {nm}: {x['L']} днів у коробці {_px(x['bot'])}–{_px(x['lvl'])}, стелю торкалась {x['nt']} рази; до стелі {_pc(x['dist'])[1:]}. "
+                     f"Денне закриття вище {_px(x['lvl'])} → сигнал LONG")
+    if st["deep"]:
+        L += ["", "<b>🎣 Біля 60-денного дна</b> (денний графік; глибокий прокол на історії +$3,12 на угоду, 53% у плюсі):"]
+        for x in st["deep"][:5]:
+            nm = x["sym"].replace("USDT", "")
+            L.append(f"• {nm}: дно {_px(x['lvl'])}, ціна {_px(x['p'])}. Якщо за добу провалиться нижче {_px(x['pierce'])} і закриється вище {_px(x['lvl'])} → сигнал LONG")
+    if L: L.append("<i>Це заготовки: сигнал буде лише тоді, коли Офіс надішле картку.</i>")
+    return L
