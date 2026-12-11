@@ -40,13 +40,13 @@ jobs:
           D=$PWD/docs/handoff/br-profitability
           cd $D/strategy_search
           python3 td_signals.py ../../../../candles "$TRAIN" /tmp/td_sig.csv | tail -2
-          cat all_lab.py duet_v45.py > _duet_run.py
-          python3 -u _duet_run.py $D/swmfe_trades.csv $D/data/bounce_feat_wide.csv.gz /tmp/td_sig.csv ../../../../candles | tee $D/duet45_out.txt
+          cat all_lab.py duet_v45.py duet_v46.py > _duet_run.py
+          python3 -u _duet_run.py $D/swmfe_trades.csv $D/data/bounce_feat_wide.csv.gz /tmp/td_sig.csv ../../../../candles | tee $D/duet46_out.txt
           rm -f _duet_run.py
       - name: Save
         shell: bash
         run: |
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
-          git add docs/handoff/br-profitability/duet45_out.txt
-          git commit -m "duetcalc v45: нові закономірності (автоматично)"
+          git add docs/handoff/br-profitability/duet46_out.txt
+          git commit -m "duetcalc v46: друге коло (автоматично)"
           for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
