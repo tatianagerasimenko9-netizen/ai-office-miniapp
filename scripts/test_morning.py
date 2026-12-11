@@ -11,7 +11,23 @@ def fx(sym, tf, n, closed_only=True):
     return [{"close": base * (1 + 0.002 * i), "high": base * (1 + 0.002 * i) * 1.01, "low": base * (1 + 0.002 * i) * 0.99} for i in range(n)]
 t = om.build(fetch=fx); print(t)
 assert "РАНКОВИЙ ОГЛЯД" in t and "BTC" in t and "ETH" in t and "тренд угору" in t
+assert "Від рівня до рівня" in t and "у 7 з 10 днів між" in t and "~50/50" in t
 assert "SHORT уже запізнілі" in t and "LONG по альтах не надсилаємо" in t and "не прогноз" in t
 assert om.build(fetch=lambda *a, **k: []) is None
 s = om.coin_state(fx("BTCUSDT", "1d", 260)); assert s["dn"] and s["trend"] == "up"
 print("OK morning")
+# --- сетапи ПРЯМОКУТНИК / ГЛИБОКИЙ ПРОКОЛ
+import numpy as np
+from datetime import datetime, timezone
+def mk_rows(c, h, l):
+    return [{"ts": datetime.fromtimestamp(1.7e9 + 86400 * i, timezone.utc).isoformat(), "close": float(c[i]), "high": float(h[i]), "low": float(l[i])} for i in range(len(c))]
+n = 200; cb = np.array([110 + 9.5 * np.sin(i / 6.0) for i in range(n)]); cb[-1] = 118.5
+cd = np.array([100 + 3 * np.sin(i / 5.0) for i in range(n)]); cd[-1] = cd[-61:-1].min() - 1.0 + 1.4   # трохи вище 60-денного дна
+R = {"AAUSDT": mk_rows(cb, cb + 0.6, cb - 0.6), "BBUSDT": mk_rows(cd, cd + 1.0, cd - 1.0)}
+fs = lambda sym, tf, k, closed_only=True: R.get(sym, [])[-k:]
+st = om.setups(fs, ["AAUSDT", "BBUSDT"])
+assert st["box"] and st["box"][0]["sym"] == "AAUSDT", st
+assert st["deep"] and st["deep"][0]["sym"] == "BBUSDT", st
+ln = "\n".join(om._setup_lines(st)); print(ln)
+assert "ПРЯМОКУТНИК формується" in ln and "Денне закриття вище" in ln and "Біля 60-денного дна" in ln
+print("OK setups")

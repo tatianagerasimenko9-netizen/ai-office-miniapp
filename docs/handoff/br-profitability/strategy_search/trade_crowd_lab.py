@@ -81,7 +81,7 @@ def sim(H, L, C, i0, i1, sd, e, sl, tp, risk=None):
     return sd * (C[i1 - 1] - e) / risk if i1 > i0 else 0.0
 
 
-rows = []; RNG = np.random.default_rng(7)
+rows = []; ADD = []; RNG = np.random.default_rng(7)
 for r in X.itertuples(index=False):
     k = K.get(r.sym); m = M.get(r.sym)
     if k is None or m is None: continue
@@ -114,7 +114,13 @@ for r in X.itertuples(index=False):
         jr = int(RNG.integers(i0, end)) if end > i0 else j; pr = C[jr]; ar = sd * (pr - sl)
         rR = sim(H, L, C, jr + 1, i1, sd, pr, sl, tp) if ar > 0 and sd * (tp - pr) > 0 else np.nan
         rows.append((r.strat, r.year, kind, 1, rest, rB, 0.5 * rB + 0.5 * rest, 0.5 * rB + 0.5 * be, rE, r.rp, add_risk / p if add_risk > 0 else np.nan, rR, ar / pr if ar > 0 else np.nan))
+        if kind == "проти" and r.strat == "СВІНГ" and rE == rE:                  # 11.12.2026: докупівлі для перерахунку на портфель $4000 (all_lab v43)
+            jx = i1 - 1
+            for q_ in range(j + 1, i1):
+                if ((L[q_] <= sl) if sd > 0 else (H[q_] >= sl)) or ((H[q_] >= tp) if sd > 0 else (L[q_] <= tp)): jx = q_; break
+            ADD.append((r.sym, sd, int(r.ts), int(t[j] + 3600), int(t[jx] + 3600), 10 * (rE - FEE / (add_risk / p))))
 D = pd.DataFrame(rows, columns=["strat", "year", "kind", "ev", "A", "B", "C", "D", "E", "rp", "rp2", "Rr", "rp3"])
+pd.DataFrame(ADD, columns=["sym", "side", "ts", "t_add", "t_out", "u"]).to_csv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "crowd_add.csv.gz"), index=False)
 for c in ("A", "B", "C", "D"): D["u" + c] = 10 * (D[c] - FEE / D.rp)
 D["uE"] = D.uA + 10 * (D.E - FEE / D.rp2); D["add"] = 10 * (D.E - FEE / D.rp2); D["addR"] = 10 * (D.Rr - FEE / D.rp3)
 print("\nВІДКРИТИЙ СВІНГ / ПРОБІЙ І НАТОВП. $ на угоду з подією при ризику $10, комісія 0,10%. Роки — лише з n ≥ 50.")
