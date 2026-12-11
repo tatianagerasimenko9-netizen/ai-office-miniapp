@@ -1835,3 +1835,75 @@ if os.path.exists(CP):
     show("P2 + P3", pd.concat([P3[cols + ["w2"]], AD[cols + ["w2"]]]))
 else:
     pr("  P2: файлу докупівель ще немає (trade_crowd_lab не запускався)")
+
+# ---------- v44 СЕСІЇ: свіп максимуму/мінімуму попередньої сесії і що далі (11.12.2026, власниця) — записано ДО запуску ----------
+# ГІПОТЕЗА / ЗОВНІШНЄ (ICT-сесії). Годинні свічки, UTC без літнього часу: АЗІЯ 00–07, ЛОНДОН 07–12, НЬЮ-ЙОРК 13–20.
+# Сценарії: A «Лондон зняв максимум Азії і о 12:00 закрився назад нижче нього» (маніпуляція вгору → ідея SHORT), дзеркально для мінімуму;
+#           B «Лондон зняв максимум Азії і втримався вище» (пробій); C «Лондон не зняв жодного боку»; D «Нью-Йорк зняв максимум/мінімум Лондона і о 16:00 повернувся».
+# Для A/D: вхід на закритті (12:00 / 16:00), стоп = за екстремумом свіпу + 0,1%; цілі: середина діапазону попередньої сесії, протилежний край, 1R, 2R.
+# Імовірність «дійшла до цілі раніше за стоп» до 24:00 UTC; частка, коли стоп вибиває; $ на угоду при ризику $10 і цілі «протилежний край».
+# Окремо BTC, ETH і альти разом; [2022–24 | 2025–26]. Для B/C — куди ходить ціна до кінця дня (у діапазонах Азії).
+pr("\n=== v44 СЕСІЇ ===")
+def sess_rows(a):
+    t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; hr = ((t // 3600) % 24).astype(int); dd = (t // 86400).astype(int); out = []
+    idx = pd.Series(np.arange(len(t))).groupby(dd).agg(list)
+    for d, ii in idx.items():
+        if len(ii) != 24: continue
+        ii = np.array(ii); H, L, C = h[ii], l[ii], c[ii]
+        AH, AL = H[0:7].max(), L[0:7].min(); LH, LL = H[7:12].max(), L[7:12].min(); c12 = C[11]; c16 = C[15]
+        if AH <= AL: continue
+        yr = pd.Timestamp(int(d) * 86400, unit="s").year
+        def run(k0, sd, e, sl, tgts):
+            res = {}; risk = abs(e - sl)
+            if risk <= 0 or risk / e > 0.05: return None
+            for nm, tp in tgts.items():
+                if sd * (tp - e) <= 0: res[nm] = "вже"; continue
+                r_ = "нічого"
+                for k in range(k0, 24):
+                    if (H[k] >= sl) if sd < 0 else (L[k] <= sl): r_ = "стоп"; break
+                    if (L[k] <= tp) if sd < 0 else (H[k] >= tp): r_ = "ціль"; break
+                res[nm] = r_
+            tp = tgts["протилежний край"]; u = None
+            if sd * (tp - e) > 0:
+                R = None
+                for k in range(k0, 24):
+                    if (H[k] >= sl) if sd < 0 else (L[k] <= sl): R = -1.0; how = "sl"; break
+                    if (L[k] <= tp) if sd < 0 else (H[k] >= tp): R = sd * (tp - e) / risk; how = "tp"; break
+                if R is None: R = sd * (C[23] - e) / risk; how = "time"
+                u = 10 * (R - cost(how, risk / e))
+            return res, u, risk / e
+        m = (AH + AL) / 2
+        if LH > AH and c12 < AH and not LL < AL:
+            x = run(12, -1, c12, LH * 1.001, {"середина Азії": m, "протилежний край": AL, "1R": c12 - (LH * 1.001 - c12), "2R": c12 - 2 * (LH * 1.001 - c12)})
+            if x: out.append(dict(yr=yr, sc="A Лондон зняв МАКСИМУМ Азії і повернувся → SHORT", res=x[0], u=x[1], rp=x[2]))
+        if LL < AL and c12 > AL and not LH > AH:
+            x = run(12, 1, c12, LL * 0.999, {"середина Азії": m, "протилежний край": AH, "1R": c12 + (c12 - LL * 0.999), "2R": c12 + 2 * (c12 - LL * 0.999)})
+            if x: out.append(dict(yr=yr, sc="A Лондон зняв МІНІМУМ Азії і повернувся → LONG", res=x[0], u=x[1], rp=x[2]))
+        if LH > AH and c12 > AH: out.append(dict(yr=yr, sc="B Лондон пробив максимум Азії і втримався", up=(H[12:].max() - c12) / (AH - AL), dn=(c12 - L[12:].min()) / (AH - AL), back=bool(L[12:].min() < AH), cont=bool(H[12:].max() > LH)))
+        if LL < AL and c12 < AL: out.append(dict(yr=yr, sc="B Лондон пробив мінімум Азії і втримався", up=(H[12:].max() - c12) / (AH - AL), dn=(c12 - L[12:].min()) / (AH - AL), back=bool(H[12:].max() > AL), cont=bool(L[12:].min() < LL)))
+        if LH <= AH and LL >= AL: out.append(dict(yr=yr, sc="C Лондон усередині Азії", hitH=bool(H[12:].max() > AH), hitL=bool(L[12:].min() < AL)))
+        NH, NL = H[13:16].max(), L[13:16].min(); m2 = (LH + LL) / 2
+        if NH > LH and c16 < LH and LH > LL:
+            x = run(16, -1, c16, NH * 1.001, {"середина Азії": m2, "протилежний край": LL, "1R": c16 - (NH * 1.001 - c16), "2R": c16 - 2 * (NH * 1.001 - c16)})
+            if x: out.append(dict(yr=yr, sc="D Нью-Йорк зняв МАКСИМУМ Лондона і повернувся → SHORT", res=x[0], u=x[1], rp=x[2]))
+        if NL < LL and c16 > LL and LH > LL:
+            x = run(16, 1, c16, NL * 0.999, {"середина Азії": m2, "протилежний край": LH, "1R": c16 + (c16 - NL * 0.999), "2R": c16 + 2 * (c16 - NL * 0.999)})
+            if x: out.append(dict(yr=yr, sc="D Нью-Йорк зняв МІНІМУМ Лондона і повернувся → LONG", res=x[0], u=x[1], rp=x[2]))
+    return out
+SS = []
+for s, a in H1.items():
+    grp = "BTC" if s == "BTCUSDT" else ("ETH" if s == "ETHUSDT" else "альти")
+    for r in sess_rows(a): r["grp"] = grp; SS.append(r)
+SS = pd.DataFrame(SS); SS = SS[SS.yr >= 2022]
+for (grp, sc), g in SS.groupby(["grp", "sc"]):
+    E_, L_ = g[g.yr <= 2024], g[g.yr >= 2025]; nd = len(g)
+    if sc.startswith(("A", "D")):
+        def pr_(x, nm): v = [r[nm] for r in x.res]; n = sum(1 for q in v if q != "вже"); return (100 * sum(1 for q in v if q == "ціль") / n) if n else float("nan")
+        def ps_(x): v = [r["протилежний край"] for r in x.res]; return 100 * sum(1 for q in v if q == "стоп") / max(1, len(v))
+        tg = " · ".join(f"{nm}: {pr_(g, nm):.0f}% [{pr_(E_, nm):.0f}|{pr_(L_, nm):.0f}]" for nm in ("середина Азії", "протилежний край", "1R", "2R"))
+        uu = g.u.dropna()
+        pr(f"  {grp} · {sc}: {nd} днів ({nd / max(1, g.yr.nunique()) :.0f}/рік) · стоп {100 * g.rp.median():.2f}% · до цілі раніше за стоп — {tg} · стоп вибиває до кінця дня {ps_(g):.0f}% · угода до протилежного краю ${uu.mean():+.2f} [{E_.u.dropna().mean():+.2f}|{L_.u.dropna().mean():+.2f}]")
+    elif sc.startswith("B"):
+        pr(f"  {grp} · {sc}: {nd} днів · повернувся назад у діапазон Азії {100 * g.back.mean():.0f}% [{100 * E_.back.mean():.0f}|{100 * L_.back.mean():.0f}] · пішов далі за максимум/мінімум Лондона {100 * g.cont.mean():.0f}% [{100 * E_.cont.mean():.0f}|{100 * L_.cont.mean():.0f}] · медіана ходу вгору {g.up.median():.2f} / вниз {g.dn.median():.2f} діапазону Азії")
+    else:
+        pr(f"  {grp} · {sc}: {nd} днів · потім зняли максимум Азії {100 * g.hitH.mean():.0f}% [{100 * E_.hitH.mean():.0f}|{100 * L_.hitH.mean():.0f}] · мінімум {100 * g.hitL.mean():.0f}% [{100 * E_.hitL.mean():.0f}|{100 * L_.hitL.mean():.0f}]")
