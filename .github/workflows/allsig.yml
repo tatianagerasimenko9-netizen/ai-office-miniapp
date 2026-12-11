@@ -34,9 +34,6 @@ jobs:
           pattern: life-*
           run-id: 46260536859
           github-token: ${{ github.token }}
-      - name: News dates
-        shell: bash
-        run: python3 scripts/news_dates.py docs/handoff/br-profitability/data/us_news_dates.csv || true
       - name: Run
         shell: bash
         run: |
@@ -95,3 +92,4 @@ jobs:
 # v42 день
 # v43
 # v43b докупівлі
+# v43c без кроку дат новин
