@@ -1959,3 +1959,68 @@ for (grp, sc, sd), g in G2.groupby(["grp", "sc", "sd"]):
         pt = lambda y, r_: 100 * (y.res == r_).mean()
         ok = "✅ РОБОЧИЙ" if row["mean"] > 0 and te.u.mean() > 0 else "❌"
         pr(f"  {nm} · #{rank + 1} стоп {sk} · тейк {tk} · {hk}: 2022–24 ${row['mean']:+.2f} ({int(row['size'])}) → 2025–26 ${te.u.mean():+.2f} ({len(te)}) {ok} · тейк {pt(x, 'тейк'):.0f}% / стоп {pt(x, 'стоп'):.0f}% / за часом {pt(x, 'час'):.0f}%")
+
+# ---------- v46 СЕСІЇ + КОНТЕКСТ СТАРШОГО ТАЙМФРЕЙМУ (11.12.2026, власниця: «від старшого таймфрейму, рівні попередніх днів, новини») — записано ДО запуску ----------
+# Ті самі сценарії A/D. Налаштування (фіксовані, ДО запуску): стоп за точкою свіпу на 0,25 або 0,5 діапазону попередньої сесії; тейк — середина, протилежний край або 1,5R; до 24 год.
+# Умови (лише з минулого): K1 денний тренд BTC монети (MA50/MA200) і чи свіп У БІК тренду; K2 свіп заодно зняв максимум/мінімум попереднього дня; K3 свіп зняв 20-денний максимум/мінімум;
+# K4 ціна в 20-денному діапазоні (дно/середина/стеля); K5 учорашній день (сильний рух > 1 ATR / звичайний); K6 рішення ФРС ±24 год; K7 день тижня.
+# Вибір: умова + налаштування з $ > 0 у 2022–24 (n ≥ 60) → перевірка 2025–26. Показуємо лише «в плюсі в обох періодах», відсортовано за 2025–26.
+pr("\n=== v46 СЕСІЇ + КОНТЕКСТ ===")
+fomc_ts = NW[NW.kind == "FOMC"].ts_utc.to_numpy(int) if len(NW) else np.array([], int)
+def sess_ctx(a):
+    t, h, l, c = a[:, 0], a[:, 1], a[:, 2], a[:, 3]; dd = (t // 86400).astype(int); out = []
+    idx = pd.Series(np.arange(len(t))).groupby(dd).agg(list)
+    D = pd.DataFrame({"d": dd, "h": h, "l": l, "c": c}).groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+    m50, m200 = D.c.rolling(50).mean().shift(1), D.c.rolling(200).mean().shift(1); pc = D.c.shift(1)
+    tr = (np.maximum(D.h, D.c.shift(1)) - np.minimum(D.l, D.c.shift(1))).rolling(14).mean().shift(1)
+    pdh, pdl = D.h.shift(1), D.l.shift(1); h20, l20 = D.h.shift(1).rolling(20).max(), D.l.shift(1).rolling(20).min()
+    ymv = (D.c.shift(1) - D.c.shift(2)) / tr
+    for d, ii in idx.items():
+        if len(ii) != 24 or d not in D.index or not np.isfinite(m200.get(d, np.nan)): continue
+        nxt = idx.get(d + 1); jj = np.r_[ii, np.array(nxt)] if nxt is not None and len(nxt) == 24 else np.array(ii)
+        H, L, C = h[jj], l[jj], c[jj]; yr = pd.Timestamp(int(d) * 86400, unit="s").year
+        AH, AL = H[0:7].max(), L[0:7].min(); LH, LL = H[7:12].max(), L[7:12].min(); NH, NL = H[13:16].max(), L[13:16].min()
+        p0 = pc[d]; trend = 1 if (p0 > m50[d] > m200[d]) else (-1 if (p0 < m50[d] < m200[d]) else 0)
+        pos = (p0 - l20[d]) / (h20[d] - l20[d]) if h20[d] > l20[d] else np.nan
+        ctx = {"K1": ("тренд угору" if trend > 0 else ("тренд униз" if trend < 0 else "без тренду")), "K4": ("біля дна 20 дн" if pos < 0.2 else ("біля стелі 20 дн" if pos > 0.8 else "посередині 20 дн")),
+               "K5": ("учора сильний рух" if abs(ymv[d]) > 1 else "учора звичайно"), "K6": ("ФРС ±24 год" if len(fomc_ts) and (np.abs(fomc_ts - (d * 86400 + 43200)) <= 86400).any() else "без ФРС"),
+               "K7": ("пн", "вт", "ср", "чт", "пт", "сб", "нд")[pd.Timestamp(int(d) * 86400, unit="s").dayofweek]}
+        cases = []
+        if AH > AL:
+            if LH > AH and C[11] < AH and not LL < AL: cases.append(("A", -1, 12, C[11], LH, AH, AL))
+            if LL < AL and C[11] > AL and not LH > AH: cases.append(("A", 1, 12, C[11], LL, AH, AL))
+        if LH > LL:
+            if NH > LH and C[15] < LH: cases.append(("D", -1, 16, C[15], NH, LH, LL))
+            if NL < LL and C[15] > LL: cases.append(("D", 1, 16, C[15], NL, LH, LL))
+        for sc, sd, k0, e, ext, top, bot in cases:
+            cx = dict(ctx); cx["K1s"] = "свіп У БІК тренду" if trend == sd else ("свіп ПРОТИ тренду" if trend == -sd else "без тренду")
+            cx["K2"] = "зняв і рівень попер. дня" if ((ext < pdl[d]) if sd > 0 else (ext > pdh[d])) else "рівень дня не знято"
+            cx["K3"] = "зняв і 20-денний край" if ((ext < l20[d]) if sd > 0 else (ext > h20[d])) else "20-денний край не знято"
+            rng = top - bot; mid = (top + bot) / 2
+            for sk, pad in (("0,25", 0.25 * rng), ("0,5", 0.5 * rng)):
+                sl = ext - sd * pad; R = sd * (e - sl)
+                if R <= 0 or R / e > 0.08: continue
+                for tk, tp in (("середина", mid), ("протилежний край", bot if sd < 0 else top), ("1,5R", e + sd * 1.5 * R)):
+                    if sd * (tp - e) <= 0: continue
+                    end = min(len(C), k0 + 24); x = None; res = "час"
+                    for k in range(k0, end):
+                        if (L[k] <= sl) if sd > 0 else (H[k] >= sl): x = -1.0; how = "sl"; res = "стоп"; break
+                        if (H[k] >= tp) if sd > 0 else (L[k] <= tp): x = sd * (tp - e) / R; how = "tp"; res = "тейк"; break
+                    if x is None: x = sd * (C[end - 1] - e) / R; how = "time"
+                    out.append(dict(sc=sc, sd=sd, sk=sk, tk=tk, yr=yr, res=res, u=10 * (x - cost(how, R / e)), **cx))
+    return out
+G3 = []
+for s, a in H1.items():
+    grp = "BTC" if s == "BTCUSDT" else ("ETH" if s == "ETHUSDT" else "альти")
+    for r in sess_ctx(a): r["grp"] = grp; G3.append(r)
+G3 = pd.DataFrame(G3); G3 = G3[G3.yr >= 2022]; found = []
+for (grp, sc, sd, sk, tk), g in G3.groupby(["grp", "sc", "sd", "sk", "tk"]):
+    for K in ("K1", "K1s", "K2", "K3", "K4", "K5", "K6", "K7"):
+        for v, x in g.groupby(K):
+            E_, L_ = x[x.yr <= 2024], x[x.yr >= 2025]
+            if len(E_) < 60 or len(L_) < 25: continue
+            if E_.u.mean() > 0 and L_.u.mean() > 0:
+                found.append((L_.u.mean(), f"{grp} · {'A Лондон зняв край Азії' if sc == 'A' else 'D Нью-Йорк зняв край Лондона'} → {'LONG' if sd > 0 else 'SHORT'} · стоп +{sk} діап. · тейк {tk} · умова «{v}»: "
+                                           f"2022–24 ${E_.u.mean():+.2f} ({len(E_)}) | 2025–26 ${L_.u.mean():+.2f} ({len(L_)}) · тейк {100 * (x.res == 'тейк').mean():.0f}% стоп {100 * (x.res == 'стоп').mean():.0f}%"))
+pr(f"  комбінацій перевірено: {G3.groupby(['grp', 'sc', 'sd', 'sk', 'tk']).ngroups * 8} (група × сценарій × налаштування × умова); у плюсі в ОБОХ періодах: {len(found)}")
+for _, s_ in sorted(found, reverse=True)[:40]: pr("  ✅ " + s_)
