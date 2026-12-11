@@ -7378,7 +7378,16 @@ EV позитивне: {prob.get('ev_positive', '')}
 
                 if h == mh and mi == mm and last_morning_date != today:
                     last_morning_date = today
-                    print("[relay] auto morning briefing silent")
+                    try:                                                          # ☀️ ранковий огляд BTC/ETH/альтів (прохання власниці 11.12.2026)
+                        import office_morning as _om
+                        _txt = await asyncio.to_thread(_om.build) if _om.enabled() else None
+                        if _txt:
+                            _mid = await send_office(_txt, stream="general", intent="MORNING_BRIEF", event_type=EVENT_TRADE_UPDATE, skip_gate=True, parse_mode="HTML")
+                            print(f"[relay] morning brief sent id={_mid}")
+                        else:
+                            print("[relay] morning brief: немає даних або вимкнено")
+                    except Exception as _exc:  # noqa: BLE001
+                        print(f"[relay][WARN] morning brief failed: {type(_exc).__name__}: {_exc}")
 
                 if h == eh and mi == em and last_evening_date != today:
                     async def sender_e(msg: str) -> None:
