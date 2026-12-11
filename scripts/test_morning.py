@@ -11,6 +11,7 @@ def fx(sym, tf, n, closed_only=True):
     return [{"close": base * (1 + 0.002 * i), "high": base * (1 + 0.002 * i) * 1.01, "low": base * (1 + 0.002 * i) * 0.99} for i in range(n)]
 t = om.build(fetch=fx); print(t)
 assert "РАНКОВИЙ ОГЛЯД" in t and "BTC" in t and "ETH" in t and "тренд угору" in t
+assert "Від рівня до рівня" in t and "у 7 з 10 днів між" in t and "~50/50" in t
 assert "SHORT уже запізнілі" in t and "LONG по альтах не надсилаємо" in t and "не прогноз" in t
 assert om.build(fetch=lambda *a, **k: []) is None
 s = om.coin_state(fx("BTCUSDT", "1d", 260)); assert s["dn"] and s["trend"] == "up"

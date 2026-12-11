@@ -117,6 +117,16 @@ def build(now: Optional[float] = None, fetch: Optional[Callable] = None) -> Opti
     b = coin_state(fetch("BTCUSDT", "1d", 260, closed_only=True)); e = coin_state(fetch("ETHUSDT", "1d", 260, closed_only=True))
     if not b: return None
     L = ["☀️ <b>РАНКОВИЙ ОГЛЯД ОФІСУ</b>", ""] + _coin_block("₿ BTC", b)
+    rng: List[str] = []
+    for nm_, sym_, st_ in (("BTC", "BTCUSDT", b), ("ETH", "ETHUSDT", e)):
+        if not st_: continue
+        try:
+            rows_ = fetch(sym_, "1d", 30, closed_only=True); h1 = fetch(sym_, "1h", 3, closed_only=True)
+            p_now = float(h1[-1]["close"]) if isinstance(h1, list) and h1 else st_["p"]
+            rng += day_range(nm_, st_, p_now, rows_)
+        except Exception:  # noqa: BLE001
+            pass
+    wd = time.gmtime(now).tm_wday
     if e:
         L += [""] + _coin_block("Ξ ETH", e)
         eb = e["d7"] - b["d7"]
@@ -131,6 +141,10 @@ def build(now: Optional[float] = None, fetch: Optional[Callable] = None) -> Opti
     if b["trend"] == "up": L.append("👉 Біткоїн у тренді вгору — більшість альтів зазвичай рухаються за ним")
     elif b["trend"] == "down": L.append("👉 Біткоїн у тренді вниз — більшість альтів зазвичай рухаються за ним")
     else: L.append("👉 Біткоїн без чіткого тренду — альти частіше ходять кожен сам по собі")
+    if rng:
+        L += ["", "<b>📏 Від рівня до рівня на сьогодні</b> (на історії 2022–26, однаково і в 2025–26):"] + rng
+        L.append("🎲 Напрям на день на історії ~50/50 — рівні показують межі, а не куди піде." + (" Субота: біткоїн частіше закривається вище (56%)." if wd == 5 else "")
+                 + (" Ефір після сильного дня вгору частіше відкочується (57% днів униз)." if e and e["closes"][-1] / e["closes"][-2] - 1 > 0.5 * 0.065 else ""))
     try:
         L += _setup_lines(setups(fetch))
     except Exception:  # noqa: BLE001
@@ -187,4 +201,28 @@ def _setup_lines(st: Dict[str, List[Dict[str, Any]]]) -> List[str]:
             nm = x["sym"].replace("USDT", "")
             L.append(f"• {nm}: дно {_px(x['lvl'])}, ціна {_px(x['p'])}. Якщо за добу провалиться нижче {_px(x['pierce'])} і закриється вище {_px(x['lvl'])} → сигнал LONG")
     if L: L.append("<i>Це заготовки: сигнал буде лише тоді, коли Офіс надішле картку.</i>")
+    return L
+
+
+def _touch_p(d_atr: float, far20: bool = False) -> str:
+    """Імовірність торкнутись рівня за день за відстанню в ATR (all_lab v42, BTC і ETH 2022–26, стабільно в 2025–26)."""
+    if d_atr <= 0.5: return "~6 з 10"
+    if d_atr <= 1.0: return "~1 з 4"
+    return "~1 з 50" if far20 else "~1 з 15"
+
+
+def day_range(name: str, s: Dict[str, Any], p_now: float, rows: List[Dict[str, Any]]) -> List[str]:
+    """Діапазон дня від 08:00 (all_lab v42): типовий хід у кожен бік 0,36 ATR(14 днів); у 7 з 10 днів не більше 0,6 ATR; у 9 з 10 — 1,1 ATR.
+    Напрям на день на історії ~50/50 (окремі стани — нижче)."""
+    h = [float(x["high"]) for x in rows]; l = [float(x["low"]) for x in rows]; c = [float(x["close"]) for x in rows]
+    tr = [max(h[i], c[i - 1]) - min(l[i], c[i - 1]) for i in range(len(c) - 14, len(c))]; atr = sum(tr) / 14
+    if atr <= 0: return []
+    L = [f"📏 <b>{name} сьогодні</b> (від {_px(p_now)}): у 7 з 10 днів між {_px(p_now - 0.6 * atr)} і {_px(p_now + 0.6 * atr)}; "
+         f"у 9 з 10 — між {_px(p_now - 1.1 * atr)} і {_px(p_now + 1.1 * atr)}. Звичайний хід у кожен бік ≈ {_px(0.36 * atr)}."]
+    seen = set()
+    for nm, lv, far in (("учорашній максимум", h[-1], False), ("учорашній мінімум", l[-1], False), ("20-денний максимум", max(h[-20:]), True), ("20-денний мінімум", min(l[-20:]), True)):
+        if lv in seen: continue
+        seen.add(lv); d = abs(lv - p_now) / atr
+        if (("максимум" in nm) and lv > p_now) or (("мінімум" in nm) and lv < p_now):
+            L.append(f"   • {nm} {_px(lv)} — торкнеться {_touch_p(d, far)}")
     return L
