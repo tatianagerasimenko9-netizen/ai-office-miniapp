@@ -1828,7 +1828,7 @@ CP = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "data", "crowd_
 if os.path.exists(CP):
     CA = pd.read_csv(CP); sw = B0[B0.src == "СВІНГ"]; keys = {(s, int(sd)): [] for s, sd in zip(sw.sym, sw.side)}
     for s, sd, t in zip(sw.sym, sw.side, sw.t_in): keys[(s, int(sd))].append(int(t))
-    ok = [any(abs(t0 - x) <= 3600 for x in keys.get((s, int(sd)), [])) for s, sd, t0 in zip(CA.sym, CA.side, CA.ts)]
+    ok = [any(abs(t0 + 14400 - x) <= 3600 for x in keys.get((s, int(sd)), [])) for s, sd, t0 in zip(CA.sym, CA.side, CA.ts)]   # ts у crowd_add = відкриття бару сигналу, t_in = його закриття
     AD = CA[np.array(ok)].copy(); AD = pd.DataFrame({"src": "ДОКУПІВЛЯ", "sym": AD.sym, "side": AD.side, "t_in": AD.t_add, "t_out": AD.t_out, "u": AD.u, "yr": pd.to_datetime(AD.t_add, unit="s").dt.year, "w2": 1.0})
     pr(f"  P2 докупівель до надісланих СВІНГів: {len(AD)} (із {len(CA)}), ${AD.u.mean():+.2f} на докупівлю, {100*(AD.u > 0).mean():.0f}% у плюсі · по роках " + " ".join(f"{y}:{x.u.mean():+.1f}({len(x)})" for y, x in AD.groupby("yr")))
     show("P2 + докупівля, коли натовп сильно проти", pd.concat([B0[cols + ["w2"]], AD[cols + ["w2"]]]))
