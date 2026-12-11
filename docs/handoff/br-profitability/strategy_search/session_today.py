@@ -5,11 +5,18 @@ import json, sys, time, urllib.request
 OUT = sys.argv[1]; STOP = float(sys.argv[2]) if len(sys.argv) > 2 else 0.25; TGT = sys.argv[3] if len(sys.argv) > 3 else "mid"
 
 
+SRC = {}
+
+
 def kl(sym, tf, n):
-    u = f"https://fapi.binance.com/fapi/v1/klines?symbol={sym}&interval={tf}&limit={n}"
-    for k in range(4):
-        try: return [(int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in json.loads(urllib.request.urlopen(u, timeout=30).read())]
-        except Exception: time.sleep(3 * (k + 1))
+    """Ф'ючерси Binance; якщо недоступні (сервери GitHub у США) — спот із дзеркала ринкових даних Binance (data-api.binance.vision)."""
+    for src, base in (("ф'ючерси", "https://fapi.binance.com/fapi/v1/klines"), ("спот", "https://data-api.binance.vision/api/v3/klines")):
+        u = f"{base}?symbol={sym}&interval={tf}&limit={n}"
+        for k in range(2):
+            try:
+                r = [(int(x[0]) // 1000, float(x[1]), float(x[2]), float(x[3]), float(x[4])) for x in json.loads(urllib.request.urlopen(u, timeout=30).read())]
+                if r: SRC[sym] = src; return r
+            except Exception: time.sleep(2)
     return []
 
 
@@ -24,7 +31,7 @@ for sym in ("BTCUSDT", "ETHUSDT"):
     tr = [max(dd[i][2], dd[i - 1][4]) - min(dd[i][3], dd[i - 1][4]) for i in range(len(dd) - 14, len(dd))]; atr = sum(tr) / 14
     hr = {int(r[0] % 86400 // 3600): r for r in h1}
     A = [hr[k] for k in range(0, 7) if k in hr]; Lo = [hr[k] for k in range(7, 12) if k in hr]; NY = [hr[k] for k in range(13, 16) if k in hr]
-    L.append(f"=== {sym} · ціна зараз {h1[-1][4]:.2f} · {trend} · учора max {pdh:.2f} / min {pdl:.2f} · 20 дн max {h20:.2f} / min {l20:.2f} · у 20-денному діапазоні {100 * pos:.0f}% · ATR(14д) {atr:.2f}")
+    L.append(f"=== {sym} ({SRC.get(sym)}) · ціна зараз {h1[-1][4]:.2f} · {trend} · учора max {pdh:.2f} / min {pdl:.2f} · 20 дн max {h20:.2f} / min {l20:.2f} · у 20-денному діапазоні {100 * pos:.0f}% · ATR(14д) {atr:.2f}")
     if len(A) == 7:
         AH, AL = max(r[2] for r in A), min(r[3] for r in A); L.append(f"Азія 00–07 UTC: {AL:.2f} – {AH:.2f} (середина {(AH + AL) / 2:.2f})")
         if len(Lo) == 5:

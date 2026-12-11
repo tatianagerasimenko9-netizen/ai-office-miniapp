@@ -28,3 +28,4 @@ jobs:
           git commit -m "sesstoday (автоматично)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep 10; done
 # params: stop 0.25 діапазону Лондона, тейк середина (уточнюється після v45/v46)
+# run2
