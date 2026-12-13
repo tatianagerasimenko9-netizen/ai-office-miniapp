@@ -2046,3 +2046,72 @@ for s0, s1 in starts:
     dd_ = pd.Timestamp(s0 * 86400, unit="s").strftime("%d.%m.%Y")
     pr(f"  обвал з {dd_} (BTC −{-100 * c20s.get(s0, 0):.0f}% за 20 днів; падіння тривало {s1 - s0 + 1} дн.): 1-й тиждень {w1:.1f}/день, 2-й {w2:.1f}/день · "
        f"потік повернувся через {('%d днів' % (back - s0)) if back else 'не повернувся в межах даних'} · у тиші {len(qt)} угод ${qt.u.sum():+.0f} · 30 днів після повернення {len(af)} угод ${af.u.sum():+.0f}")
+
+# ---------- v50 ТИЖНЕВА КАРТА МОНЕТ (TSM) РАЗОМ З НАШИМ НАБОРОМ (13.12.2026, власниця: «шукай інші варіанти угод») — записано ДО запуску ----------
+# Ідея — ЗОВНІШНЄ (часовий імпульс, журнал X/Y; тихий запис з 23.11, наживо 2 тижні +$30, +$697). Правило як у тихому записі: щопонеділка 00:00 UTC
+# кожна монета за знаком власної зміни за 30 днів (LONG якщо росла, SHORT якщо впала), ваги ∝ 1/мінливість 30 днів, тримати 7 днів, без стопів.
+# Тут: монети лабораторії (СВІНГ-монети + BTC), капітал $4 000, «валова позиція» G = частка рахунку (0,25 / 0,5 / 1). Витрати 0,15% від обороту
+# (комісія + проковзування). Фандинг НЕ враховано (ГІПОТЕЗА; ≈ ±0,03%/добу від позиції). Простий для рук варіант: лише N найсильніших (|зміна 30 дн|/мінливість),
+# N = 5 / 10. Режим: лише коли BTC за 20 днів ≤ −10% (коли наш набір мовчить). Вибір на 2022–24, перевірка 2025–26. Рахуємо $ на рахунок $4 000:
+# прибуток, найгірше падіння, найгірший місяць, по роках — окремо і разом з набором B0 (як у боті зараз).
+pr("\n=== v50 ТИЖНЕВА КАРТА МОНЕТ ===")
+try:
+    DC = pd.DataFrame({s: pd.Series(a_[:, 3], index=(a_[:, 0] // 86400).astype(int)).groupby(level=0).last() for s, a_ in H1.items()}).sort_index()
+    DC = DC[DC.index >= int(pd.Timestamp("2022-01-01").timestamp() // 86400)]
+    RT = DC.pct_change(fill_method=None); VO = RT.rolling(30, min_periods=20).std(); M30 = DC / DC.shift(30) - 1
+    bc20 = (BDD.c / BDD.c.shift(20) - 1)
+    def tsm(G, N=None, regime=None, side=None):
+        pnl = pd.Series(0.0, index=DC.index); w_old = pd.Series(0.0, index=DC.columns); npos = []
+        days = [d for d in DC.index if (d + 3) % 7 == 0]                     # 1970-01-01 четвер → (d+3)%7==0 — понеділок
+        for k, d in enumerate(days):
+            sig = np.sign(M30.loc[d - 1]) if d - 1 in M30.index else None
+            vol = VO.loc[d - 1] if d - 1 in VO.index else None
+            w = pd.Series(0.0, index=DC.columns)
+            ok = sig is not None and (regime is None or bc20.get(d - 1, 0) <= regime)
+            if ok:
+                sc = (M30.loc[d - 1].abs() / vol).replace([np.inf, -np.inf], np.nan)
+                m = sig.notna() & vol.notna() & (vol > 0) & sc.notna() & (sig != 0)
+                if side is not None: m &= (sig == side)
+                cand = sc[m]
+                if N: cand = cand.sort_values(ascending=False).iloc[:N]
+                if len(cand):
+                    raw = sig[cand.index] / vol[cand.index]; w[cand.index] = raw / raw.abs().sum() * G
+            npos.append(int((w != 0).sum()))
+            cost_ = (w - w_old).abs().sum() * 4000 * 0.0015; w_old = w
+            d_end = days[k + 1] if k + 1 < len(days) else DC.index[-1] + 1
+            for t in range(d, d_end):
+                if t in RT.index:
+                    r = RT.loc[t].fillna(0.0); pnl[t] += float((w * r).sum()) * 4000
+            if d in pnl.index: pnl[d] -= cost_
+            # ваги «пливуть» за ціною — спрощено: тримаємо постійні ваги тиждень (ГІПОТЕЗА)
+        return pnl, (np.mean([x for x in npos if x]) if any(npos) else 0)
+    def dstat(p, lo=None, hi=None):
+        p = p.copy()
+        if lo is not None: p = p[p.index >= lo]
+        if hi is not None: p = p[p.index <= hi]
+        eq = 4000 + p.cumsum(); pk = np.maximum.accumulate(np.r_[4000, eq.to_numpy()])[1:]; dd = (eq.to_numpy() - pk).min()
+        mo = p.groupby(pd.to_datetime(p.index * 86400, unit="s").to_period("M")).sum()
+        yr = p.groupby(pd.to_datetime(p.index * 86400, unit="s").year).sum()
+        return f"${p.sum():+,.0f} · падіння ${dd:,.0f} · найгірший місяць ${mo.min():+,.0f} · мінусових місяців {100 * (mo < 0).mean():.0f}% · " + " ".join(f"{y}:{v:+,.0f}" for y, v in yr.items())
+    bset = B0.groupby((B0.t_out // 86400).astype(int)).u.sum()
+    lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400)
+    pr(f"  наш набір B0 (як у боті), {pd.Timestamp(lo_b * 86400, unit='s'):%d.%m.%Y}–{pd.Timestamp(hi_b * 86400, unit='s'):%d.%m.%Y}: {dstat(bset.reindex(range(lo_b, hi_b + 1), fill_value=0.0))}")
+    res = {}
+    for nm_, kw in (("усі монети G=1", dict(G=1.0)), ("усі монети G=0,5", dict(G=0.5)), ("топ-10 G=0,5", dict(G=0.5, N=10)), ("топ-5 G=0,5", dict(G=0.5, N=5)),
+                    ("топ-5 G=0,25", dict(G=0.25, N=5)), ("лише SHORT топ-5 G=0,5", dict(G=0.5, N=5, side=-1)), ("лише LONG топ-5 G=0,5", dict(G=0.5, N=5, side=1)),
+                    ("лише коли BTC 20д ≤ −10%, усі G=1", dict(G=1.0, regime=-0.10)), ("лише коли BTC 20д ≤ −10%, топ-5 G=0,5", dict(G=0.5, N=5, regime=-0.10))):
+        p, npz = tsm(**kw); res[nm_] = p
+        e1 = p[p.index < int(pd.Timestamp("2025-01-01").timestamp() // 86400)]; e2 = p[p.index >= int(pd.Timestamp("2025-01-01").timestamp() // 86400)]
+        pr(f"  TSM {nm_} (у середньому {npz:.0f} монет): 2022–26 {dstat(p)}")
+        pr(f"      2022–24 ${e1.sum():+,.0f} | 2025–26 ${e2.sum():+,.0f}")
+        both = bset.reindex(range(lo_b, hi_b + 1), fill_value=0.0) + p.reindex(range(lo_b, hi_b + 1), fill_value=0.0)
+        pr(f"      РАЗОМ з набором: {dstat(both)}")
+    p = res["усі монети G=1"]; bs = bset.reindex(p.index, fill_value=0.0)
+    wk = lambda s_: s_.groupby(s_.index // 7).sum()
+    pr(f"  кореляція тижнів TSM і набору: {wk(p).corr(wk(bs)):+.2f}")
+    pr(f"  тижні, коли набір у мінусі (< −$50): TSM у середньому ${wk(p)[wk(bs) < -50].mean():+.0f} ({(wk(bs) < -50).sum()} тижнів)")
+    for nm_ in ("усі монети G=1", "топ-5 G=0,5"):
+        q_ = res[nm_]; q_ = q_[bc20.reindex(q_.index).fillna(0).to_numpy() <= -0.15]
+        pr(f"  {nm_}: дні, коли BTC за 20 днів ≤ −15%: ${q_.sum():+,.0f} за {len(q_)} днів")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v50:", exc); traceback.print_exc()
