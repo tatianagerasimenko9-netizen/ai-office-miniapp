@@ -462,13 +462,22 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     except Exception:  # noqa: BLE001
         pass
     try:
-        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1 ORDER BY created_ts DESC", ())   # ІНТРАДЕЙ «натовп дуже за нас» — не надіслано (журнал CS)
+        rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts, hyp_json FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1 ORDER BY created_ts DESC", ())   # ІНТРАДЕЙ не надіслано — окремо за причиною (13.12.2026: раніше всі лежали під «натовп дуже за нас»)
         if rs:
             tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
             tdx = {sid_: (ts_, lv_) for sid_, lv_, ts_ in _fetchall(db, "SELECT sig_id, level, touched_ts FROM br_test_event WHERE level IN ('SL', 'TP1', 'TP3', 'TIMEOUT') AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
-            why = "НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує."
-            its = []; closed = []
-            for sid, sym, dr, e, sl, tj, st, cts in rs:
+            try:
+                from office_td.live import MUTE_WHY as _MW
+            except Exception: _MW = {}
+            _MW = dict(_MW, CROWD="НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує.")
+            NM = {"CROWD": "натовп дуже за нас", "BTC": "біткоїн за добу проти нас", "PACK": "пачка: багато монет одразу", "POCKET": "«кишеня»: рух уже пройшов", "LATE": "SHORT після падіння BTC на 15%+",
+                  "WEAK": "слабкий сигнал", "BTCHOT": "біткоїн перегрітий", "RALLY": "відскок BTC під MA50", "ALTRUN": "альти вже виросли", "STEPS": "«сходинки вгору»"}
+            grp: Dict[str, Dict[str, Any]] = {}
+            for sid, sym, dr, e, sl, tj, st, cts, hj in rs:
+                try: mu = str((json.loads(hj or "{}") or {}).get("mute") or "")
+                except Exception: mu = ""
+                why = _MW.get(mu, "НЕ НАДІСЛАНО — Офіс тихо записав цей сигнал.")
+                G = grp.setdefault(mu, {"its": [], "closed": []}); its = G["its"]; closed = G["closed"]
                 side = 1 if dr == "LONG" else -1; risk = abs(e - sl); v = None
                 if risk <= 0: continue
                 try: tp = float((json.loads(tj) or [{}])[0].get("p"))
@@ -481,7 +490,9 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                 ol = {"SL": "sl", "TP1": "tp", "TP3": "tp"}.get(st)
                 its.append(_zi(sym, dr, _ZK.get(st, "open"), v, cts, {"why": why, "vk": "skip", "strat": "ІНТРАДЕЙ", "entry": _px(e), "sl": _px(sl), "tp": _px(tp) if tp else "—", "exit": None, "marks": [],
                                                                        "g": _zg(sym, e, sl, tp, cts, (tdx.get(sid) or (None,))[0], "time" if st == "TIMEOUT" else ol, None, "15m")}))
-            muted.append({"name": "натовп дуже за нас", "strat": "ІНТРАДЕЙ", "n": len(its), "closed": len(closed), "usd": round(sum(closed), 1), "open": len(its) - len(closed), "items": its[:60]})
+            for mu, G in sorted(grp.items(), key=lambda kv: -len(kv[1]["its"])):
+                its, closed = G["its"], G["closed"]
+                muted.append({"name": NM.get(mu, mu or "інше"), "strat": "ІНТРАДЕЙ", "n": len(its), "closed": len(closed), "usd": round(sum(closed), 1), "open": len(its) - len(closed), "items": its[:60]})
     except Exception:  # noqa: BLE001
         pass
     marked = []
