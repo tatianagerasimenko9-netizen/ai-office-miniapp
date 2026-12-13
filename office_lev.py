@@ -344,6 +344,27 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
 _ZK = {"SL": "sl", "TP": "tp", "TP1": "tp", "TP3": "tp", "TIME": "time", "TIMEOUT": "time", "OPEN": "open", "SENT": "open"}
 
 
+def _zg(sym: str, e: float, s: float, p: Any, tin: Any, out_t: Any = None, out_k: Optional[str] = None, out_px: Any = None, tf: str = "1h") -> Dict[str, Any]:
+    """Числа для графіка монети у Звірці (вхід, Stop Loss, Take Profit, вихід) — той самий формат, що geo() в архіві. Лише показ (прохання власниці 13.12.2026)."""
+    try:
+        out = {"t": float(out_t), "k": out_k, "px": float(out_px) if out_px else None} if out_t else None
+        return {"sym": sym, "e": float(e), "s": float(s), "p": float(p) if p else None, "t_in": float(tin), "out": out, "tf": tf}
+    except Exception: return {}
+
+
+def _zopen(prices: Dict[str, float], sym: str, dr: str, e: Any, sl: Any, R: float) -> Optional[float]:
+    """Скільки зараз дала б відкрита тиха угода (замість риски «—» у Звірці)."""
+    try:
+        p = prices.get(sym); e = float(e); sl = float(sl)
+        if p is None or abs(e - sl) <= 0: return None
+        return R * (1 if dr == "LONG" else -1) * (float(p) - e) / abs(e - sl)
+    except Exception: return None
+
+
+def _ztf(pfx: str) -> str:
+    return "4h" if pfx in ("SW", "DP", "PR") else ("15m" if pfx == "TD" else "1h")
+
+
 def _zi(sym: str, dr: str, k: str, v: Optional[float], ts: Any, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Рядок монети у Звірці: «01.12 SOL LONG · Stop Loss · −$10» (+ чому і деталі для натискання)."""
     try: at = _dm(float(ts))[:5]
@@ -371,7 +392,10 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     for pfx, name in (("SW", "СВІНГ"), ("TD", "ІНТРАДЕЙ"), ("BN", "ВІДСКОК"), ("IM", "ПРОБІЙ"), ("RP", "ПОВТОР"), ("TR", "ВИХІД З КАНАЛУ"), ("PR", "ПРЯМОКУТНИК"), ("DP", "ГЛИБОКИЙ ПРОКОЛ")):
         rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE ? AND (msg_id IS NULL OR msg_id <> -1) ORDER BY created_ts", (pfx + "|%",))
         tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id LIKE ?", (pfx + "|%",))}
-        ent = {sid for (sid,) in _fetchall(db, "SELECT sig_id FROM br_test_event WHERE level = 'ENTRY' AND sig_id LIKE ?", (pfx + "|%",))}
+        evs: Dict[str, Dict[str, Any]] = {}
+        for sid_, lv_, ts_, px_ in _fetchall(db, "SELECT sig_id, level, touched_ts, price FROM br_test_event WHERE sig_id LIKE ? AND level IN ('ENTRY', 'SL', 'TP1', 'TP3', 'TIMEOUT')", (pfx + "|%",)):
+            evs.setdefault(sid_, {})[lv_] = (ts_, px_)
+        ent = {sid for sid, x in evs.items() if "ENTRY" in x}
         s = {"name": name, "since": _dm(rs[0][7]) if rs else None, "sl": 0, "tp": 0, "time": 0, "time_unknown": 0, "closed_usd": 0.0, "open": 0, "open_usd": 0.0, "open_unknown": 0, "items": []}
         for sid, sym, dr, e, sl, tj, st, cts in rs:
             side = 1 if dr == "LONG" else -1; risk = abs(e - sl); v = None; k = None
@@ -387,13 +411,20 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                 s["open"] += 1; p = prices.get(sym); k = "open"
                 if p is None: s["open_unknown"] += 1
                 else: v = R * side * (p - e) / risk; s["open_usd"] += v
-            if k: s["items"].append(_zi(sym, dr, k, v, cts))
+            if k:
+                ev_ = evs.get(sid, {}); tp_ = None
+                try: tp_ = float((json.loads(tj) or [{}])[0].get("p"))
+                except Exception: tp_ = None
+                ol = next((x for x in ("SL", "TP1", "TP3", "TIMEOUT") if x in ev_), None)
+                g_ = _zg(sym, e, sl, tp_, (ev_.get("ENTRY") or (cts,))[0], ev_[ol][0] if ol else None, _ZK.get(ol or "", None), ev_[ol][1] if ol else None, _ztf(pfx))
+                s["items"].append(_zi(sym, dr, k, v, cts, {"why": "НАДІСЛАНО — цей сигнал Офіс надіслав у Telegram.", "vk": "sent", "strat": name, "entry": _px(e), "sl": _px(sl),
+                                                         "tp": _px(tp_) if tp_ else "—", "exit": _px(float(ev_[ol][1])) if ol and ev_[ol][1] else None, "marks": [], "g": g_}))
         s["items"] = s["items"][::-1][:60]                                                          # монети: найновіші зверху (прохання власниці 01.12.2026)
         s["closed_usd"] = round(s["closed_usd"], 0); s["open_usd"] = round(s["open_usd"], 0); out.append(s)
     muted = []
     try:                                            # сигнали СВІНГ, які Офіс НЕ надіслав (перегрів / повтор після стопа): скільки і чим закінчились — щоб бачити, чи відсів правильний
         for kind, name in (("SW_HOT", "перегріті"), ("SW_REP", "повтор після стопа"), ("SW_FLIP", "перевернутий СВІНГ"), ("SW_FLIP_L", "LONG, замість якого надіслано перевернутий SHORT"), ("SW_DAY", "СВІНГ не в ср–пт (не пачка)"), ("SW_FLIP_MON", "перевернутий СВІНГ у понеділок"), ("SW_BOLL_FLAT", "СВІНГ-болінджер, коли біткоїн іде боком"), ("SW_STEPS", "СВІНГ SHORT при «сходинках угору» біткоїна"), ("SW_LATE", "СВІНГ SHORT, коли біткоїн уже впав на 15%+"), ("SW_BTCHOT", "СВІНГ SHORT, коли біткоїн перегрітий угору (RSI>70)"), ("SW_RALLY", "СВІНГ LONG на відскоку біткоїна під MA50"), ("SW_ALTRUN", "СВІНГ LONG, коли альти за тиждень уже сильно виросли"), ("SW_SWEPT", "СВІНГ LONG після проколу вниз"), ("SQZ", "стиск → вихід у боковику"), ("BOX3", "вихід з боковика на 3-й+ спробі"), ("BOXF", "вихід після хибного виносу")):
-            rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts, entry, sl, tp, exit_px FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
+            rs = _fetchall(db, "SELECT status, r, symbol, direction, bar_ts, entry, sl, tp, exit_px, exit_ts FROM sw_shadow WHERE kind = ? ORDER BY bar_ts DESC", (kind,))
             why = {"SW_HOT": "НЕ НАДІСЛАНО — перегрів: ціна вже дуже далеко від середньої в бік угоди. На історії −$1,11 на сигнал.",
                    "SW_REP": "НЕ НАДІСЛАНО — повтор у той самий бік менше ніж за добу після Stop Loss цієї ж монети. На історії ≈ $0 на сигнал.",
                    "SW_FLIP_L": "НЕ НАДІСЛАНО — СВІНГ дав LONG на відкаті (RSI2), але біткоїн місяць іде боком, тому Офіс надіслав протилежну угоду SHORT (🟩 перевернутий СВІНГ). Тут видно, скільки дав би сам LONG. На історії −$2,23 на угоду.",
@@ -413,20 +444,28 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             if rs:
                 closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
                 muted.append({"name": name, **({"strat": "ТИХИЙ ЗАПИС"} if kind in ("SW_FLIP", "SQZ", "BOX3", "BOXF") else {}), "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
-                              "items": [_zi(r[2], r[3], _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4],
-                                            {"why": why, "vk": "skip", "strat": "СВІНГ", "entry": _px(float(r[5])), "sl": _px(float(r[6])), "tp": _px(float(r[7])), "exit": _px(float(r[8])) if r[8] else None, "marks": []}) for r in rs[:60]]})
-        rs = _fetchall(db, "SELECT status, r, symbol, side, entry_ts FROM mirror_shadow ORDER BY entry_ts DESC", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
+                              "open_usd": round(sum(v_ for v_ in (_zopen(prices, r[2], r[3], r[5], r[6], R) for r in rs if r[0] == "OPEN") if v_ is not None), 1),
+                              "items": [_zi(r[2], r[3], _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else (_zopen(prices, r[2], r[3], r[5], r[6], R) if r[0] == "OPEN" else None), r[4],
+                                            {"why": why, "vk": "skip", "strat": "СВІНГ", "entry": _px(float(r[5])), "sl": _px(float(r[6])), "tp": _px(float(r[7])), "exit": _px(float(r[8])) if r[8] else None, "marks": [],
+                                             "g": _zg(r[2], r[5], r[6], r[7], r[4] + 14400, r[9] if r[0] != "OPEN" else None, _ZK.get(r[0]), r[8], "4h")}) for r in rs[:60]]})
+        rs = _fetchall(db, "SELECT status, r, symbol, side, entry_ts, entry, sl, tgt, exit_ts FROM mirror_shadow ORDER BY entry_ts DESC", ())     # тихий журнал «дзеркальний рівень» (журнал CH): лише ті, де був вхід
         rs = [r for r in rs if r[0] in ("OPEN", "SL", "TP", "TIME")]
         if rs:
             closed = [float(r[1]) for r in rs if r[0] != "OPEN" and r[1] is not None]
             muted.append({"name": "дзеркальний рівень", "strat": "ТИХИЙ ЗАПИС", "n": len(rs), "closed": len(closed), "usd": round(R * sum(closed), 1), "open": len(rs) - len(closed),
-                          "items": [_zi(r[2], "LONG" if int(r[3]) > 0 else "SHORT", _ZK.get(r[0], "open"), (R * float(r[1])) if r[1] is not None else None, r[4]) for r in rs[:60]]})
+                          "open_usd": round(sum(v_ for v_ in (_zopen(prices, r[2], "LONG" if int(r[3]) > 0 else "SHORT", r[5], r[6], R) for r in rs if r[0] == "OPEN") if v_ is not None), 1),
+                          "items": [_zi(r[2], "LONG" if int(r[3]) > 0 else "SHORT", _ZK.get(r[0], "open"),
+                                        (R * float(r[1])) if r[1] is not None else (_zopen(prices, r[2], "LONG" if int(r[3]) > 0 else "SHORT", r[5], r[6], R) if r[0] == "OPEN" else None), r[4],
+                                        {"why": "ТИХИЙ ЗАПИС — дзеркальний рівень: ідея на перевірці, Офіс її не надсилав. Плюс тут означає, що ідея працює наживо.", "vk": "skip", "strat": "ТИХИЙ ЗАПИС",
+                                         "entry": _px(float(r[5])) if r[5] else "—", "sl": _px(float(r[6])) if r[6] else "—", "tp": _px(float(r[7])) if r[7] else "—", "exit": None, "marks": [],
+                                         "g": _zg(r[2], r[5], r[6], r[7], r[4], r[8] if r[0] != "OPEN" else None, _ZK.get(r[0]), None, "1h")}) for r in rs[:60]]})
     except Exception:  # noqa: BLE001
         pass
     try:
         rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1 ORDER BY created_ts DESC", ())   # ІНТРАДЕЙ «натовп дуже за нас» — не надіслано (журнал CS)
         if rs:
             tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
+            tdx = {sid_: (ts_, lv_) for sid_, lv_, ts_ in _fetchall(db, "SELECT sig_id, level, touched_ts FROM br_test_event WHERE level IN ('SL', 'TP1', 'TP3', 'TIMEOUT') AND sig_id IN (SELECT sig_id FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND msg_id = -1)", ())}
             why = "НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує."
             its = []; closed = []
             for sid, sym, dr, e, sl, tj, st, cts in rs:
@@ -439,7 +478,9 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                 elif st == "TIMEOUT" and tout.get(sid) is not None: v = R * side * (float(tout[sid]) - e) / risk
                 elif st == "SENT" and prices.get(sym) is not None: v = R * side * (prices[sym] - e) / risk
                 if v is not None and st != "SENT": closed.append(v)
-                its.append(_zi(sym, dr, _ZK.get(st, "open"), v, cts, {"why": why, "vk": "skip", "strat": "ІНТРАДЕЙ", "entry": _px(e), "sl": _px(sl), "tp": _px(tp) if tp else "—", "exit": None, "marks": []}))
+                ol = {"SL": "sl", "TP1": "tp", "TP3": "tp"}.get(st)
+                its.append(_zi(sym, dr, _ZK.get(st, "open"), v, cts, {"why": why, "vk": "skip", "strat": "ІНТРАДЕЙ", "entry": _px(e), "sl": _px(sl), "tp": _px(tp) if tp else "—", "exit": None, "marks": [],
+                                                                       "g": _zg(sym, e, sl, tp, cts, (tdx.get(sid) or (None,))[0], "time" if st == "TIMEOUT" else ol, None, "15m")}))
             muted.append({"name": "натовп дуже за нас", "strat": "ІНТРАДЕЙ", "n": len(its), "closed": len(closed), "usd": round(sum(closed), 1), "open": len(its) - len(closed), "items": its[:60]})
     except Exception:  # noqa: BLE001
         pass
@@ -476,7 +517,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
             g_ = geo(d); ex = (g_.get("out") or {}).get("px")
             x["items"].insert(0, _zi(d["symbol"], d["direction"], _ZK.get(d["status"], "open"), v, d["created_ts"],
                                      {"why": vd[1], "vk": vd[0], "silent": bool(hy.get("mute")), "strat": st, "entry": _px(e), "sl": _px(sl), "tp": _px(d["tp"]) if d.get("tp") else "—", "exit": _px(float(ex)) if ex else None,
-                                      "marks": [{"t": m["ico"] + " " + _mk.ST_ICON[m["st"]] + " " + m["title"], "h": m.get("hist", "")} for m in ms]}))
+                                      "marks": [{"t": m["ico"] + " " + _mk.ST_ICON[m["st"]] + " " + m["title"], "h": m.get("hist", "")} for m in ms], "g": g_}))
         order = {"top": 0, "skip": 1, "stop": 2}; NEED = 20
         for x in sorted(g.values(), key=lambda v: (v["strat"], order.get(v["k"], 9))):
             cmp_ = (rest if x["k"] == "top" else base).get(x["strat"], [])

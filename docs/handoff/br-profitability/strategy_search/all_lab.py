@@ -2024,3 +2024,25 @@ for (grp, sc, sd, sk, tk), g in G3.groupby(["grp", "sc", "sd", "sk", "tk"]):
                                            f"2022–24 ${E_.u.mean():+.2f} ({len(E_)}) | 2025–26 ${L_.u.mean():+.2f} ({len(L_)}) · тейк {100 * (x.res == 'тейк').mean():.0f}% стоп {100 * (x.res == 'стоп').mean():.0f}%"))
 pr(f"  комбінацій перевірено: {G3.groupby(['grp', 'sc', 'sd', 'sk', 'tk']).ngroups * 8} (група × сценарій × налаштування × умова); у плюсі в ОБОХ періодах: {len(found)}")
 for _, s_ in sorted(found, reverse=True)[:40]: pr("  ✅ " + s_)
+
+# ---------- v47 СКІЛЬКИ ТРИВАЄ ТИША ПІСЛЯ ОБВАЛУ (13.12.2026, власниця) — записано ДО запуску ----------
+# Набір як тепер у боті (B0: набір 10.12 + пачка), 2024–26. Обвал = BTC за 20 днів ≤ −15%; початок епізоду — перший такий день після 30+ днів без нього.
+# «Норма» = медіана сигналів за 7 днів (ковзна) за весь період. Рахуємо: сигналів на день у 1-й і 2-й тиждень після початку, і через скільки днів
+# ковзне 7-денне середнє знову ≥ 70% норми; $ угод, відкритих у тиші (до повернення), і за 30 днів після повернення.
+pr("\n=== v47 ТИША ПІСЛЯ ОБВАЛУ ===")
+dB2 = BDD.c; c20s = dB2 / dB2.shift(20) - 1
+day_n = B0.groupby((B0.t_in // 86400).astype(int)).size()
+d0_, d1_ = int(B0.t_in.min() // 86400), int(B0.t_in.max() // 86400)
+dn = day_n.reindex(range(d0_, d1_ + 1), fill_value=0); r7 = dn.rolling(7, min_periods=7).mean(); norm = r7.median()
+pr(f"  норма: {norm:.1f} сигналів на день (медіана 7-денного середнього); у середньому {dn.mean():.1f}")
+crash_days = [d for d in range(d0_, d1_ + 1) if c20s.get(d, 0) <= -0.15]; starts = []
+for d in crash_days:
+    if not starts or d - starts[-1][1] > 30: starts.append([d, d])
+    else: starts[-1][1] = d
+for s0, s1 in starts:
+    back = next((d for d in range(s0 + 7, d1_ + 1) if r7.get(d, 0) >= 0.7 * norm), None)
+    w1 = dn.loc[s0:s0 + 6].mean(); w2 = dn.loc[s0 + 7:s0 + 13].mean()
+    qt = B0[(B0.t_in >= s0 * 86400) & (B0.t_in < (back or s0 + 60) * 86400)]; af = B0[(B0.t_in >= (back or 0) * 86400) & (B0.t_in < ((back or 0) + 30) * 86400)] if back else B0.iloc[:0]
+    dd_ = pd.Timestamp(s0 * 86400, unit="s").strftime("%d.%m.%Y")
+    pr(f"  обвал з {dd_} (BTC −{-100 * c20s.get(s0, 0):.0f}% за 20 днів; падіння тривало {s1 - s0 + 1} дн.): 1-й тиждень {w1:.1f}/день, 2-й {w2:.1f}/день · "
+       f"потік повернувся через {('%d днів' % (back - s0)) if back else 'не повернувся в межах даних'} · у тиші {len(qt)} угод ${qt.u.sum():+.0f} · 30 днів після повернення {len(af)} угод ${af.u.sum():+.0f}")
