@@ -1498,7 +1498,7 @@ class Handler(BaseHTTPRequestHandler):
             if not _lev.enabled():
                 return self._send_json(503, {"ok": False, "error": "lev_disabled"})
             q = parse_qs(u.query); sym = (q.get("sym", [""])[0] or "").upper(); tf = q.get("tf", ["15m"])[0]
-            if not _re.fullmatch(r"[A-Z0-9]{2,20}USDT", sym) or tf not in ("15m", "1h", "4h"):
+            if not _re.fullmatch(r"[A-Z0-9]{2,20}USDT", sym) or tf not in ("15m", "1h", "4h", "1d"):
                 return self._send_json(400, {"ok": False, "error": "bad_request"})
             try: end = float(q.get("end", ["0"])[0])
             except ValueError: end = 0.0
