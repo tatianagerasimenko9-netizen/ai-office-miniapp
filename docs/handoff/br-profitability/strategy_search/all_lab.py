@@ -2115,3 +2115,56 @@ try:
         pr(f"  {nm_}: дні, коли BTC за 20 днів ≤ −15%: ${q_.sum():+,.0f} за {len(q_)} днів")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v50:", exc); traceback.print_exc()
+
+# ---------- v51 ТИЖНЕВА КАРТА З ФАНДИНГОМ (13.12.2026, власниця: «так») — записано ДО запуску ----------
+# Те саме, що v50, плюс справжній фандинг Binance (data.binance.vision fundingRate, кожні 8 год): LONG платить rate × позиція, SHORT отримує (і навпаки при rate < 0).
+pr("\n=== v51 ТИЖНЕВА КАРТА З ФАНДИНГОМ ===")
+try:
+    def fr(j):
+        s, ym = j; raw = get(f"https://data.binance.vision/data/futures/um/monthly/fundingRate/{s}/{s}-fundingRate-{ym}.zip"); out = []
+        if raw:
+            z = zipfile.ZipFile(io.BytesIO(raw))
+            for ln in z.read(z.namelist()[0]).decode().splitlines()[1:]:
+                p = ln.split(",")
+                try: out.append((int(p[0]) // 1000 // 86400, float(p[-1])))
+                except Exception: pass
+        return s, out
+    fj = []
+    for s in DC.columns:
+        d = dt.date(2022, 1, 1)
+        while d <= dt.date(2026, 11, 1): fj.append((s, d.strftime("%Y-%m"))); d = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    FR = {}
+    with ThreadPoolExecutor(32) as ex:
+        for s, r in ex.map(fr, fj): FR.setdefault(s, []).extend(r)
+    FD = pd.DataFrame({s: pd.DataFrame(v, columns=["d", "r"]).groupby("d").r.sum() for s, v in FR.items() if v}).reindex(index=DC.index, columns=DC.columns).fillna(0.0)
+    pr(f"  фандинг: {sum(1 for v in FR.values() if v)} монет; середній за добу {100 * FD.stack().mean():.3f}%")
+    def tsmf(G, N=None, regime=None, side=None):
+        pnl = pd.Series(0.0, index=DC.index); fpn = pd.Series(0.0, index=DC.index); w_old = pd.Series(0.0, index=DC.columns)
+        days = [d for d in DC.index if (d + 3) % 7 == 0]
+        for k, d in enumerate(days):
+            w = pd.Series(0.0, index=DC.columns)
+            if d - 1 in M30.index and (regime is None or bc20.get(d - 1, 0) <= regime):
+                sig = np.sign(M30.loc[d - 1]); vol = VO.loc[d - 1]; sc = (M30.loc[d - 1].abs() / vol).replace([np.inf, -np.inf], np.nan)
+                m = sig.notna() & vol.notna() & (vol > 0) & sc.notna() & (sig != 0)
+                if side is not None: m &= (sig == side)
+                cand = sc[m]
+                if N: cand = cand.sort_values(ascending=False).iloc[:N]
+                if len(cand): raw = sig[cand.index] / vol[cand.index]; w[cand.index] = raw / raw.abs().sum() * G
+            cost_ = (w - w_old).abs().sum() * 4000 * 0.0015; w_old = w
+            d_end = days[k + 1] if k + 1 < len(days) else DC.index[-1] + 1
+            for t in range(d, d_end):
+                if t in RT.index:
+                    pnl[t] += float((w * RT.loc[t].fillna(0.0)).sum()) * 4000; fpn[t] -= float((w * FD.loc[t]).sum()) * 4000
+            if d in pnl.index: pnl[d] -= cost_
+        return pnl, fpn
+    for nm_, kw in (("усі монети G=1", dict(G=1.0)), ("усі монети G=0,5", dict(G=0.5)), ("топ-10 G=0,5", dict(G=0.5, N=10)), ("топ-5 G=0,5", dict(G=0.5, N=5))):
+        p, f_ = tsmf(**kw); tot = p + f_
+        e1 = tot[tot.index < int(pd.Timestamp("2025-01-01").timestamp() // 86400)]; e2 = tot[tot.index >= int(pd.Timestamp("2025-01-01").timestamp() // 86400)]
+        pr(f"  TSM {nm_}: без фандингу ${p.sum():+,.0f} · фандинг ${f_.sum():+,.0f} · " + " ".join(f"{y}:{v:+,.0f}" for y, v in f_.groupby(pd.to_datetime(f_.index * 86400, unit='s').year).sum().items()))
+        pr(f"      З ФАНДИНГОМ 2022–26: {dstat(tot)}")
+        pr(f"      2022–24 ${e1.sum():+,.0f} | 2025–26 ${e2.sum():+,.0f}")
+        both = bset.reindex(range(lo_b, hi_b + 1), fill_value=0.0) + tot.reindex(range(lo_b, hi_b + 1), fill_value=0.0)
+        pr(f"      РАЗОМ з набором: {dstat(both)}")
+        q_ = tot[bc20.reindex(tot.index).fillna(0).to_numpy() <= -0.15]; pr(f"      дні BTC 20д ≤ −15%: ${q_.sum():+,.0f} за {len(q_)} днів")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v51:", exc); traceback.print_exc()
