@@ -11,7 +11,7 @@ import json
 import os
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -34,13 +34,34 @@ def live_prices(max_age: float = 15.0) -> Dict[str, Any]:
     if now - _PX["ts"] <= max_age and _PX["val"]:
         return _PX
     try:
-        from office_market_data import _http_get_json
-        raw = _http_get_json("https://fapi.binance.com/fapi/v1/ticker/price", {})
+        from office_market_data import _http_get_json, priority
+        with priority():          # один легкий запит (вага 2) не має чекати власну паузу ваги сканерів (13.12.2026: картки показували «—»)
+            raw = _http_get_json("https://fapi.binance.com/fapi/v1/ticker/price", {})
         if isinstance(raw, list) and raw:
             _PX["val"] = {str(x["symbol"]): float(x["price"]) for x in raw if x.get("price") not in (None, "")}; _PX["ts"] = now
-    except Exception:  # noqa: BLE001
-        pass
+            return _PX
+    except Exception as exc:  # noqa: BLE001
+        if now - _PX.get("err_logged", 0.0) > 300:
+            _PX["err_logged"] = now; print(f"[lev] ціни ticker/price недоступні: {type(exc).__name__}; беру з потоку свічок", flush=True)
+    ws = _ws_prices()                 # запасне джерело: останні закриття з WebSocket-потоку свічок (без REST)
+    if ws:
+        merged = dict(_PX["val"] or {}); merged.update(ws); _PX["val"] = merged
+        if not _PX["ts"]: _PX["ts"] = now
     return _PX
+
+
+def _ws_prices() -> Dict[str, float]:
+    try:
+        import office_ws_klines as W
+        out: Dict[str, Tuple[float, float]] = {}
+        with W._LOCK:
+            for (sym, _tf), e in W._STORE.items():
+                b = e.get("bars") or []; lm = float(e.get("last_msg") or 0.0)
+                if b and time.time() - lm <= 300 and (sym not in out or lm > out[sym][1]):
+                    out[sym] = (float(b[-1]["close"]), lm)
+        return {k: v[0] for k, v in out.items()}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 _BTC: Dict[str, Any] = {"ts": 0.0, "h1": None, "d1": None, "zones": None}
