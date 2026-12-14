@@ -50,7 +50,7 @@ def evalfeat(X, FEAT, title):
     pr("    прибуток/падіння наживо: " + " · ".join(f"{Y}: {st[Y][0]/max(1,-st[Y][1]):.2f} (база {base_[Y][0]/max(1,-base_[Y][1]):.2f})" for Y in (2025, 2026)))
     show(f"НАЖИВО {title} (2024 як є)", LV)
     return LV
-X = B0.reset_index(drop=True).copy()
+X = B0.reset_index(drop=True).copy(); X["sym"] = X.sym.astype(str)
 try:
     def last_fri_8(y, m):
         d = pd.Timestamp(year=y, month=m, day=1) + pd.offsets.MonthEnd(0)
@@ -84,7 +84,7 @@ try:
     pr("  P: пробний місяць премії BTC: " + ("є" if isinstance(probe, bytes) else f"немає ({probe[1]})"))
     if isinstance(probe, bytes):
         yms = [d.strftime("%Y-%m") for d in pd.date_range("2023-11-01", "2026-11-01", freq="MS")]
-        jobs = [(s_, ym) for s_ in sorted(set(X.sym)) for ym in yms]; PI = []
+        jobs = [(s_, ym) for s_ in sorted(set(X.sym)) if s_.endswith("USDT") for ym in yms]; PI = []
         with ThreadPoolExecutor(24) as ex:
             for r_ in ex.map(_pi, jobs): PI.extend(r_)
         PI = pd.DataFrame(PI, columns=["sym", "t", "p"]).drop_duplicates(["sym", "t"]).sort_values(["sym", "t"])
@@ -106,6 +106,7 @@ try:
     tin = X.t_in.to_numpy(); tout = X.t_out.to_numpy(); u_ = X.u.to_numpy(); sy = X.sym.to_numpy()
     last, s60 = np.full(len(X), np.nan), np.full(len(X), np.nan)
     for s_ in np.unique(sy):
+        if not s_.endswith("USDT"): continue
         ix = np.where(sy == s_)[0]; oo = ix[np.argsort(tout[ix])]; ts_ = tout[oo]; cs_ = np.r_[0, np.cumsum(u_[oo])]
         for k in ix:
             b = np.searchsorted(ts_, tin[k], side="left")

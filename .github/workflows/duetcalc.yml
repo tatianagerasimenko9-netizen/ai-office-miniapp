@@ -48,5 +48,5 @@ jobs:
         run: |
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
           git add docs/handoff/br-profitability/duet58_out.txt
-          git commit -m "duetcalc v58: експірація за джерелами, премія ф'ючерса, пам'ять монети (автоматично)"
+          git commit -m "duetcalc v58: експірація за джерелами, премія ф'ючерса, пам'ять монети (автоматично, повтор)"
           for i in 1 2 3 4 5 6 7 8; do git pull --rebase -X theirs origin claude/eager-pascal-t9e1ac && git push origin HEAD:claude/eager-pascal-t9e1ac && break; sleep $((RANDOM%30+5)); done
