@@ -51,6 +51,7 @@ def evalfeat(X, FEAT, title):
     LV = pd.concat([X[X.yr == 2024], L25[L25.yr == 2025], L26[L26.yr == 2026]], ignore_index=True); st = _yst(LV)
     pr(f"    наживо: 2025 ← {f1} {_ACTS[a1]}; 2026 ← {f2} {_ACTS[a2]}")
     pr("    НАЖИВО: " + " · ".join(f"{Y}: {st[Y][0]:+.0f} / {st[Y][1]:.0f} (база {base_[Y][0]:+.0f} / {base_[Y][1]:.0f})" for Y in (2025, 2026)))
+    pr("    прибуток/падіння наживо: " + " · ".join(f"{Y}: {st[Y][0]/max(1,-st[Y][1]):.2f} (база {base_[Y][0]/max(1,-base_[Y][1]):.2f})" for Y in (2025, 2026)))
     show(f"НАЖИВО {title} (2024 як є)", LV)
     return LV
 X = B0.reset_index(drop=True).copy()
@@ -147,8 +148,12 @@ except Exception as exc:
     import traceback; pr("  ПОМИЛКА v56 B2:", exc); traceback.print_exc()
 try:
     # ---------- C BVOL ----------
+    def _get1(url):                                     # одна спроба, 20 с — щоб недоступний розділ не тримав розрахунок годинами
+        try: return urllib.request.urlopen(url, timeout=20).read()
+        except Exception as e_: return ("ERR", str(e_)[:80])
     def _bv(d):
-        raw = get(f"https://data.binance.vision/data/option/daily/BVOLIndex/BTCBVOLUSDT/BTCBVOLUSDT-BVOLIndex-{d}.zip"); out = []
+        raw = _get1(f"https://data.binance.vision/data/option/daily/BVOLIndex/BTCBVOLUSDT/BTCBVOLUSDT-BVOLIndex-{d}.zip"); out = []
+        if isinstance(raw, tuple): raw = None
         if raw:
             try:
                 z = zipfile.ZipFile(io.BytesIO(raw)); df = pd.read_csv(z.open(z.namelist()[0]))
@@ -160,6 +165,9 @@ try:
             except Exception: pass
         return out
     days_l = [d.strftime("%Y-%m-%d") for d in pd.date_range("2023-12-01", "2026-11-30")]
+    probe = [_get1(f"https://data.binance.vision/data/option/daily/BVOLIndex/BTCBVOLUSDT/BTCBVOLUSDT-BVOLIndex-{d}.zip") for d in ("2024-06-03", "2025-06-02", "2026-06-01")]
+    pr("  C: пробні дні BVOL: " + " · ".join(("є" if isinstance(r_, bytes) else f"немає ({r_[1] if isinstance(r_, tuple) else '404'})") for r_ in probe))
+    if not any(isinstance(r_, bytes) for r_ in probe): days_l = []
     BV = []
     with ThreadPoolExecutor(24) as ex:
         for r in ex.map(_bv, days_l): BV.extend(r)
