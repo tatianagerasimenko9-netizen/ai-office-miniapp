@@ -50,7 +50,7 @@ def evalfeat(X, FEAT, title):
     pr("    прибуток/падіння наживо: " + " · ".join(f"{Y}: {st[Y][0]/max(1,-st[Y][1]):.2f} (база {base_[Y][0]/max(1,-base_[Y][1]):.2f})" for Y in (2025, 2026)))
     show(f"НАЖИВО {title} (2024 як є)", LV)
     return LV
-X = B0.reset_index(drop=True).copy(); X["sym"] = X.sym.astype(str)
+X = B0.reset_index(drop=True).copy(); X["sym"] = np.array([str(v) for v in X.sym], dtype=object)
 try:
     def last_fri_8(y, m):
         d = pd.Timestamp(year=y, month=m, day=1) + pd.offsets.MonthEnd(0)
@@ -117,3 +117,32 @@ try:
     evalfeat(X, ["LASTSYM", "SYM60"], "K пам'ять монети")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v58 K:", exc); traceback.print_exc()
+# ---------- duet v59 ПЕРЕВІРКА ТИЖНЯ ДО ЕКСПІРАЦІЇ «ПІДСТАВНИМИ» ТИЖНЯМИ (14.12.2026) — записано ДО запуску ----------
+# Якщо тиждень до місячної експірації справді особливий, то він має бути кращим за такі самі 7-денні вікна, зсунуті на 1, 2, 3 тижні.
+# Якщо зсунуті вікна дають схожий виграш — це випадковість календаря, а не експірація.
+pr("\n=== v59 ТИЖДЕНЬ ДО ЕКСПІРАЦІЇ ПРОТИ ЗСУНУТИХ ТИЖНІВ ===")
+def _ydd(d_, Y):
+    o = d_[d_.yr == Y].sort_values("t_out"); e_ = 4000 + o.u.cumsum().to_numpy()
+    return float((e_ - np.maximum.accumulate(np.r_[4000, e_])[1:]).min()) if len(e_) else 0.0
+X = B0.reset_index(drop=True).copy()
+try:
+    def last_fri_8(y, m):
+        d = pd.Timestamp(year=y, month=m, day=1) + pd.offsets.MonthEnd(0)
+        while d.dayofweek != 4: d -= pd.Timedelta(days=1)
+        return int((d + pd.Timedelta(hours=8)).timestamp())
+    E0 = np.array(sorted(last_fri_8(y, m) for y in range(2023, 2028) for m in range(1, 13)))
+    tin = X.t_in.to_numpy()
+    for sh in (0, -7, -14, -21, 7):
+        E = E0 + sh * 86400; dx = (E[np.searchsorted(E, tin)] - tin) / 86400; w = dx <= 7
+        d_ = scale(X, ~w, 0.75)
+        parts = []
+        for Y in (2024, 2025, 2026):
+            m = X.yr.to_numpy() == Y
+            parts.append(f"{Y}: вікно ${X.u[m & w].mean():+.2f} ({(m & w).sum()}) / інші ${X.u[m & ~w].mean():+.2f}; «інші ×0,75» приб/пад {d_[d_.yr == Y].u.sum() / max(1, -_ydd(d_, Y)):.2f} (база {X[X.yr == Y].u.sum() / max(1, -_ydd(X, Y)):.2f})")
+        pr(f"  зсув {sh:+d} днів: " + " · ".join(parts))
+    srcs = ["СВІНГ", "ІНТРАДЕЙ"]
+    for sh in (0, -7, -14, -21):
+        E = E0 + sh * 86400; dx = (E[np.searchsorted(E, tin)] - tin) / 86400; w = dx <= 7
+        pr(f"  зсув {sh:+d} за джерелами: " + " · ".join(f"{s_} " + " ".join(f"{Y}:{X.u[(X.src == s_) & (X.yr == Y) & w].mean() - X.u[(X.src == s_) & (X.yr == Y) & ~w].mean():+.2f}" for Y in (2024, 2025, 2026)) for s_ in srcs))
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v59:", exc); traceback.print_exc()
