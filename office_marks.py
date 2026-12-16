@@ -314,7 +314,7 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
                 elif rel > 0: out.append({"ico": "₿", "st": "ok", "title": f"Біткоїн за нас ({pct} за добу). Брати.", "hist": "На історії в середньому +$1,80 на сигнал при ризику $10."})
             else:
                 if rel > 0: out.append({"ico": "₿", "st": "ok", "title": f"Біткоїн за нас ({pct} за добу). Брати.", "hist": "На історії в середньому +$2,40 на сигнал при ризику $10." if rel > 2 else "На історії в середньому +$1,90 на сигнал при ризику $10."})
-                else: out.append({"ico": "₿", "st": "warn", "title": f"Біткоїн проти нас ({pct} за добу). Пропустити.", "hist": "На історії в середньому +$0,90 на сигнал при ризику $10: слабше, але в плюсі."})
+                else: out.append({"ico": "₿", "st": "warn", "title": f"Біткоїн проти нас ({pct} за добу). Обережно: можна брати.", "hist": "На історії в середньому +$0,90 на сигнал при ризику $10: слабше, ніж коли біткоїн за нас (+$1,90), але в плюсі."})
         lv = (hy or {}).get("btc_lv")
         if lv is not None and sid.startswith("TD|"):
             px = f"{float(lv):,.0f}".replace(",", " ")
@@ -422,13 +422,13 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
             return None
         name = "СВІНГ" if sid.startswith("SW|") else "ПРОБІЙ"
         if day and day["st"] != "ok": return "skip", f"ПРОПУСТИТИ — {name} беремо лише в середу, четвер і п'ятницю"
-        if sid.startswith("SW|") and btc and btc[0]["st"] != "ok": return "skip", "ПРОПУСТИТИ — біткоїн за добу проти нас"
+        if sid.startswith("SW|") and btc and btc[0]["st"] != "ok": return "care", "ОБЕРЕЖНО — біткоїн за добу проти нас. Можна брати, але на історії слабше (+$0,90 замість +$1,90)"   # рішення власниці 16.12.2026: не «пропустити», а «обережно»
     except Exception:  # noqa: BLE001
         pass
     return None
 
 
-VERDICT_ICON = {"top": "⭐⭐⭐", "stop": "⛔", "skip": "⚠️"}
+VERDICT_ICON = {"top": "⭐⭐⭐", "stop": "⛔", "skip": "⚠️", "care": "🟡"}
 
 
 def side30_usd(db: str, direction: str, now: Optional[float] = None) -> Optional[float]:

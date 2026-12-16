@@ -434,7 +434,7 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
     if(Z.hold){var o=Z.hold;h+='<h2>Тихий запис · довше тримати СВІНГ</h2><div class="card">'+(o.done?'<div class="kv"><span>Як зараз (10 днів)</span><b class="'+cls(o.usd10)+'">'+usd(o.usd10)+'</b></div><div class="kv"><span>Тримати 14 днів</span><b class="'+cls(o.usd14)+'">'+usd(o.usd14)+'</b></div><div class="kv"><span>Продовжити переможця: у плюсі ≥ $10 на 10-й день — ще 10 днів зі Stop Loss +$5</span><b class="'+cls(o.usd10x)+'">'+usd(o.usd10x)+'</b></div>':'')+
       '<div class="tiny muted" style="margin-top:8px">Ті самі угоди СВІНГ, три способи тримати. Пораховано '+o.done+' з '+o.n+' (кожну рахуємо через 20 днів після сигналу). Якщо «14 днів» або «продовжити переможця» стабільно більше — можна змінити строк.</div></div>'}
     var mh='';
-    if(Z.marked&&Z.marked.length){var VN={top:'⭐ TOP',skip:'⚠️ ПРОПУСТИТИ',stop:'⛔ НЕ БРАТИ'},SC={ok:'up',bad:'down',wait:'muted'};
+    if(Z.marked&&Z.marked.length){var VN={top:'⭐ TOP',care:'🟡 ОБЕРЕЖНО',skip:'⚠️ ПРОПУСТИТИ',stop:'⛔ НЕ БРАТИ'},SC={ok:'up',bad:'down',wait:'muted'};
       mh+='<h2>Чи працюють правила</h2><div class="small muted" style="margin:-4px 0 12px">Офіс радить пропускати деякі сигнали. Тут видно, чи пропущені справді гірші. Якщо пропущені наживо в плюсі частіше за взяті — правило треба переглянути. Натисніть на монету — побачите, чому її пропустили.</div>';
       Z.marked.forEach(function(m){var w=String(m.why).replace(/^(ПРОПУСТИТИ|НЕ БРАТИ|TOP) — ?/,'');
         mh+='<div class="card"><div><b>'+esc(m.strat)+'</b> · '+VN[m.k]+(m.k==='top'?'':'<div style="margin-top:4px">'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</div>')+'</div>';
