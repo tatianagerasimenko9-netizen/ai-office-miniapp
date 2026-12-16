@@ -37,3 +37,10 @@ db2 = os.path.join(tempfile.mkdtemp(), "z.db"); store.init(db2); m.run(db2, T0 +
 z = lv.zvirka(db2, prices={"AAAUSDT": 8.0}, now=T0 + 42 * D); mm = [x for x in z["muted"] if x["name"].startswith("SHORT після мегазлету")]
 assert len(mm) == 2 and all(x["strat"] == "ТИХИЙ ЗАПИС" for x in mm) and mm[0]["items"][0]["g"]["tf"] == "1d" and mm[0]["open_usd"] > 0, mm
 print("ok Звірка mega")
+# перезапуск: денний прохід не повторюється (позначка в базі)
+m._DONE_DAY = 0.0; m._LAST_TRY = 0.0
+from office_bridge import _execute
+_execute(db2, "CREATE TABLE IF NOT EXISTS mega_shadow_run (day DOUBLE PRECISION PRIMARY KEY)", ())
+d0 = float((T0 + 60 * D) // D * D); _execute(db2, "INSERT INTO mega_shadow_run(day) VALUES (?)", (d0,))
+assert m.cycle(db2, T0 + 60 * D + 3600) is False and m._DONE_DAY == d0
+print("ok mega restart")

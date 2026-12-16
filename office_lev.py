@@ -33,6 +33,14 @@ def live_prices(max_age: float = 15.0) -> Dict[str, Any]:
     now = time.time()
     if now - _PX["ts"] <= max_age and _PX["val"]:
         return _PX
+    try:                              # 16.12.2026: спершу ціни всіх монет з WebSocket-потоку (без REST і без ваги; працює й під баном IP 418)
+        import office_ws_mark as _wm
+        mk = _wm.prices()
+        if len(mk) >= 50:
+            merged = dict(_PX["val"] or {}); merged.update(mk); _PX["val"] = merged; _PX["ts"] = now
+            return _PX
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from office_market_data import _http_get_json, priority
         with priority():          # один легкий запит (вага 2) не має чекати власну паузу ваги сканерів (13.12.2026: картки показували «—»)
