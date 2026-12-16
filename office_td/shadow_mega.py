@@ -76,6 +76,7 @@ def run(db: str, now: float, tick: Callable = _tickers, kl: Callable = _klines) 
     new = 0
     for sym in dict.fromkeys(opn + syms):
         b = None
+        if kl is _klines: time.sleep(0.5)                    # 16.12.2026: повільно, ~2 запити/с — не додавати піків до ліміту IP
         for k in range(3):                                   # пауза ваги Binance → почекати і повторити (окремий потік, сканів не гальмує)
             try: b = kl(sym); break
             except Exception:  # noqa: BLE001
@@ -93,6 +94,11 @@ def run(db: str, now: float, tick: Callable = _tickers, kl: Callable = _klines) 
     return new
 
 
+def _set_done(day0: float) -> None:
+    global _DONE_DAY
+    _DONE_DAY = day0
+
+
 def cycle(db: str, now: Optional[float] = None) -> bool:
     """Викликається з фонового потоку; раз на добу (після 00:10 UTC) запускає прохід в окремому потоці, щоб не гальмувати скани."""
     global _LAST_TRY
@@ -101,12 +107,23 @@ def cycle(db: str, now: Optional[float] = None) -> bool:
     if now - day0 < 600 or now - _LAST_TRY < RETRY_S or _BUSY.locked(): return False
     if _DONE_DAY == day0: return False                       # сьогодні вже був успішний прохід; збій → повтор через 30 хв
     _LAST_TRY = now
+    try:                                                     # 16.12.2026: перезапуск сервера не повторює денний прохід (~300 запитів до Binance)
+        from office_bridge import _execute, _fetchone
+        _execute(db, "CREATE TABLE IF NOT EXISTS mega_shadow_run (day DOUBLE PRECISION PRIMARY KEY)", ())
+        if _fetchone(db, "SELECT 1 FROM mega_shadow_run WHERE day = ?", (float(day0),)): _set_done(day0); return False
+    except Exception:  # noqa: BLE001
+        pass
 
     def _go() -> None:
         with _BUSY:
             try:
-                global _DONE_DAY
-                n = run(db, now); _DONE_DAY = day0; print(f"[mega-shadow] денний прохід: нових {n}", flush=True)
+                n = run(db, now); _set_done(day0)
+                try:
+                    from office_bridge import _execute
+                    _execute(db, "INSERT INTO mega_shadow_run(day) VALUES (?) ON CONFLICT DO NOTHING", (float(day0),))
+                except Exception:  # noqa: BLE001
+                    pass
+                print(f"[mega-shadow] денний прохід: нових {n}", flush=True)
             except Exception as exc:  # noqa: BLE001
                 print(f"[mega-shadow] {type(exc).__name__}: {exc}", flush=True)
     threading.Thread(target=_go, name="mega-shadow", daemon=True).start()
