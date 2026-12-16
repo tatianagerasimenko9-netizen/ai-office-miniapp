@@ -56,7 +56,7 @@ def render_td(row, bars):
             import office_marks as _mk
             _vd = _mk.verdict(row, _hy)
             if _vd:                                           # суцільна кольорова плашка з білим написом: зелена TOP, сіра «пропустити», червона «не брати» (стиль B — біла плашка з кольоровим написом: TOP_STYLE=B)
-                _txt, _col = {"top": ("★ TOP", "#12A150"), "stop": ("✕ НЕ БРАТИ", "#E5484D"), "skip": ("ПРОПУСТИТИ", "#5B6472")}[_vd[0]]; _w = .21 if _vd[0] == "top" else .28
+                _txt, _col = {"top": ("★ TOP", "#12A150"), "stop": ("✕ НЕ БРАТИ", "#E5484D"), "skip": ("ПРОПУСТИТИ", "#5B6472"), "care": ("ОБЕРЕЖНО", "#C98A00")}[_vd[0]]; _w = .21 if _vd[0] == "top" else .28
                 _B = os.getenv("TOP_STYLE", "A").upper() == "B"
                 fig.patches.append(FancyBboxPatch((.765 - _w, 1 - u(.64)), _w - .01, u(.44), boxstyle="round,pad=0.004,rounding_size=0.03", transform=fig.transFigure, facecolor="#FFFFFF" if _B else _col, edgecolor="#FFFFFF", linewidth=2.2))
                 fig.text(.76 - _w / 2, 1 - u(.42), _txt, color=_col if _B else "#FFFFFF", fontsize=20 if _vd[0] == "top" else 14.5, fontweight="bold", va="center", ha="center")
