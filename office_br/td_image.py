@@ -86,6 +86,17 @@ def render_td(row, bars):
         for i, (o, h, l, c) in enumerate(K):
             col = GRN if c >= o else RED
             ax.vlines(i, l, h, color=col, linewidth=1.1); ax.add_patch(Rectangle((i - .33, min(o, c)), .66, max(abs(c - o), 1e-12), facecolor=col, edgecolor=col))
+        _dv = _hy.get("div") or {}
+        if _dv.get("a_t") and _dv.get("b_t"):                 # 💠 сяюча лінія дивергенції CVD між двома вершинами (прохання власниці 17.12.2026)
+            try:
+                _ts = [datetime.fromisoformat(str(x["ts"]).replace("Z", "+00:00")).timestamp() for x in bars][-N_BARS:]
+                _ix = lambda t: min(range(len(_ts)), key=lambda j: abs(_ts[j] - float(t)))
+                xa, xb = _ix(_dv["a_t"]), _ix(_dv["b_t"])
+                if xb > xa and abs(_ts[xa] - float(_dv["a_t"])) < 86400:
+                    for lw, al in ((9, .16), (5, .32), (2.2, 1.0)): ax.plot([xa, xb], [_dv["a_px"], _dv["b_px"]], color="#FB7185", linewidth=lw, alpha=al, solid_capstyle="round", zorder=5)
+                    ax.text(xb, _dv["b_px"], "  CVD ↓", color="#FB7185", fontsize=12, fontweight="bold", va="bottom", ha="center", zorder=6)
+            except Exception:  # noqa: BLE001
+                pass
         tz0, tz1 = (ent, ytop) if side > 0 else (ybot, ent)
         sz0, sz1 = (sl, ent) if side > 0 else (ent, sl)
         ax.add_patch(Rectangle((n - 1.5, sz0), 13, sz1 - sz0, facecolor=RED, alpha=.16, edgecolor="none"))

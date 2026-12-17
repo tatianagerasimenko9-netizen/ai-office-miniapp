@@ -203,8 +203,14 @@ def levels(sym: str, fetch: Optional[Callable] = None, price: Optional[float] = 
                 if fetch is None:
                     from office_market_data import fetch_candles_futures as fetch
                 rows = fetch(sym, tf, 500, closed_only=False)
-                if isinstance(rows, list) and len(rows) > 20: _CACHE[k] = cc = (now, [[_ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows])
-            if cc: out["bars"] = cc[1][-500:]
+                if isinstance(rows, list) and len(rows) > 20:
+                    try:
+                        from office_td.cvd import divs as _divs
+                        _dv = _divs(rows)                                                  # 💠 дивергенції CVD для сяючої лінії на графіку (17.12.2026)
+                    except Exception:  # noqa: BLE001
+                        _dv = []
+                    _CACHE[k] = cc = (now, [[_ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows], _dv)
+            if cc: out["bars"] = cc[1][-500:]; out["div"] = cc[2] if len(cc) > 2 else []
             if cc:
                 ll = local_levels(cc[1][-500:], float(out.get("price_num") or cc[1][-1][4]), tf, out.get("ladder") or []); out["local"] = ll["lines"]; out["tf_text"] = ll["text"]
         except Exception:  # noqa: BLE001

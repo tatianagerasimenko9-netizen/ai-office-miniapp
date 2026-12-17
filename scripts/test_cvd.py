@@ -1,0 +1,39 @@
+"""💠 ДИВЕРГЕНЦІЯ (CV, офлайн): ведмежа дивергенція CVD на тренді вниз → SHORT; біткоїн росте → тихо; TOP; картка; лінія для графіка; Звірка."""
+import os, sys, tempfile, json
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np
+from office_td import cvd
+from office_br import store, card
+from office_bridge import _fetchall
+P = cvd.PER; T0 = 1790000000 // P * P
+def bars(cvd_drop=True):
+    n = 240; c = np.r_[np.linspace(150, 95, 220), np.full(20, 95.0)]; h = c * 1.005; l = c * 0.995
+    a, b = n - 1 - 3 - 10, n - 1 - 3
+    hh = [100, 95, 94, 93, 93.5, 94, 95, 96, 97, 98, 103, 99, 98, 97.0]          # a=100 → b=103 (+3%), між ними без вищих вершин
+    for k, x in enumerate(hh): h[a + k] = x; c[a + k] = x * 0.995; l[a + k] = x * 0.99
+    v = np.full(n, 1000.0); tb = np.full(n, 500.0)
+    if cvd_drop: tb[a + 1:b + 1] = 380.0                                           # між вершинами продають ринком → CVD у вершині b нижчий
+    else: tb[a + 1:b + 1] = 620.0
+    return {"t": T0 + P * np.arange(n), "o": c.copy(), "h": h, "l": l, "c": c, "v": v, "tb": tb}
+d = cvd.detect(bars()); assert d and d["b_px"] == 103 and d["a_px"] == 100 and d["sl"] > d["entry"] > d["tp"] > 0 and d["hh"] >= 0.03, d
+assert cvd.detect(bars(False)) is None                                             # CVD теж вищий — дивергенції немає
+db = os.path.join(tempfile.mkdtemp(), "t.db"); store.init(db); now = float(T0 + P * 240 + 60)
+sid = cvd.step(db, "AAAUSDT", bars(), now, -1.5)
+r = _fetchall(db, "SELECT seq, hyp_json, direction, confirm_ts FROM br_test_signal WHERE sig_id = ?", (sid,))[0]; hy = json.loads(r[1])
+assert r[0] == 1 and r[2] == "SHORT" and hy["cv_top"] and not hy.get("mute") and hy["div"]["b_px"] == 103 and r[3] + 14400 == T0 + P * 240, (r, hy)
+assert cvd.step(db, "AAAUSDT", bars(), now + 10, -1.5) is None                     # одна угода на монету на 8 діб
+s2 = cvd.step(db, "BBBUSDT", bars(), now, 0.9); h2 = json.loads(_fetchall(db, "SELECT hyp_json, seq FROM br_test_signal WHERE sig_id = ?", (s2,))[0][0])
+assert h2["mute"] == "BTCUP" and not h2["cv_top"], h2                               # біткоїн за добу росте → тихий запис
+s3 = cvd.step(db, "CCCUSDT", bars(), now, -0.2); h3 = json.loads(_fetchall(db, "SELECT hyp_json FROM br_test_signal WHERE sig_id = ?", (s3,))[0][0])
+assert not h3.get("mute") and not h3["cv_top"], h3                                  # надсилається, але без TOP
+row = dict(zip(["sig_id", "seq", "symbol", "direction", "entry", "sl", "targets_json", "hyp_json", "created_ts", "confirm_ts"], _fetchall(db, "SELECT sig_id, seq, symbol, direction, entry, sl, targets_json, hyp_json, created_ts, confirm_ts FROM br_test_signal WHERE sig_id = ?", (sid,))[0]))
+assert card.hold_hours(row) == 192 and card.hold_text(row) == "до 8 діб" and card.is_h4(row) and card.strat(row)[0] == "ДИВЕРГЕНЦІЯ"
+cap, _ = card.build_caption(row); assert "TOP — БРАТИ" in cap and "ДИВЕРГЕНЦІЯ №1" in cap and "тримати до 8 діб" in cap, cap
+# лінія для графіка
+from datetime import datetime, timezone
+b = bars(); rows = [{"ts": datetime.fromtimestamp(float(t), timezone.utc).isoformat(), "high": float(h), "low": float(l), "volume": float(v), "taker_buy": float(x)} for t, h, l, v, x in zip(b["t"], b["h"], b["l"], b["v"], b["tb"])]
+dv = cvd.divs(rows); assert any(x["k"] == "bear" and x["p2"] == 103 and x["p1"] == 100 for x in dv), dv
+rows[-5].pop("taker_buy"); assert cvd.divs(rows) == []                              # немає обсягу купівель — лінії немає
+import office_lev as lv
+z = lv.zvirka(db, prices={"AAAUSDT": 99.0}, now=now + 3600); assert any("ДИВЕРГЕНЦІЯ" in json.dumps(x, ensure_ascii=False)[:200] for x in z["rows"]), [list(x)[:4] for x in z["rows"]]
+print("ok cvd")

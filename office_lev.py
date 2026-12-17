@@ -148,13 +148,14 @@ def _dm(ts: float) -> str:
 
 
 def _strat(sig_id: str) -> str:
-    return "СВІНГ" if sig_id.startswith("SW|") else ("ІНТРАДЕЙ" if sig_id.startswith("TD|") else ("ВІДСКОК" if sig_id.startswith("BN|") else ("ПРОБІЙ" if sig_id.startswith("IM|") else ("ПОВТОР" if sig_id.startswith("RP|") else ("ВИХІД З КАНАЛУ" if sig_id.startswith("TR|") else ("ПРЯМОКУТНИК" if sig_id.startswith("PR|") else ("ГЛИБОКИЙ ПРОКОЛ" if sig_id.startswith("DP|") else "B&R")))))))
+    return "СВІНГ" if sig_id.startswith("SW|") else ("ІНТРАДЕЙ" if sig_id.startswith("TD|") else ("ВІДСКОК" if sig_id.startswith("BN|") else ("ПРОБІЙ" if sig_id.startswith("IM|") else ("ПОВТОР" if sig_id.startswith("RP|") else ("ВИХІД З КАНАЛУ" if sig_id.startswith("TR|") else ("ПРЯМОКУТНИК" if sig_id.startswith("PR|") else ("ГЛИБОКИЙ ПРОКОЛ" if sig_id.startswith("DP|") else ("ДИВЕРГЕНЦІЯ" if sig_id.startswith("CV|") else "B&R"))))))))
 
 
 def _hold_s(sig_id: str) -> float:
     if sig_id.startswith("RP|"): return 60 * 86400.0
     if sig_id.startswith("TR|"): return 20 * 86400.0
     if sig_id.startswith(("PR|", "DP|")): return 20 * 86400.0
+    if sig_id.startswith("CV|"): return 8 * 86400.0
     return 10 * 86400.0 if sig_id.startswith("SW|") else (72 * 3600.0 if sig_id.startswith("IM|") else 48 * 3600.0)
 
 
@@ -174,7 +175,7 @@ def _rows(db: str, since: float, silent: bool = False) -> List[Dict[str, Any]]:
     from office_bridge import _fetchall
     cols = "sig_id, seq, symbol, direction, entry, sl, targets_json, hyp_json, created_ts, status"
     out = []
-    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%' OR sig_id LIKE 'RP|%' OR sig_id LIKE 'TR|%' OR sig_id LIKE 'PR|%' OR sig_id LIKE 'DP|%') " + ("" if silent else " AND (msg_id IS NULL OR msg_id <> -1)") + " AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
+    for r in _fetchall(db, f"SELECT {cols} FROM br_test_signal WHERE (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%' OR sig_id LIKE 'RP|%' OR sig_id LIKE 'TR|%' OR sig_id LIKE 'PR|%' OR sig_id LIKE 'DP|%' OR sig_id LIKE 'CV|%') " + ("" if silent else " AND (msg_id IS NULL OR msg_id <> -1)") + " AND (status = 'SENT' OR created_ts >= ?) ORDER BY created_ts", (since,)):
         d = dict(zip(cols.split(", "), r))
         try: d["tp"] = float((json.loads(d["targets_json"]) or [{}])[0].get("p"))
         except Exception: d["tp"] = None
@@ -391,7 +392,7 @@ def _zopen(prices: Dict[str, float], sym: str, dr: str, e: Any, sl: Any, R: floa
 
 
 def _ztf(pfx: str) -> str:
-    return "4h" if pfx in ("SW", "DP", "PR") else ("15m" if pfx == "TD" else "1h")
+    return "4h" if pfx in ("SW", "DP", "PR", "CV") else ("15m" if pfx == "TD" else "1h")
 
 
 def _zi(sym: str, dr: str, k: str, v: Optional[float], ts: Any, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -418,7 +419,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
     """Живий підсумок стратегій: закриті (стоп / ціль / за часом) і відкриті угоди, суми при ризику RISK_USD. Без комісії."""
     from office_bridge import _fetchall
     now = time.time() if now is None else now; R = risk_usd(); prices = live_prices()["val"] if prices is None else prices; out = []
-    for pfx, name in (("SW", "СВІНГ"), ("TD", "ІНТРАДЕЙ"), ("BN", "ВІДСКОК"), ("IM", "ПРОБІЙ"), ("RP", "ПОВТОР"), ("TR", "ВИХІД З КАНАЛУ"), ("PR", "ПРЯМОКУТНИК"), ("DP", "ГЛИБОКИЙ ПРОКОЛ")):
+    for pfx, name in (("SW", "СВІНГ"), ("TD", "ІНТРАДЕЙ"), ("BN", "ВІДСКОК"), ("IM", "ПРОБІЙ"), ("RP", "ПОВТОР"), ("TR", "ВИХІД З КАНАЛУ"), ("PR", "ПРЯМОКУТНИК"), ("DP", "ГЛИБОКИЙ ПРОКОЛ"), ("CV", "ДИВЕРГЕНЦІЯ")):
         rs = _fetchall(db, "SELECT sig_id, symbol, direction, entry, sl, targets_json, status, created_ts FROM br_test_signal WHERE sig_id LIKE ? AND (msg_id IS NULL OR msg_id <> -1) ORDER BY created_ts", (pfx + "|%",))
         tout = {sid: px for sid, px in _fetchall(db, "SELECT sig_id, price FROM br_test_event WHERE level = 'TIMEOUT' AND sig_id LIKE ?", (pfx + "|%",))}
         evs: Dict[str, Dict[str, Any]] = {}

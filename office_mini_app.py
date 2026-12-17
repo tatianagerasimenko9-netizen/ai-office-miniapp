@@ -1506,7 +1506,12 @@ class Handler(BaseHTTPRequestHandler):
             import office_day_levels as _lvl
             rows = fetch_candles_history(sym, tf, 500, int(end * 1000) if end > 0 else None)
             bars = [[_lvl._ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows] if isinstance(rows, list) else []
-            return self._send_json(200, {"ok": bool(bars), "sym": sym.replace("USDT", ""), "tf": tf, "bars": bars})
+            try:
+                from office_td.cvd import divs as _divs
+                _dv = _divs(rows) if isinstance(rows, list) else []                       # 💠 дивергенції CVD для сяючої лінії (17.12.2026)
+            except Exception:  # noqa: BLE001
+                _dv = []
+            return self._send_json(200, {"ok": bool(bars), "sym": sym.replace("USDT", ""), "tf": tf, "bars": bars, "div": _dv})
         if u.path == "/api/lev/advice":                         # кнопка «ℹ️ Пояснення» під порадою в Telegram
             import office_advice as _adv
             key = (parse_qs(u.query).get("key") or [""])[0][:200]

@@ -48,9 +48,10 @@ def h4_from_h1(rows: List[dict]) -> Optional[Dict[str, np.ndarray]]:
     if not isinstance(rows, list) or len(rows) < 800: return None
     t = np.array([_epoch(x) for x in rows]); g = lambda k: np.array([float(x[k]) for x in rows])
     d = pd.DataFrame({"t": t, "o": g("open"), "h": g("high"), "l": g("low"), "c": g("close")}); d["b"] = (d.t // PER * PER).astype(float)
-    a = d.groupby("b").agg(n=("t", "size"), o=("o", "first"), h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index()
+    d["v"] = [float(x.get("volume") or 0.0) for x in rows]; d["tb"] = [float(x["taker_buy"]) if x.get("taker_buy") is not None else np.nan for x in rows]   # для 💠 ДИВЕРГЕНЦІЇ (CVD)
+    a = d.groupby("b").agg(n=("t", "size"), o=("o", "first"), h=("h", "max"), l=("l", "min"), c=("c", "last"), v=("v", "sum"), tb=("tb", lambda x: x.sum(min_count=len(x)))).reset_index()
     a = a[a.n == 4]
-    return {"t": a.b.to_numpy(float), "o": a.o.to_numpy(float), "h": a.h.to_numpy(float), "l": a.l.to_numpy(float), "c": a.c.to_numpy(float)}
+    return {"t": a.b.to_numpy(float), "o": a.o.to_numpy(float), "h": a.h.to_numpy(float), "l": a.l.to_numpy(float), "c": a.c.to_numpy(float), "v": a.v.to_numpy(float), "tb": a.tb.to_numpy(float)}
 
 
 HOT_ATR = 8.0      # «перегрів»: ціна далі ніж 8 ATR(14, H4) від 200-середньої в бік угоди (журнал BZ; ГІПОТЕЗА, рішення власниці 28.11.2026 — не надсилати)
@@ -305,6 +306,12 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
                 _dv.step(db, sym, b, now)
             except Exception as exc:  # noqa: BLE001
                 print(f"[div-shadow] {sym}: {type(exc).__name__}: {exc}", flush=True)
+            if sym not in COMMODITIES:
+                try:                                                                        # 💠 «ДИВЕРГЕНЦІЯ» (CV): SHORT за ведмежою дивергенцією CVD (рішення власниці 17.12.2026; журнал FH)
+                    from office_td import cvd as _cv
+                    _cv.step(db, sym, b, now, _btc24())
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[cvd] {sym}: {type(exc).__name__}: {exc}", flush=True)
             try:                                                                            # «ПОВТОР» (RP): SHORT після видихлого відскоку сильного СВІНГу (рішення власниці 06.12.2026)
                 from office_td import repeat as _rp
                 _rp.step(db, sym, b, now)

@@ -2247,3 +2247,81 @@ try:
         rc_ = P[P.t_in >= t_last - 60 * 86400]; pr(f"      за останні 60 днів даних: {len(rc_)} угод ${rc_.u.sum():+,.0f}")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v52:", exc); traceback.print_exc()
+
+# ---------- v53 ДИВЕРГЕНЦІЯ CVD НА РАХУНКУ $4000 (17.12.2026, власниця: «Перевір») — записано ДО запуску ----------
+# Ідея — матеріал власниці (канал Sync & Trade), числа — ГІПОТЕЗА (як cvd_lab.py, журнал FF). CVD = накопичена (купівлі ринком − продажі ринком), taker_buy з klines Binance.
+# Сигнал: ведмежа дивергенція ЗА ТРЕНДОМ (ціна нижче MA200): два сусідні максимуми (k=3) за 5–60 барів, ціна вищий максимум, CVD нижчий → SHORT на відкритті після підтвердження.
+# Стоп 2×ATR(14), ціль 6R, ≤48 барів, одна позиція на монету, комісія 0,10% + прослизання, ризик $10 (і $5). ТФ 1h і 4h. Монети — крипто з набору СВІНГу.
+# Показуємо: окремо 2022–24 | 2025–26; разом з набором B0 (прибуток, падіння, найгірший місяць); перетин із СВІНГ SHORT набору; як фільтр для СВІНГ SHORT набору (дивергенція за 48 год до входу).
+pr("\n=== v53 ДИВЕРГЕНЦІЯ CVD НА РАХУНКУ ===")
+try:
+    def klt(j):
+        s, ym = j; raw = get(f"https://data.binance.vision/data/futures/um/monthly/klines/{s}/1h/{s}-1h-{ym}.zip"); out = []
+        if raw:
+            for ln in zipfile.ZipFile(io.BytesIO(raw)).read(f"{s}-1h-{ym}.csv").decode().splitlines():
+                p = ln.split(",")
+                try: out.append((int(p[0]) // 1000, float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5]), float(p[9])))
+                except Exception: pass
+        return s, out
+    TRAD = {"XAUUSDT", "XAGUSDT", "XPTUSDT", "XPDUSDT", "CLUSDT", "BZUSDT", "NATGASUSDT", "COPPERUSDT", "NVDAUSDT", "TSLAUSDT", "SPCXUSDT", "MSTRUSDT", "COINUSDT"}
+    CS = [s for s in SYMS if s not in TRAD]
+    jt = []
+    for s in CS:
+        d = dt.date(2021, 9, 1)
+        while d <= dt.date(2026, 11, 1): jt.append((s, d.strftime("%Y-%m"))); d = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    HT = {}
+    with ThreadPoolExecutor(32) as ex:
+        for s, r in ex.map(klt, jt): HT.setdefault(s, []).extend(r)
+    HT = {s: np.array(sorted(set(v))) for s, v in HT.items() if len(v) > 5000}
+    pr(f"  монет з даними купівель ринком: {len(HT)}")
+    def cvd_trades(per_, risk=10.0):
+        rows = []
+        for s, a in HT.items():
+            df = pd.DataFrame(a, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t")
+            if per_ > 3600: df = df.groupby(df.t // per_ * per_).agg(t=("t", "first"), o=("o", "first"), h=("h", "max"), l=("l", "min"), c=("c", "last"), v=("v", "sum"), tb=("tb", "sum")).reset_index(drop=True)
+            t, o, h, l, c, v, tb = (df[k].to_numpy() for k in ("t", "o", "h", "l", "c", "v", "tb")); n = len(c)
+            cv = np.cumsum(2 * tb - v); pc = np.r_[c[0], c[:-1]]; A = pd.Series(np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))).rolling(14).mean().to_numpy(); m2 = pd.Series(c).rolling(200).mean().to_numpy()
+            hp = [i for i in range(3, n - 3) if h[i] == h[i - 3:i + 4].max()]; busy = -1
+            for a_, b_ in zip(hp[:-1], hp[1:]):
+                i = b_ + 3
+                if not 5 <= b_ - a_ <= 60 or not h[b_] > h[a_] or not cv[b_] < cv[a_] or i + 1 >= n or i <= busy or not A[i] > 0 or np.isnan(m2[i]) or not c[i] < m2[i]: continue
+                e = o[i + 1]; rk = 2 * A[i]; r = None; j = i + 1
+                while j < min(n, i + 49):
+                    if h[j] >= e + rk: r = -1.0; break
+                    if l[j] <= e - 6 * rk: r = 6.0; break
+                    j += 1
+                jj = min(j, n - 1)
+                if r is None: r = (e - c[jj]) / rk
+                rows.append(("CVD", s, -1, float(t[i + 1]), float(t[jj] + per_), risk * (r - cost("sl" if r <= -1 else "tp", rk / e)), int(pd.Timestamp(t[i + 1], unit="s").year)))
+                busy = jj
+        return pd.DataFrame(rows, columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
+    y25 = pd.Timestamp("2025-01-01").timestamp()
+    def ust(u):
+        u = u.sort_index(); eq = 4000 + u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+        mo = u.groupby(pd.to_datetime(u.index * 86400, unit="s").to_period("M")).sum(); yr = u.groupby(pd.to_datetime(u.index * 86400, unit="s").year).sum()
+        return f"${u.sum():+,.0f} · падіння ${(eq - pk).min():,.0f} · найгірший місяць ${mo.min():+,.0f} · мінусових місяців {100 * (mo < 0).mean():.0f}% · " + " ".join(f"{y}:{v_:+,.0f}" for y, v_ in yr.items())
+    lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400); rng_ = range(lo_b, hi_b + 1)
+    bs = B0.groupby((B0.t_out // 86400).astype(int)).u.sum().reindex(rng_, fill_value=0.0)
+    pr(f"  набір B0 сам: {ust(bs)}")
+    nsym = lambda x: str(x).upper().replace("USDT", "") + "USDT"
+    swS = B0[(B0.src == "СВІНГ") & (B0.side < 0)].copy() if "sym" in B0.columns else B0.iloc[0:0]
+    for per_, nm in ((3600, "1 год"), (14400, "4 год")):
+        for rk_ in (10.0, 5.0):
+            P = cvd_trades(per_, rk_); P = P[P.t_in >= pd.Timestamp("2022-01-01").timestamp()]
+            if not len(P): pr(f"  {nm} ${rk_:.0f}: угод немає"); continue
+            a1, a2 = P[P.t_in < y25], P[P.t_in >= y25]
+            du = P.groupby((P.t_out // 86400).astype(int)).u.sum()
+            pr(f"  CVD SHORT {nm}, ризик ${rk_:.0f}: угод {len(P)} ({len(P) / ((P.t_in.max() - P.t_in.min()) / 86400 / 30.4):.1f}/міс.), у плюсі {100 * (P.u > 0).mean():.0f}%, ${P.u.mean():+.2f}/угоду · 2022–24 ${a1.u.mean():+.2f} ({len(a1)}) | 2025–26 ${a2.u.mean():+.2f} ({len(a2)})")
+            pr(f"      окремо 2022–26: {ust(du)}")
+            pr(f"      РАЗОМ з набором (2024–26): {ust(bs + du.reindex(rng_, fill_value=0.0))}")
+            if rk_ == 10.0 and len(swS):
+                ss = swS.assign(k=swS.sym.map(nsym)); tin = ss.groupby("k").t_in.apply(lambda x: np.sort(x.to_numpy())).to_dict()
+                ov = np.array([bool(len(tin.get(s, [])) and np.any(np.abs(tin[s] - ti) <= 48 * 3600)) for s, ti in zip(P.sym, P.t_in)])
+                Q = P[~ov]; dq = Q.groupby((Q.t_out // 86400).astype(int)).u.sum()
+                pr(f"      збігаються зі СВІНГ SHORT набору (±48 год, та сама монета): {100 * ov.mean():.0f}%; без збігів: {len(Q)} угод ${Q.u.mean():+.2f} → разом з набором: {ust(bs + dq.reindex(rng_, fill_value=0.0))}")
+                cvd_t = P.groupby("sym").t_in.apply(lambda x: np.sort(x.to_numpy())).to_dict()
+                had = np.array([bool(len(cvd_t.get(k, [])) and np.any((ti - cvd_t[k] >= 0) & (ti - cvd_t[k] <= 48 * 3600))) for k, ti in zip(ss.k, ss.t_in)])
+                h1, h0 = ss[had], ss[~had]
+                pr(f"      як позначка до СВІНГ SHORT набору: з дивергенцією CVD за 48 год до входу {len(h1)} угод ${h1.u.mean() if len(h1) else 0:+.2f} (2024 ${h1[h1.t_in < y25].u.mean() if len(h1[h1.t_in < y25]) else 0:+.2f} | 2025–26 ${h1[h1.t_in >= y25].u.mean() if len(h1[h1.t_in >= y25]) else 0:+.2f}) · без {len(h0)} угод ${h0.u.mean():+.2f} (2024 ${h0[h0.t_in < y25].u.mean():+.2f} | 2025–26 ${h0[h0.t_in >= y25].u.mean():+.2f})")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v53:", exc); traceback.print_exc()
