@@ -229,6 +229,7 @@ def _parse_event(msg: Any) -> Optional[Tuple[str, str, Dict[str, Any]]]:
         tf = str(k.get("i"))
         row = {"open": float(k["o"]), "high": float(k["h"]), "low": float(k["l"]), "close": float(k["c"]),
                "volume": float(k["v"]), "ts": _iso(int(k["t"])), "src": "binance_futures"}
+        if k.get("V") is not None: row["taker_buy"] = float(k["V"])      # «хто тисне»: об'єм ринкових покупок — для CVD (як kline[9] у REST)
     except (KeyError, TypeError, ValueError):
         return None
     return sym, tf, row
