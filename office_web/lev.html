@@ -304,6 +304,9 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
         [[10,0.18],[5,0.35],[2,1]].forEach(function(w){var ln=SCH.addLineSeries({color:'rgba('+col+','+w[1]+')',lineWidth:w[0],priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:function(){return null}});ln.setData(pts)});
         mk.push({time:t2,position:bull?'belowBar':'aboveBar',color:'rgb('+col+')',shape:'circle',text:bull?'CVD ↑ ціна ↓':'CVD ↓ ціна ↑'})});
       mk.sort(function(a,b){return a.time-b.time});try{cs.setMarkers(mk)}catch(e){}
+      if(g.tf!=='1d'){   /* вчорашній максимум і мінімум — ті самі рівні, що в ранковому огляді (прохання власниці 17.12.2026); доба UTC, як денна свічка Binance */
+        var yd=Math.floor((x.arch?g.t_in:Date.now()/1000)/86400)-1,yh=-Infinity,yl=Infinity;B.forEach(function(b){if(Math.floor((b.time-off)/86400)===yd){if(b.high>yh)yh=b.high;if(b.low<yl)yl=b.low}});
+        if(isFinite(yh)&&isFinite(yl)){cs.createPriceLine({price:yh,color:'#60A5FA',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'вчора макс'});cs.createPriceLine({price:yl,color:'#60A5FA',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'вчора мін'})}}
       var lo_=Infinity,hi_=-Infinity;B.forEach(function(b){if(b.low<lo_)lo_=b.low;if(b.high>hi_)hi_=b.high});var pad=(hi_-lo_)*0.15;
       fetch('/api/lev/levels?sym='+encodeURIComponent(g.sym)+'&tf=1d',{cache:'no-store'}).then(function(r){return r.json()}).then(function(V){if(!V||!V.ok||!V.ladder||!SCH)return;   /* сильні рівні Офісу на графіку угоди (прохання власниці 01.12.2026: «визначити рівень — чому, де і як») */
         V.ladder.forEach(function(z){if(z.now||z.lo==null||!(z.touch>=10||z.strong))return;var m=(z.lo+z.hi)/2;if(m<lo_-pad||m>hi_+pad)return;
