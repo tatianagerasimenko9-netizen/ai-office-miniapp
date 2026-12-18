@@ -360,7 +360,12 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
     signals = []
     for d in sorted((d for d in rows if d["created_ts"] >= now - 48 * 3600 or d["status"] == "SENT"), key=lambda d: (d["status"] != "SENT", -d["created_ts"]))[:90]:   # усі АКТИВНІ незалежно від віку (СВІНГ живе до 10 діб) + закриті за 48 год
         same = open_same[d["direction"]] - (1 if d["status"] == "SENT" and "ENTRY" in d["ev"] else 0); mins = int((now - d["created_ts"]) / 60)
-        signals.append({"sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "flip": bool(_hyp(d).get("flip")), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": d["direction"],
+        try:
+            import office_marks as _mka
+            _hy_ = _hyp(d); _rk = float(_hy_.get("risk_usd") or R); _av = _mka.avg_note(d, _hy_)
+        except Exception:  # noqa: BLE001
+            _rk, _av = R, None
+        signals.append({"risk_usd": _rk, "avg_usd": (round(_av[0] * _rk / 10.0, 2) if _av else None), "avg_win": (_av[1] if _av else None), "sig_id": d["sig_id"], "strat": _strat(d["sig_id"]), "flip": bool(_hyp(d).get("flip")), "seq": d["seq"], "sym": d["symbol"].replace("USDT", ""), "dir": d["direction"], "dir_ua": d["direction"],
                         "entry": _px(float(d["entry"])), "sl": _px(float(d["sl"])), "tp": _px(d["tp"]) if d["tp"] else "—", "tp_usd": (_usd(R * abs(d["tp"] - float(d["entry"])) / abs(float(d["entry"]) - float(d["sl"]))) if d["tp"] else ""),
                         "status": ST.get(d["status"], d["status"]), "open": d["status"] == "SENT", "res": _res(d, R), "kind": {"SL": "sl", "TP1": "tp", "TP3": "tp", "TIMEOUT": "time", "SENT": "open", "NEW": "open"}.get(d["status"], "none"), "ago": (f"{mins} хв тому" if mins < 90 else f"{mins // 60} год тому"), "at": _dm(d["created_ts"]), "day": (_day(d["created_ts"]) if str(d["sig_id"]).startswith(("SW|", "IM|")) else (_eve(d["created_ts"]) if str(d["sig_id"]).startswith("TD|") else None)), "after_stop": _after(d), "marks": _marks(d), "g": _geo(d), "age_h": round((now - float((d["ev"].get("ENTRY") or (d["created_ts"], 0))[0])) / 3600.0, 1), "lev": _verdict(d, same, -R * same, R, is_open=(d["status"] == "SENT" and "ENTRY" in d["ev"]))})
     try:

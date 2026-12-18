@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 
 def _n(x: float, sym: str) -> str:
@@ -144,6 +144,18 @@ def risk_of(row: Dict[str, Any]) -> float:
     except Exception: return 10.0  # noqa: BLE001
 
 
+def risk_line(row: Dict[str, Any], hy: Optional[Dict[str, Any]] = None) -> str:
+    """«💵 Ризик: $10 на угоду · у середньому +$4,32 (+0,4 ризику), у плюсі 42%» (прохання власниці 18.12.2026)."""
+    R = risk_of(row); t = f"💵 <b>Ризик: ${R:.0f}</b> на угоду (стільки втратите, якщо спрацює Stop Loss)"
+    try:
+        import office_marks as _mk
+        a = _mk.avg_note(row, hy if hy is not None else _td_hyp(row))
+        if a: v = a[0] * R / 10.0; t += f"\n📊 На історії такі угоди в середньому <b>+${v:.2f}</b> (+{v / R:.1f} ризику), у плюсі {a[1]}%".replace(".", ",")
+    except Exception:  # noqa: BLE001
+        pass
+    return t
+
+
 def td_size(row: Dict[str, Any]) -> float:
     """Сума позиції в USDT (без плеча), щоб стоп коштував рівно ризик ($10 або $5): ризик / відстань до стопа."""
     entry, sl = float(row["entry"]), float(row["sl"])
@@ -274,6 +286,7 @@ def build_td_caption_html(row: Dict[str, Any]) -> str:
     tg = json.loads(row["targets_json"]) if isinstance(row.get("targets_json"), str) else row.get("targets") or []
     L = [f"{strat(row)[1]} <b>{html.escape(strat(row)[0])} №{int(row['seq'])}</b> · {html.escape(sym)}",
          ("📈 <b>LONG</b>" if d == "LONG" else "📉 <b>SHORT</b>") + (" · 🔄 <b>ПЕРЕВЕРНУТО</b>" if is_flip(row) else ""),   # вигляд погоджено власницею 29.11.2026: напрям окремим рядком і кольором
+         risk_line(row, hy),
          f"🟡 Entry  <code>{plain(row['entry'])}</code> (ліміт)",
          f"🔴 Stop Loss  <code>{plain(row['sl'])}</code>"]
     if tg: L.append(f"🟢 Take Profit  <code>{plain(tg[0]['p'])}</code> (ліміт)")
