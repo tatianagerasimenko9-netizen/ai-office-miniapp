@@ -2444,3 +2444,41 @@ try:
     pr(f"  довідка: СВІНГ-пачок у слабкі дні {int(badpack.sum())} (${B1.u[badpack].sum():+,.0f}); «ОБЕРЕЖНО» {int(care.sum())} (${B1.u[care].sum():+,.0f})")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v55:", exc); traceback.print_exc()
+
+# ---------- v56 ОДНА МОНЕТА — КІЛЬКА УГОД ОДНОЧАСНО (18.12.2026, власниця: «у звірці по одній монеті багато записів… чи дає це перевагу, кращий вхід, меншу просадку?») — записано ДО запуску ----------
+# База — крок 4 з v55 (як зараз у боті). Для кожної угоди: скільки вже відкрито по тій самій монеті в той самий бік / в протилежний (будь-яка стратегія).
+# Варіанти на $4000: A як зараз; B не брати, якщо по монеті вже відкрита угода в той самий бік; C такі «другі» — $5 замість повного ризику; D не брати, якщо відкрита протилежна;
+# E другі в той самий бік лише від іншої стратегії. Критерій «краще» — прибуток не менший І падіння менше, або плюс у 2024 і в 2025–26 окремо. ГІПОТЕЗА.
+pr("\n=== v56 ОДНА МОНЕТА — КІЛЬКА УГОД ===")
+try:
+    D4 = pd.concat([B2, CVt, REt]).copy(); D4["coin"] = D4.sym.astype(str).str.replace("USDT", "", regex=False).str.upper()
+    D4 = D4.sort_values("t_in", kind="stable").reset_index(drop=True)
+    def tag(d, mode):
+        keep = np.ones(len(d), bool); mult = np.ones(len(d)); same = np.zeros(len(d), int); opp = np.zeros(len(d), int); same_src = np.zeros(len(d), bool); opn = {}
+        for k, r in enumerate(d.itertuples(index=False)):
+            lst = [x for x in opn.get(r.coin, []) if x[0] > r.t_in]; opn[r.coin] = lst
+            s_ = [x for x in lst if x[1] == r.side]; o_ = [x for x in lst if x[1] != r.side]
+            same[k] = len(s_); opp[k] = len(o_); same_src[k] = any(x[2] == r.src for x in s_)
+            if mode == "B" and s_: keep[k] = False
+            if mode == "C" and s_: mult[k] = 0.5
+            if mode == "D" and o_: keep[k] = False
+            if mode == "E" and same_src[k]: keep[k] = False
+            if keep[k]: lst.append((r.t_out, r.side, r.src))
+        return keep, mult, same, opp, same_src
+    _, _, sm, op, ss = tag(D4, "A"); D4["same"] = sm; D4["opp"] = op; D4["ss"] = ss
+    y25 = pd.Timestamp("2025-01-01").timestamp()
+    def grp(nm, q):
+        q1, q2 = q[q.t_in < y25], q[q.t_in >= y25]
+        pr(f"  {nm}: {len(q)} угод ({100 * len(q) / len(D4):.0f}%) · ${q.u.mean():+.2f}/угоду · у плюсі {100 * (q.u > 0).mean():.0f}% · 2024 ${q1.u.mean() if len(q1) else 0:+.2f} | 2025–26 ${q2.u.mean() if len(q2) else 0:+.2f} · разом ${q.u.sum():+,.0f}")
+    grp("перша угода по монеті (нічого не відкрито)", D4[(D4.same == 0) & (D4.opp == 0)])
+    grp("вже відкрита в той самий бік (будь-яка)", D4[D4.same > 0])
+    grp("  …з тієї самої стратегії", D4[D4.ss])
+    grp("  …лише з іншої стратегії", D4[(D4.same > 0) & ~D4.ss])
+    grp("  …вже 2+ в той самий бік", D4[D4.same >= 2])
+    grp("вже відкрита протилежна", D4[D4.opp > 0])
+    pr("  за видами (друга в той самий бік): " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f}" for k, g in D4[D4.same > 0].groupby("src")))
+    for mode, nm in (("A", "A як зараз (крок 4)"), ("B", "B не брати, якщо по монеті вже відкрита в той самий бік"), ("C", "C такі другі — пів ризику"), ("D", "D не брати, якщо відкрита протилежна"), ("E", "E другі в той самий бік лише від іншої стратегії")):
+        kp, ml, *_ = tag(D4, mode); d = D4[kp].copy(); d["u"] = d.u * ml[kp]
+        show(nm, d[["src", "sym", "side", "t_in", "t_out", "u", "yr"]])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v56:", exc); traceback.print_exc()
