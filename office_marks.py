@@ -291,6 +291,10 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
     Вимкнути нові рядки (біткоїн, пачка): SIGNAL_BTC_MARK=0."""
     if not enabled(): return []
     out: List[Dict[str, str]] = []; sid = str(row.get("sig_id", "")); d = str(row.get("direction", "")).upper()
+    if sid.startswith("SW|") and (hy or {}).get("reentry"):                          # 🔁 ПОВТОРНИЙ ВХІД (журнал FO, FV): лише свій рядок, фільтри дня/біткоїна до нього не застосовуємо
+        out.append({"ico": "🔁", "st": "ok", "title": f"Повторний вхід: угоду СВІНГ №{(hy or {}).get('reentry_seq', '')} вибило стопом, а ціна повернулась нижче її входу. Брати.",
+                    "hist": "На історії +$2,05 на вхід, 59% у плюсі. Не надсилаємо, якщо перед першим входом була бичача дивергенція CVD."})
+        return out
     if sid.startswith("CV|"):                                                       # 💠 ДИВЕРГЕНЦІЯ: сила дивергенції (журнал FR, 18.12.2026)
         hy_ = hy or {}; t_ = hy_.get("cv_tier"); hh_ = hy_.get("hh_pct"); cd_ = hy_.get("cvdrop")
         if t_ is None and hh_ is not None and cd_ is not None:
@@ -426,6 +430,7 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
         if sid.startswith("BN|"): return ("top", "ВІДСКОК TOP — БРАТИ") if (hy or {}).get("bn_top") else None   # ВІДСКОК: без «НЕ БРАТИ» (журнал DL); TOP — журнал EH
         if sid.startswith("SW|") and (hy or {}).get("flip"):                       # перевернутий СВІНГ: біткоїна за добу не враховуємо; понеділок — пропустити (журнал DL)
             return ("skip", "ПРОПУСТИТИ — перевернутий СВІНГ у понеділок") if any(m["ico"] == "🔄" and m["st"] == "warn" for m in ms) else None
+        if sid.startswith("SW|") and (hy or {}).get("reentry"): return None             # 🔁 повторний вхід: без «пропустити/обережно» від фільтрів СВІНГу
         if sid.startswith("CV|"):
             _strong = any(m.get("ico") == "💪" for m in (ms or []))
             return ("top", "TOP — БРАТИ") if ((hy or {}).get("cv_top") or _strong) else None   # 💠 ДИВЕРГЕНЦІЯ: TOP — біткоїн за добу −1%+ і сильна дивергенція (журнал FH)
@@ -448,6 +453,7 @@ def avg_note(row: Dict[str, Any], hy: Dict[str, Any]) -> Optional[tuple]:
     """Скільки в середньому дає така угода на історії при ризику $10: (сума $, частка в плюсі %) або None (прохання власниці 18.12.2026: «пиши, скільки брати і скільки в середньому заробляємо»).
     Лише для видів, де середнє перевірене саме для цього відбору: 💠 ДИВЕРГЕНЦІЯ (журнал FH, FR)."""
     sid = str(row.get("sig_id", "")); hy = hy or {}
+    if sid.startswith("SW|") and hy.get("reentry"): return 2.05, 59
     if sid.startswith("CV|"):
         t_ = hy.get("cv_tier")
         if t_ is None and hy.get("hh_pct") is not None and hy.get("cvdrop") is not None:
