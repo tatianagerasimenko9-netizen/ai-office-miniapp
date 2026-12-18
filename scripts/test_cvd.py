@@ -12,7 +12,7 @@ def bars(cvd_drop=True):
     hh = [100, 95, 94, 93, 93.5, 94, 95, 96, 97, 98, 103, 99, 98, 97.0]          # a=100 → b=103 (+3%), між ними без вищих вершин
     for k, x in enumerate(hh): h[a + k] = x; c[a + k] = x * 0.995; l[a + k] = x * 0.99
     v = np.full(n, 1000.0); tb = np.full(n, 500.0)
-    if cvd_drop: tb[a + 1:b + 1] = 380.0                                           # між вершинами продають ринком → CVD у вершині b нижчий
+    if cvd_drop: tb[a + 1:b + 1] = 490.0                                           # між вершинами продають ринком → CVD у вершині b нижчий
     else: tb[a + 1:b + 1] = 620.0
     return {"t": T0 + P * np.arange(n), "o": c.copy(), "h": h, "l": l, "c": c, "v": v, "tb": tb}
 d = cvd.detect(bars()); assert d and d["b_px"] == 103 and d["a_px"] == 100 and d["sl"] > d["entry"] > d["tp"] > 0 and d["hh"] >= 0.03, d
@@ -44,3 +44,14 @@ _execute(db3, "UPDATE br_test_signal SET status='SENT', msg_id=5 WHERE sig_id=?"
 st = lv.state(db3, prices={"AAAUSDT": 95.0}, price_ts=now, now=now + 3600); tr = [x for g in st["groups"] for x in g["trades"]]
 assert len(tr) == 1 and tr[0]["strat"] == "ДИВЕРГЕНЦІЯ" and tr[0]["now"] is not None and tr[0]["now"] > 0 and "/8" in tr[0]["day"], tr
 print("ok cvd tile")
+# сила дивергенції: найгірші і слабкі — тихий запис; найсильніша — TOP і позначка 💪
+import office_marks as mk
+assert cvd.tier(0.068, 0.36) == "strong" and cvd.tier(0.035, 0.41) == "good" and cvd.tier(0.009, 0.07) == "weak" and cvd.tier(0.005, 0.80) == "extreme"
+r_ = {"sig_id": "CV|APTUSDT|SHORT|1", "direction": "SHORT", "symbol": "APTUSDT"}
+for hh_, cd_, ico_, vd_ in ((6.8, 0.361, "💪", "top"), (3.7, 0.415, "💠", None), (0.9, 0.073, "💠", None)):
+    hy_ = {"hh_pct": hh_, "cvdrop": cd_, "cv_top": False}; ms_ = mk.signal_marks(r_, hy_)
+    assert ms_ and ms_[0]["ico"] == ico_, ms_; v_ = mk.verdict(r_, hy_, ms_); assert (v_[0] if v_ else None) == vd_, v_
+b5 = bars(); b5["tb"][-14:-3] = 100.0                                               # дуже сильний спад CVD → «вигоріли», тихий запис
+s5 = cvd.step(db, "EEEUSDT", b5, now, -0.5); h5 = json.loads(_fetchall(db, "SELECT hyp_json FROM br_test_signal WHERE sig_id = ?", (s5,))[0][0])
+assert h5["cv_tier"] == "extreme" and h5["mute"] == "CV_EXT", h5
+print("ok cvd tiers")

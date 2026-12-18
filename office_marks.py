@@ -291,6 +291,19 @@ def signal_marks(row: Dict[str, Any], hy: Dict[str, Any]) -> List[Dict[str, str]
     Вимкнути нові рядки (біткоїн, пачка): SIGNAL_BTC_MARK=0."""
     if not enabled(): return []
     out: List[Dict[str, str]] = []; sid = str(row.get("sig_id", "")); d = str(row.get("direction", "")).upper()
+    if sid.startswith("CV|"):                                                       # 💠 ДИВЕРГЕНЦІЯ: сила дивергенції (журнал FR, 18.12.2026)
+        hy_ = hy or {}; t_ = hy_.get("cv_tier"); hh_ = hy_.get("hh_pct"); cd_ = hy_.get("cvdrop")
+        if t_ is None and hh_ is not None and cd_ is not None:
+            from office_td.cvd import tier as _tier
+            t_ = _tier(float(hh_) / 100, float(cd_))
+        det = (f"вершина +{float(hh_):.1f}% вище попередньої, покупці слабшають на {float(cd_):.2f}".replace(".", ",") if hh_ is not None and cd_ is not None else "")
+        M = {"strong": ("💪", "ok", "Найсильніша дивергенція. Брати.", "На історії +$8,97 на угоду, 56% у плюсі (2022–24 і 2025–26 однаково)."),
+             "good": ("💠", "ok", "Добра дивергенція. Брати.", "На історії +$4,32 на угоду, 42% у плюсі."),
+             "weak": ("💠", "warn", "Слабка дивергенція — Офіс такі не надсилає.", "На історії +$1,32 на угоду."),
+             "extreme": ("💠", "stop", "Покупці вже «вигоріли» — після такого часто відскок. Офіс такі не надсилає.", "На історії в боковику біткоїна −$1,73 на угоду.")}
+        if t_ in M:
+            ico, st, tt, hs = M[t_]; out.append({"ico": ico, "st": st, "title": tt + (f" ({det})" if det else ""), "hist": hs})
+        return out
     try:
         ts = row.get("created_ts") or row.get("confirm_ts")
         tm = time_mark(sid, ts) if ts else None
@@ -413,7 +426,9 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
         if sid.startswith("BN|"): return ("top", "ВІДСКОК TOP — БРАТИ") if (hy or {}).get("bn_top") else None   # ВІДСКОК: без «НЕ БРАТИ» (журнал DL); TOP — журнал EH
         if sid.startswith("SW|") and (hy or {}).get("flip"):                       # перевернутий СВІНГ: біткоїна за добу не враховуємо; понеділок — пропустити (журнал DL)
             return ("skip", "ПРОПУСТИТИ — перевернутий СВІНГ у понеділок") if any(m["ico"] == "🔄" and m["st"] == "warn" for m in ms) else None
-        if sid.startswith("CV|"): return ("top", "TOP — БРАТИ") if (hy or {}).get("cv_top") else None   # 💠 ДИВЕРГЕНЦІЯ: TOP — біткоїн за добу −1%+ і сильна дивергенція (журнал FH)
+        if sid.startswith("CV|"):
+            _strong = any(m.get("ico") == "💪" for m in (ms or []))
+            return ("top", "TOP — БРАТИ") if ((hy or {}).get("cv_top") or _strong) else None   # 💠 ДИВЕРГЕНЦІЯ: TOP — біткоїн за добу −1%+ і сильна дивергенція (журнал FH)
         if not sid.startswith(("SW|", "TD|", "IM|")): return None
         if is_top(row, hy, ms): return "top", "TOP — БРАТИ"
         day = next((m for m in ms if m["ico"] == "📅"), None); btc = [m for m in ms if m["ico"] == "₿"]; pack = next((m for m in ms if m["ico"] == "👥"), None)
