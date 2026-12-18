@@ -2503,3 +2503,22 @@ try:
     c = C7.sort_values(["t_in", "top"], ascending=[True, False]).copy(); c["rk"] = c.groupby("t_in").cumcount(); v("E пачка 10+ — не більше 5 (спершу TOP)", c[(c.wave < 10) | (c.rk < 5)])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v57:", exc); traceback.print_exc()
+
+# ---------- v58 ДРУГА УГОДА НА ТУ САМУ МОНЕТУ В ТОЙ САМИЙ БІК — БІЛЬШИЙ РИЗИК (18.12.2026, згода власниці «так») — записано ДО запуску ----------
+# Після v56: друга в той самий бік +$7,17 проти першої +$5,35. База — крок 4 (D4 з v56). F друга ×1,5 ($15 замість $10, $7,5 замість $5);
+# G ×1,5 лише коли друга від ІНШОЇ стратегії; H ×1,5, але не коли по монеті відкрита й протилежна; K ×2 (довідка). Критерій: прибуток/падіння не гірше за A
+# і прибуток більший у 2024 і в 2025–26. ГІПОТЕЗА.
+pr("\n=== v58 ДРУГА УГОДА — РИЗИК ×1,5 ===")
+try:
+    def v58(nm, m, k):
+        d = D4.copy(); d.loc[m, "u"] = d.loc[m, "u"] * k; show(nm, d[["src", "sym", "side", "t_in", "t_out", "u", "yr"]])
+        u = d.groupby((d.t_out // 86400).astype(int)).u.sum(); eq = u.sort_index().cumsum().to_numpy(); dd = (eq - np.maximum.accumulate(np.r_[0, eq])[1:]).min()
+        pr(f"      прибуток/падіння {u.sum() / abs(dd):.1f}")
+    none = np.zeros(len(D4), bool); sm = (D4.same > 0).to_numpy()
+    v58("A як зараз (крок 4)", none, 1.0)
+    v58("F друга в той самий бік ×1,5", sm, 1.5)
+    v58("G ×1,5 лише від іншої стратегії", sm & ~D4.ss.to_numpy(), 1.5)
+    v58("H ×1,5, якщо немає відкритої протилежної", sm & (D4.opp == 0).to_numpy(), 1.5)
+    v58("K друга ×2 (довідка)", sm, 2.0)
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v58:", exc); traceback.print_exc()
