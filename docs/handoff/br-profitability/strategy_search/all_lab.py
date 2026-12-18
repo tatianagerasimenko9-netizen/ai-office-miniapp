@@ -2419,9 +2419,9 @@ try:
                     j += 1
                 jj = min(j, n - 1)
                 if r is None: r = (e - c[jj]) / rk
-                rows.append(("ДИВЕРГЕНЦІЯ", s, -1, float(t[i + 1]), float(t[jj] + 14400), rk_usd * (r - cost("sl" if r <= -1 else "tp", rk / e)), int(pd.Timestamp(t[i + 1], unit="s").year)))
+                rows.append(("ДИВЕРГЕНЦІЯ", s, -1, float(t[i + 1]), float(t[jj] + 14400), rk_usd * (r - cost("sl" if r <= -1 else "tp", rk / e)), int(pd.Timestamp(t[i + 1], unit="s").year), bool(top)))
                 busy = jj
-        return pd.DataFrame(rows, columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
+        return pd.DataFrame(rows, columns=["src", "sym", "side", "t_in", "t_out", "u", "yr", "top"])
     CVt = cv_all()
     REt = RE[(RE.side < 0) & ~RE.o1][["src", "sym", "side", "t_in", "t_out", "u", "yr"]].copy() if len(RE) else pd.DataFrame(columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
     lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400); rng_ = range(lo_b, hi_b + 1)
@@ -2482,3 +2482,24 @@ try:
         show(nm, d[["src", "sym", "side", "t_in", "t_out", "u", "yr"]])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v56:", exc); traceback.print_exc()
+
+# ---------- v57 ВЕЛИКА ПАЧКА ДИВЕРГЕНЦІЙ (18.12.2026, власниця: «так, запускай» — після 17 шортів на одній свічці, 7 стопів) — записано ДО запуску ----------
+# База — крок 4 (v55). Пачка = скільки ДИВЕРГЕНЦІЙ на одній 4h-свічці входу. Варіанти: A як зараз (TOP $10 / решта $5); B пачка 10+ — усі по $5;
+# C пачка 10+ — лише TOP; D пачка 8+ — усі по $5; E пачка 10+ — не більше 5 угод (спершу TOP). Критерій: падіння менше при прибутку ≥ 95% від A,
+# або плюс і в 2024, і в 2025–26 краще за A. ГІПОТЕЗА.
+pr("\n=== v57 ВЕЛИКА ПАЧКА ДИВЕРГЕНЦІЙ ===")
+try:
+    C7 = CVt.copy(); C7["wave"] = C7.groupby("t_in").sym.transform("size"); C7["top"] = C7.top.astype(bool)
+    pr(f"  ДИВЕРГЕНЦІЙ {len(C7)}; у пачках 10+: {int((C7.wave >= 10).sum())} ({C7[C7.wave >= 10].t_in.nunique()} пачок), 8+: {int((C7.wave >= 8).sum())}")
+    for lo, hi in ((1, 2), (2, 4), (4, 8), (8, 10), (10, 99)):
+        q = C7[(C7.wave >= lo) & (C7.wave < hi)]
+        if len(q): pr(f"    пачка {lo}–{hi - 1}: {len(q)} угод · ${q.u.mean():+.2f}/угоду · 2024 ${q[q.yr <= 2024].u.mean() if (q.yr <= 2024).any() else 0:+.2f} | 2025–26 ${q[q.yr > 2024].u.mean() if (q.yr > 2024).any() else 0:+.2f} · пачки: у мінусі {100 * (q.groupby('t_in').u.sum() < 0).mean():.0f}%, найгірша ${q.groupby('t_in').u.sum().min():+.0f}")
+    base = pd.concat([B2, REt])
+    def v(nm, c): show(nm, pd.concat([base, c[["src", "sym", "side", "t_in", "t_out", "u", "yr"]]]))
+    v("A як зараз (крок 4)", C7)
+    c = C7.copy(); m = (c.wave >= 10) & c.top; c.loc[m, "u"] = c.loc[m, "u"] / 2; v("B пачка 10+ — усі по $5", c)
+    v("C пачка 10+ — лише TOP", C7[(C7.wave < 10) | C7.top])
+    c = C7.copy(); m = (c.wave >= 8) & c.top; c.loc[m, "u"] = c.loc[m, "u"] / 2; v("D пачка 8+ — усі по $5", c)
+    c = C7.sort_values(["t_in", "top"], ascending=[True, False]).copy(); c["rk"] = c.groupby("t_in").cumcount(); v("E пачка 10+ — не більше 5 (спершу TOP)", c[(c.wave < 10) | (c.rk < 5)])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v57:", exc); traceback.print_exc()
