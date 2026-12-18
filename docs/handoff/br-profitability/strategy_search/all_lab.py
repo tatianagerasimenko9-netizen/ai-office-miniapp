@@ -2389,3 +2389,58 @@ try:
         pr(f"      РАЗОМ з набором: {ust2(bs + dq)}")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v54:", exc); traceback.print_exc()
+
+# ---------- v55 ЗАГАЛЬНА КАРТИНА З УСІМА ЗНАХІДКАМИ (18.12.2026, власниця: «напиши простою мовою… скільки сигналів на день, прибуток і просадка з усім») — записано ДО запуску ----------
+# Набір B0 (як у боті до 17.12) + 💠 ДИВЕРГЕНЦІЯ (FH/FR/FU: BTC за добу ≤ +0,44%, без слабких і «вигорілих», TOP $10 / решта $5, 4h, стоп 2×ATR, ціль 6R, до 8 діб)
+# + 🔁 ПОВТОРНИЙ ВХІД SHORT (v54, без бичачої CVD) + пропозиції FW для СВІНГу: (а) пачки 10+ у пн/вт/сб/нд не надсилати; (б) «ОБЕРЕЖНО» (біткоїн за добу проти) — ризик $5.
+pr("\n=== v55 ЗАГАЛЬНА КАРТИНА ===")
+try:
+    bt_h = H1["BTCUSDT"]; bts = pd.Series(bt_h[:, 3], index=bt_h[:, 0].astype(np.int64)); b24s = (bts / bts.shift(24) - 1)
+    bdd = BDD.c; b1d = (bdd / bdd.shift(1) - 1)
+    def cv_all():
+        rows = []
+        for s, a in HT.items():
+            df = pd.DataFrame(a, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t")
+            df = df.groupby(df.t // 14400 * 14400).agg(t=("t", "first"), o=("o", "first"), h=("h", "max"), l=("l", "min"), c=("c", "last"), v=("v", "sum"), tb=("tb", "sum")).reset_index(drop=True)
+            t, o, h, l, c, v, tb = (df[k].to_numpy() for k in ("t", "o", "h", "l", "c", "v", "tb")); n = len(c)
+            cv = np.cumsum(2 * tb - v); pc = np.r_[c[0], c[:-1]]; A = pd.Series(np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))).rolling(14).mean().to_numpy(); m2 = pd.Series(c).rolling(200).mean().to_numpy()
+            vm = pd.Series(v).rolling(60).mean().to_numpy(); hp = [i for i in range(3, n - 3) if h[i] == h[i - 3:i + 4].max()]; busy = -1
+            for a_, b_ in zip(hp[:-1], hp[1:]):
+                i = b_ + 3
+                if not 5 <= b_ - a_ <= 60 or not h[b_] > h[a_] or not cv[b_] < cv[a_] or i + 1 >= n or i <= busy or not A[i] > 0 or np.isnan(m2[i]) or not c[i] < m2[i]: continue
+                dd_ = int(t[i] // 86400); b1 = b1d.get(dd_, np.nan)
+                hh = h[b_] / h[a_] - 1; cd = (cv[a_] - cv[b_]) / (vm[i] + 1e-9)
+                if not b1 == b1 or b1 > 0.0044 or cd > 0.5 or (hh < 0.03 and cd < 0.177): continue
+                top = (hh >= 0.06 and cd >= 0.177) or (b1 <= -0.0102 and (hh >= 0.03 or cd >= 0.177)); rk_usd = 10.0 if top else 5.0
+                e = o[i + 1]; rk = 2 * A[i]; r = None; j = i + 1
+                while j < min(n, i + 49):
+                    if h[j] >= e + rk: r = -1.0; break
+                    if l[j] <= e - 6 * rk: r = 6.0; break
+                    j += 1
+                jj = min(j, n - 1)
+                if r is None: r = (e - c[jj]) / rk
+                rows.append(("ДИВЕРГЕНЦІЯ", s, -1, float(t[i + 1]), float(t[jj] + 14400), rk_usd * (r - cost("sl" if r <= -1 else "tp", rk / e)), int(pd.Timestamp(t[i + 1], unit="s").year)))
+                busy = jj
+        return pd.DataFrame(rows, columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
+    CVt = cv_all()
+    REt = RE[(RE.side < 0) & ~RE.o1][["src", "sym", "side", "t_in", "t_out", "u", "yr"]].copy() if len(RE) else pd.DataFrame(columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
+    lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400); rng_ = range(lo_b, hi_b + 1)
+    CVt = CVt[(CVt.t_in >= lo_b * 86400) & (CVt.t_in <= hi_b * 86400)]; REt = REt[(REt.t_in >= lo_b * 86400)]
+    B1 = B0[["src", "sym", "side", "t_in", "t_out", "u", "yr"]].copy()
+    sw = (B1.src == "СВІНГ"); k_ = B1[sw].groupby(["t_in", "side"]).sym.transform("size").reindex(B1.index).fillna(0)
+    wd = pd.to_datetime(B1.t_in, unit="s").dt.day_of_week; badpack = sw & (k_ >= 10) & ~wd.isin([2, 3, 4])
+    b24v = np.array([b24s.get(int(x // 3600 * 3600) - 3600, np.nan) for x in B1.t_in]); care = sw & (b24v * B1.side.to_numpy() < 0)
+    def show(nm, d):
+        u = d.groupby((d.t_out // 86400).astype(int)).u.sum().reindex(rng_, fill_value=0.0); eq = 4000 + u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+        mo = u.groupby(pd.to_datetime(u.index * 86400, unit="s").to_period("M")).sum(); yr = u.groupby(pd.to_datetime(u.index * 86400, unit="s").year).sum(); days = (hi_b - lo_b + 1)
+        pr(f"  {nm}: угод {len(d)} ({len(d) / days:.1f} на день) · ${u.sum():+,.0f} · падіння ${(eq - pk).min():,.0f} ({100 * ((eq - pk) / pk).min():.0f}% від рахунку) · найгірший місяць ${mo.min():+,.0f} · мінусових місяців {100 * (mo < 0).mean():.0f}% · " + " ".join(f"{y}:{v_:+,.0f}" for y, v_ in yr.items()))
+        pr("      за видами: " + " · ".join(f"{k} {len(g)} (${g.u.sum():+,.0f})" for k, g in d.groupby("src")))
+    show("1 набір як був до 17.12", B1)
+    show("2 + ДИВЕРГЕНЦІЯ", pd.concat([B1, CVt]))
+    show("3 + ДИВЕРГЕНЦІЯ + ПОВТОРНИЙ ВХІД (як зараз у боті)", pd.concat([B1, CVt, REt]))
+    B2 = B1[~badpack].copy(); show("4 = 3, але СВІНГ-пачки в пн/вт/сб/нд не надсилати", pd.concat([B2, CVt, REt]))
+    B3 = B1[~badpack].copy(); B3.loc[care[~badpack].to_numpy(), "u"] = B3.loc[care[~badpack].to_numpy(), "u"] / 2
+    show("5 = 4 + «ОБЕРЕЖНО» СВІНГ з ризиком $5", pd.concat([B3, CVt, REt]))
+    pr(f"  довідка: СВІНГ-пачок у слабкі дні {int(badpack.sum())} (${B1.u[badpack].sum():+,.0f}); «ОБЕРЕЖНО» {int(care.sum())} (${B1.u[care].sum():+,.0f})")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v55:", exc); traceback.print_exc()
