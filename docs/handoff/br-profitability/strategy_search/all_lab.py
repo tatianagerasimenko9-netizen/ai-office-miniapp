@@ -2325,3 +2325,67 @@ try:
                 pr(f"      як позначка до СВІНГ SHORT набору: з дивергенцією CVD за 48 год до входу {len(h1)} угод ${h1.u.mean() if len(h1) else 0:+.2f} (2024 ${h1[h1.t_in < y25].u.mean() if len(h1[h1.t_in < y25]) else 0:+.2f} | 2025–26 ${h1[h1.t_in >= y25].u.mean() if len(h1[h1.t_in >= y25]) else 0:+.2f}) · без {len(h0)} угод ${h0.u.mean():+.2f} (2024 ${h0[h0.t_in < y25].u.mean():+.2f} | 2025–26 ${h0[h0.t_in >= y25].u.mean():+.2f})")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v53:", exc); traceback.print_exc()
+
+# ---------- v54 ПОВТОРНИЙ ВХІД SHORT ПІСЛЯ СТОПА СВІНГУ НА РАХУНКУ $4000 (17.12.2026, власниця: «порахуй спочатку») — записано ДО запуску ----------
+# Правило (журнал FN, sw_reentry_cvd_lab IN 72h): угода СВІНГ SHORT набору B0 закрилась стопом (high ≥ вхід + 3×ATR14 4h) → протягом 72 год 1h-закриття назад НИЖЧЕ ціни першого входу →
+# повторний SHORT за цим закриттям; стоп = найвища точка після стопа + 0,1×ATR; ціль = початкова (вхід − 18×ATR); до 240 год; ризик $10; комісія як у лабі. Один повтор на стоп.
+# Варіант «без CVD»: не робити повтор, якщо за 24 год до ПЕРШОГО входу була бичача дивергенція CVD на 1h (дані HT з v53). Також LONG-дзеркало — для довідки.
+pr("\n=== v54 ПОВТОРНИЙ ВХІД ПІСЛЯ СТОПА СВІНГУ ===")
+try:
+    def bull_div_times(s):
+        a = HT.get(s)
+        if a is None: return np.array([])
+        df = pd.DataFrame(a, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t"); t, l, h, v, tb = (df[k].to_numpy() for k in ("t", "l", "h", "v", "tb")); cv = np.cumsum(2 * tb - v); n = len(l)
+        lp = [i for i in range(3, n - 3) if l[i] == l[i - 3:i + 4].min()]; hp = [i for i in range(3, n - 3) if h[i] == h[i - 3:i + 4].max()]
+        bu = [t[b + 3] + 3600 for a_, b in zip(lp[:-1], lp[1:]) if 5 <= b - a_ <= 60 and l[b] < l[a_] and cv[b] > cv[a_]]
+        be = [t[b + 3] + 3600 for a_, b in zip(hp[:-1], hp[1:]) if 5 <= b - a_ <= 60 and h[b] > h[a_] and cv[b] < cv[a_]]
+        return np.array(bu), np.array(be)
+    DV = {s: bull_div_times(s) for s in HT}
+    swB = B0[(B0.src == "СВІНГ")].copy()
+    rows = []
+    for r in swB.itertuples():
+        s = str(r.sym).upper(); s = s if s.endswith("USDT") else s + "USDT"; a_ = H1.get(s)
+        if a_ is None: continue
+        t, h, l, c = a_[:, 0], a_[:, 1], a_[:, 2], a_[:, 3]; i0 = int(np.searchsorted(t, r.t_in))
+        if i0 < 60 or i0 >= len(t) - 2: continue
+        g4 = pd.DataFrame({"t": t[:i0], "h": h[:i0], "l": l[:i0], "c": c[:i0]}); g4 = g4.groupby(g4.t // 14400).agg(h=("h", "max"), l=("l", "min"), c=("c", "last")).tail(30)
+        pc = g4.c.shift(1); A = float(pd.concat([g4.h - g4.l, (g4.h - pc).abs(), (g4.l - pc).abs()], axis=1).max(axis=1).tail(14).mean())
+        sd = int(r.side); e = float(c[i0 - 1]); slp = e - sd * 3 * A; tp = e + sd * 18 * A
+        if not A > 0 or r.u >= 0: continue
+        k = None
+        for j in range(i0, min(len(t), int(np.searchsorted(t, r.t_out)) + 2)):
+            if (h[j] >= slp) if sd < 0 else (l[j] <= slp): k = j; break
+        if k is None: continue
+        ext = h[k] if sd < 0 else l[k]; ent = None
+        for j in range(k + 1, min(len(t) - 1, k + 73)):
+            ext = max(ext, h[j]) if sd < 0 else min(ext, l[j])
+            if (c[j] < e) if sd < 0 else (c[j] > e): ent = j; break
+        if ent is None: continue
+        e2 = float(c[ent]); sl2 = ext + 0.1 * A if sd < 0 else ext - 0.1 * A; rk = abs(e2 - sl2)
+        if rk <= 0 or rk / e2 > 0.3: continue
+        res = None; jx = min(len(t) - 1, ent + 240)
+        for j in range(ent + 1, jx + 1):
+            if (h[j] >= sl2) if sd < 0 else (l[j] <= sl2): res = -1.0; jx = j; break
+            if (l[j] <= tp) if sd < 0 else (h[j] >= tp): res = abs(tp - e2) / rk; jx = j; break
+        if res is None: res = sd * (c[jx] - e2) / rk
+        dv = DV.get(s); opp = dv[0] if (dv and sd < 0) else (dv[1] if dv else np.array([]))
+        o1 = bool(len(opp) and np.any((opp <= r.t_in) & (opp > r.t_in - 86400)))
+        rows.append(dict(src="ПОВТОР ВХОДУ", sym=s, side=sd, t_in=float(t[ent]) + 3600, t_out=float(t[jx]) + 3600, u=10 * (res - cost("sl" if res <= -1 else "tp", rk / e2)), o1=o1, yr=int(pd.Timestamp(t[ent], unit="s").year)))
+    RE = pd.DataFrame(rows)
+    y25 = pd.Timestamp("2025-01-01").timestamp(); lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400); rng_ = range(lo_b, hi_b + 1)
+    def ust2(u):
+        u = u.sort_index(); eq = 4000 + u.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+        mo = u.groupby(pd.to_datetime(u.index * 86400, unit="s").to_period("M")).sum(); yr = u.groupby(pd.to_datetime(u.index * 86400, unit="s").year).sum()
+        return f"${u.sum():+,.0f} · падіння ${(eq - pk).min():,.0f} · найгірше від рахунку {100 * ((eq - pk) / pk).min():.0f}% · найгірший місяць ${mo.min():+,.0f} · мінусових місяців {100 * (mo < 0).mean():.0f}% · " + " ".join(f"{y}:{v_:+,.0f}" for y, v_ in yr.items())
+    bs = B0.groupby((B0.t_out // 86400).astype(int)).u.sum().reindex(rng_, fill_value=0.0)
+    pr(f"  набір B0 сам: {ust2(bs)}")
+    pr(f"  стопів СВІНГу в наборі: {int((swB.u < 0).sum())}; повторних входів: {len(RE)}")
+    for nm, m in (("SHORT, усі", (RE.side < 0)), ("SHORT, без бичачої CVD перед першим входом", (RE.side < 0) & ~RE.o1), ("SHORT, лише після бичачої CVD", (RE.side < 0) & RE.o1),
+                  ("LONG, усі (довідка)", (RE.side > 0)), ("SHORT без CVD + LONG", ((RE.side < 0) & ~RE.o1) | (RE.side > 0))):
+        q = RE[m]
+        if not len(q): pr(f"  {nm}: немає"); continue
+        q1, q2 = q[q.t_in < y25], q[q.t_in >= y25]; dq = q.groupby((q.t_out // 86400).astype(int)).u.sum().reindex(rng_, fill_value=0.0)
+        pr(f"  {nm}: {len(q)} входів ({len(q) / max(1, (hi_b - lo_b) / 30.4):.1f}/міс.), ${q.u.mean():+.2f}/вхід, у плюсі {100 * (q.u > 0).mean():.0f}% · 2024 ${q1.u.mean() if len(q1) else 0:+.2f} ({len(q1)}) | 2025–26 ${q2.u.mean() if len(q2) else 0:+.2f} ({len(q2)})")
+        pr(f"      РАЗОМ з набором: {ust2(bs + dq)}")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v54:", exc); traceback.print_exc()

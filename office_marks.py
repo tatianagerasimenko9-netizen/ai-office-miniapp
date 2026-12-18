@@ -439,7 +439,7 @@ def side30_usd(db: str, direction: str, now: Optional[float] = None) -> Optional
         now = time.time() if now is None else now; tot = 0.0; n = 0
         rows = _fetchall(db, "SELECT s.sig_id, s.entry, s.sl, s.targets_json, s.status, e.price, e.touched_ts FROM br_test_signal s JOIN br_test_event e ON e.sig_id = s.sig_id AND e.level = s.status "
                              "WHERE s.direction = ? AND s.status IN ('SL', 'TP1', 'TP3', 'TIMEOUT') AND s.msg_id > 0 AND e.touched_ts >= ? "
-                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%' OR s.sig_id LIKE 'TR|%' OR s.sig_id LIKE 'PR|%' OR s.sig_id LIKE 'DP|%' OR s.sig_id LIKE 'CV|%')", (direction, now - 30 * 86400))
+                             "AND (s.sig_id LIKE 'SW|%' OR s.sig_id LIKE 'TD|%' OR s.sig_id LIKE 'BN|%' OR s.sig_id LIKE 'IM|%' OR s.sig_id LIKE 'RP|%' OR s.sig_id LIKE 'TR|%' OR s.sig_id LIKE 'PR|%' OR s.sig_id LIKE 'DP|%')", (direction, now - 30 * 86400))
         for sid, e, sl, tj, st, px, _t in rows:
             e, sl = float(e), float(sl); risk = abs(e - sl); sd = 1 if direction == "LONG" else -1
             if risk <= 0: continue
@@ -722,7 +722,7 @@ def pack24(db: str, direction: str, now: Optional[float] = None) -> int:
     now = time.time() if now is None else now
     r = _fetchone(db, "SELECT COUNT(*) FROM br_test_signal WHERE direction = ? AND created_ts >= ? AND created_ts < ? AND COALESCE(seq, 0) > 0 "
                       "AND (hyp_json IS NULL OR hyp_json NOT LIKE ?) AND (sig_id LIKE 'SW|%' OR sig_id LIKE 'TD|%' OR sig_id LIKE 'BN|%' OR sig_id LIKE 'IM|%' "
-                      "OR sig_id LIKE 'RP|%' OR sig_id LIKE 'TR|%' OR sig_id LIKE 'PR|%' OR sig_id LIKE 'DP|%' OR sig_id LIKE 'CV|%')", (direction, now - 86400, now, '%"mute"%'))
+                      "OR sig_id LIKE 'RP|%' OR sig_id LIKE 'TR|%' OR sig_id LIKE 'PR|%' OR sig_id LIKE 'DP|%')", (direction, now - 86400, now, '%"mute"%'))   # 💠 CV не рахуємо: правило пачки перевірено без нього (18.12.2026)
     return int(r[0]) if r and r[0] is not None else 0
 
 
