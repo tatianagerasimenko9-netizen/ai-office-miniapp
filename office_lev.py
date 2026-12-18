@@ -159,9 +159,15 @@ def _hold_s(sig_id: str) -> float:
     return 10 * 86400.0 if sig_id.startswith("SW|") else (72 * 3600.0 if sig_id.startswith("IM|") else 48 * 3600.0)
 
 
+def _risk_of(d: Dict[str, Any], R: float) -> float:
+    try: return float((_hyp(d) or {}).get("risk_usd") or R)
+    except Exception: return R  # noqa: BLE001
+
+
 def _res(d: Dict[str, Any], R: float) -> Optional[float]:
     """Підсумок закритого сигналу в $ (стоп = −ризик, ціль = за ціною цілі, за часом = за ціною події). Для відкритих — None (рахує екран за живою ціною)."""
     try:
+        R = _risk_of(d, R)                                                          # 18.12.2026: ризик саме цього сигналу ($5/$10/$15), а не загальний
         e, sl = float(d["entry"]), float(d["sl"]); risk = abs(e - sl); side = 1 if d["direction"] == "LONG" else -1
         if d["status"] == "SL": return -R
         if d["status"] in ("TP1", "TP3") and d.get("tp"): return round(R * abs(d["tp"] - e) / risk, 1)
@@ -191,6 +197,7 @@ def _rows(db: str, since: float, silent: bool = False) -> List[Dict[str, Any]]:
 
 
 def _trade(d: Dict[str, Any], price: Optional[float], now: float, R: float) -> Dict[str, Any]:
+    R = _risk_of(d, R)                                                              # 18.12.2026: $ за ризиком саме цього сигналу
     side = 1 if d["direction"] == "LONG" else -1; e, sl = float(d["entry"]), float(d["sl"]); risk = abs(e - sl); t_in = float(d["ev"]["ENTRY"][0]); hold = _hold_s(d["sig_id"])
     sw = d["sig_id"].startswith("SW|"); hy = _hyp(d); sym = d["symbol"].replace("USDT", "")
     t: Dict[str, Any] = {"sig_id": d["sig_id"], "seq": d["seq"], "sym": sym, "strat": _strat(d["sig_id"]), "dir": d["direction"], "dir_ua": "LONG" if side > 0 else "SHORT", "entry": _px(e), "sl": _px(sl),
