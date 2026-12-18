@@ -444,6 +444,22 @@ def verdict(row: Dict[str, Any], hy: Dict[str, Any], marks: Optional[List[Dict[s
     return None
 
 
+def avg_note(row: Dict[str, Any], hy: Dict[str, Any]) -> Optional[tuple]:
+    """Скільки в середньому дає така угода на історії при ризику $10: (сума $, частка в плюсі %) або None (прохання власниці 18.12.2026: «пиши, скільки брати і скільки в середньому заробляємо»).
+    Лише для видів, де середнє перевірене саме для цього відбору: 💠 ДИВЕРГЕНЦІЯ (журнал FH, FR)."""
+    sid = str(row.get("sig_id", "")); hy = hy or {}
+    if sid.startswith("CV|"):
+        t_ = hy.get("cv_tier")
+        if t_ is None and hy.get("hh_pct") is not None and hy.get("cvdrop") is not None:
+            from office_td.cvd import tier as _tier
+            t_ = _tier(float(hy["hh_pct"]) / 100, float(hy["cvdrop"]))
+        if t_ == "strong": return 8.97, 56
+        if hy.get("cv_top"): return 7.00, 51
+        if t_ == "good": return 4.32, 42
+        return 3.08, 40
+    return None
+
+
 VERDICT_ICON = {"top": "⭐⭐⭐", "stop": "⛔", "skip": "⚠️", "care": "🟡"}
 
 

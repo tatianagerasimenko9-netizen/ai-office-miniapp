@@ -116,7 +116,16 @@ def render_td(row, bars):
             fig.patches.append(FancyBboxPatch((.04, 1 - u(y0 + h)), .92, u(h), boxstyle="round,pad=0.002,rounding_size=0.012", transform=fig.transFigure, facecolor=face, edgecolor=edge, linewidth=lw))
         y = 1.7 + 4.1 + .22
         box(y, .78)
-        fig.text(.07, 1 - u(y + .39), "ВІДКРИЙ НА", color=DIM, fontsize=13, fontweight="bold", va="center")
+        try:
+            import office_marks as _mk2
+            _av = _mk2.avg_note(row, _hy)
+        except Exception:  # noqa: BLE001
+            _av = None
+        if _av:                                                # ризик і середнє на історії (прохання власниці 18.12.2026)
+            fig.text(.07, 1 - u(y + .27), "ВІДКРИЙ НА", color=DIM, fontsize=13, fontweight="bold", va="center")
+            fig.text(.07, 1 - u(y + .56), f"ризик ${RU:.0f} · у середньому +${_av[0] * RU / 10:.2f}".replace(".", ","), color=GRN, fontsize=12.5, fontweight="bold", va="center")
+        else:
+            fig.text(.07, 1 - u(y + .39), "ВІДКРИЙ НА", color=DIM, fontsize=13, fontweight="bold", va="center")
         fig.text(.93, 1 - u(y + .39), f"${usd_fmt(td_size(row))}", color=TXT, fontsize=29, fontweight="bold", va="center", ha="right")
         y += .78 + .16
         cw = .92 / 3 - .01
