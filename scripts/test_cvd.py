@@ -37,3 +37,10 @@ rows[-5].pop("taker_buy"); assert cvd.divs(rows) == []                          
 import office_lev as lv
 z = lv.zvirka(db, prices={"AAAUSDT": 99.0}, now=now + 3600); assert any("ДИВЕРГЕНЦІЯ" in json.dumps(x, ensure_ascii=False)[:200] for x in z["rows"]), [list(x)[:4] for x in z["rows"]]
 print("ok cvd")
+# плитка в апці: угода ДИВЕРГЕНЦІЇ є в групах стану (ціна і «день x/8»), а не «ціна оновлюється»
+from office_bridge import _execute
+db3 = os.path.join(tempfile.mkdtemp(), "s.db"); store.init(db3); s9 = cvd.step(db3, "AAAUSDT", bars(), now, -1.5)
+_execute(db3, "UPDATE br_test_signal SET status='SENT', msg_id=5 WHERE sig_id=?", (s9,)); _execute(db3, "INSERT INTO br_test_event(sig_id, level, touched_ts, price, ts) VALUES (?,?,?,?,?)", (s9, "ENTRY", now + 10, 96.5, now + 10))
+st = lv.state(db3, prices={"AAAUSDT": 95.0}, price_ts=now, now=now + 3600); tr = [x for g in st["groups"] for x in g["trades"]]
+assert len(tr) == 1 and tr[0]["strat"] == "ДИВЕРГЕНЦІЯ" and tr[0]["now"] is not None and tr[0]["now"] > 0 and "/8" in tr[0]["day"], tr
+print("ok cvd tile")
