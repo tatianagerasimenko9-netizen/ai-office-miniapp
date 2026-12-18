@@ -75,6 +75,7 @@ def step(db: str, sym: str, b: Dict[str, np.ndarray], now: float, btc24: Optiona
     if tr == "extreme" and os.getenv("CV_MUTE_EXT", "1") == "1": hyp["mute"] = hyp.get("mute") or "CV_EXT"     # рішення власниці 18.12.2026
     if tr == "weak" and os.getenv("CV_MUTE_WEAK", "1") == "1": hyp["mute"] = hyp.get("mute") or "CV_WEAK"
     if not live(): hyp["mute"] = hyp.get("mute") or "CV_OFF"
+    if not top and os.getenv("CV_HALF", "1") == "1": hyp["risk_usd"] = 5; hyp["risk_why"] = "cv_not_top"   # рішення власниці 18.12.2026: TOP $10, решта $5 (журнал FU)
     seq = 0
     if not hyp.get("mute"):
         nxt = _fetchone(db, "SELECT COALESCE(MAX(seq), 0) + 1 FROM br_test_signal WHERE sig_id LIKE 'CV|%'"); seq = int(nxt[0]) if nxt else 1

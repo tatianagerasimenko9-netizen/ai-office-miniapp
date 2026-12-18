@@ -147,6 +147,9 @@ def risk_of(row: Dict[str, Any]) -> float:
 def risk_line(row: Dict[str, Any], hy: Optional[Dict[str, Any]] = None) -> str:
     """«💵 Ризик: $10 на угоду · у середньому +$4,32 (+0,4 ризику), у плюсі 42%» (прохання власниці 18.12.2026)."""
     R = risk_of(row); t = f"💵 <b>Ризик: ${R:.0f}</b> на угоду (стільки втратите, якщо спрацює Stop Loss)"
+    why = {"cv_not_top": "не TOP — половинний ризик (на історії так падіння на чверть менше)", "rs_strong": "монета вже обігнала біткоїн", "rs_weak": "монета відстала від біткоїна",
+           "beta_hi": "монета скаче сильніше за біткоїн", "pack": "за добу вже багато наших сигналів у цей бік"}.get(str(_td_hyp(row).get("risk_why") or ""))
+    if why and R != 10: t += f"\n   ↳ ${R:.0f}, а не $10: {why}"
     try:
         import office_marks as _mk
         a = _mk.avg_note(row, hy if hy is not None else _td_hyp(row))

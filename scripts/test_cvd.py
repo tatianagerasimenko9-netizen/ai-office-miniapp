@@ -55,3 +55,14 @@ b5 = bars(); b5["tb"][-14:-3] = 100.0                                           
 s5 = cvd.step(db, "EEEUSDT", b5, now, -0.5); h5 = json.loads(_fetchall(db, "SELECT hyp_json FROM br_test_signal WHERE sig_id = ?", (s5,))[0][0])
 assert h5["cv_tier"] == "extreme" and h5["mute"] == "CV_EXT", h5
 print("ok cvd tiers")
+# TOP $10, решта $5 (рішення власниці 18.12.2026) і $ в апці за ризиком сигналу
+dbh = os.path.join(tempfile.mkdtemp(), "h.db"); store.init(dbh)
+sA = cvd.step(dbh, "AAAUSDT", bars(), now, -1.5); sB = cvd.step(dbh, "BBBUSDT", bars(), now, -0.2)
+hA, hB = (json.loads(_fetchall(dbh, "SELECT hyp_json FROM br_test_signal WHERE sig_id = ?", (x,))[0][0]) for x in (sA, sB))
+assert hA["cv_top"] and not hA.get("risk_usd") and hB.get("risk_usd") == 5 and hB["risk_why"] == "cv_not_top", (hA, hB)
+rB = dict(zip(["sig_id", "seq", "symbol", "direction", "entry", "sl", "targets_json", "hyp_json", "created_ts", "confirm_ts"], _fetchall(dbh, "SELECT sig_id, seq, symbol, direction, entry, sl, targets_json, hyp_json, created_ts, confirm_ts FROM br_test_signal WHERE sig_id = ?", (sB,))[0]))
+cB, _ = card.build_caption(rB); assert "Ризик: $5" in cB and "не TOP" in cB and "+$2,16" in cB, cB
+_execute(dbh, "UPDATE br_test_signal SET status='SENT', msg_id=7 WHERE sig_id=?", (sB,)); _execute(dbh, "INSERT INTO br_test_event(sig_id, level, touched_ts, price, ts) VALUES (?,?,?,?,?)", (sB, "ENTRY", now + 10, 96.5, now + 10))
+stB = lv.state(dbh, prices={"BBBUSDT": 101.393}, price_ts=now, now=now + 3600); tB = [x for g in stB["groups"] for x in g["trades"]][0]
+assert abs(tB["now"] + 5.0) < 0.2, tB["now"]                                        # біля стопа = −$5, а не −$10
+print("ok cvd risk")
