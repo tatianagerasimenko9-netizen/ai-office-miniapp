@@ -183,7 +183,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
 def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
     """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
     from office_bridge import _execute, _fetchall
-    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY', 'SW_BTCHOT', 'SW_ALTRUN', 'SW_SWEPT') AND symbol = ? AND status = 'OPEN'", (sym,)):
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_PACKDAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY', 'SW_BTCHOT', 'SW_ALTRUN', 'SW_SWEPT') AND symbol = ? AND status = 'OPEN'", (sym,)):
         sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
         if risk <= 0: continue
         for i in idx:
@@ -230,7 +230,7 @@ def swept_long(b: Dict[str, np.ndarray]) -> bool:
 
 
 def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, flat: Optional[Callable] = None) -> int:
-    """Рішення власниці 06.12.2026 (RULES_V2, журнал DU–DV): СВІНГ надсилаємо в ср–пт (UTC, день закриття бару); у пн/вт/сб/нд — лише якщо на цьому барі 10+ СВІНГів в один бік (пачка);
+    """Рішення власниці 06.12.2026 (RULES_V2, журнал DU–DV): СВІНГ надсилаємо в ср–пт (UTC, день закриття бару); у пн/вт/сб/нд — тихий запис (пачки 10+ теж — з 18.12.2026, SW_MUTE_PACKDAY);
     перевернутий СВІНГ — будь-коли, крім понеділка. Решта — тихий запис (sw_shadow: SW_DAY / SW_FLIP_MON). Без RULES_V2 — як було: надсилаємо всі."""
     from collections import Counter
     try:
@@ -246,7 +246,11 @@ def _decide(db: str, cands: List[Dict[str, Any]], now: float, btc24: Callable, f
                 if c["flip"] and time.gmtime(now).tm_wday == 0: _shadow_mute(db, "SW_FLIP_MON", c, now); continue
                 eo = c["side"] > 0 and c["sym"] not in COMMODITIES and _mk.eth_open(c["sym"], now)      # відкривач ETH/BTC (10.12.2026)
                 if eo: c["eth_open"] = True
-                if not c["flip"] and not eo and time.gmtime(c["bar_open"] + PER).tm_wday not in (2, 3, 4) and k < PACK_N: _shadow_mute(db, "SW_DAY", c, now); continue
+                if not c["flip"] and not eo and time.gmtime(c["bar_open"] + PER).tm_wday not in (2, 3, 4):
+                    if k < PACK_N: _shadow_mute(db, "SW_DAY", c, now); continue
+                    # крок 4 (згода власниці 18.12.2026, журнал FX): пачки в пн/вт/сб/нд теж не надсилаємо — на картці вони «ПРОПУСТИТИ»;
+                    # all_lab v55: 257 угод за 2024–26 дали лише +$228, без них падіння −$799 замість −$967. Повернути: SW_MUTE_PACKDAY=0.
+                    if os.getenv("SW_MUTE_PACKDAY", "1").strip().lower() in ("1", "true", "yes", "on"): _shadow_mute(db, "SW_PACKDAY", c, now); continue
                 # кроки 1 і 4 (рішення власниці 07.12.2026, журнал EA/EB): у боковику BTC — без СВІНГ-болінджера; SHORT — не при «сходинках угору»
                 if not c["flip"] and not eo and set(c["keys"]) == {"bollinger"} and flat is not None and flat() and os.getenv("SW_MUTE_BOLL_FLAT", "1").strip().lower() in ("1", "true", "yes", "on"):
                     _shadow_mute(db, "SW_BOLL_FLAT", c, now); continue

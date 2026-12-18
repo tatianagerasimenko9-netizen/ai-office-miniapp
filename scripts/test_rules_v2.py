@@ -14,6 +14,11 @@ def bar_on(wd):                                                   # бар, що
 db = os.path.join(tempfile.mkdtemp(), "t.db"); store.init(db)
 mon, wed = bar_on(0), bar_on(2); now_mon = mon + PER + 60
 C = lambda sym, side, bo, flip=False: dict(sym=sym, side=side, keys=["rsi2"], bar_open=bo, close=100.0, atr=1.0, hot=False, flip=flip)
+# крок 4 (18.12.2026): пачка 10+ у понеділок — тихий запис SW_PACKDAY, не надсилаємо; у середу пачка надсилається
+assert swing._decide(db, [C(f"Q{i}USDT", -1, mon) for i in range(10)], now_mon, lambda: 1.0) == 0
+assert len(_fetchall(db, "SELECT 1 FROM sw_shadow WHERE kind = 'SW_PACKDAY'", ())) == 10
+assert not _fetchall(db, "SELECT 1 FROM br_test_signal WHERE sig_id LIKE 'SW|Q%'", ())
+os.environ["SW_MUTE_PACKDAY"] = "0"                # далі — стара поведінка (вмикач повернення)
 cands = [C(f"S{i}USDT", -1, mon) for i in range(10)] + [C(f"L{i}USDT", 1, mon) for i in range(3)]
 made = swing._decide(db, cands, now_mon, lambda: 1.0)
 assert made == 10, made
