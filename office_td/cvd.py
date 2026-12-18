@@ -18,6 +18,15 @@ import pandas as pd
 
 PER = 14400; K = 3; GAP = (5, 60); STOP_ATR = 2.0; TP_R = 6.0; HOLD = 48
 BTC_UP = 0.44; TOP_BTC = -1.0; TOP_HH = 0.03; TOP_CVD = 0.177
+CVD_EXT = 0.5; STRONG_HH = 0.06      # 18.12.2026 (журнал FR): спад CVD > 0,5 — найгірші, вершина <3% і спад <0,177 — слабкі (обидва — тихий запис); вершина ≥6% і спад 0,177–0,5 — найсильніші
+
+
+def tier(hh: float, cvdrop: float) -> str:
+    """Сила дивергенції за історією (2022–26, лише ті, що надсилаються): strong +$8,97/угоду (56% у плюсі), good +$4,32, weak +$1,32, extreme +$2,43 (у боковику BTC −$1,73)."""
+    if cvdrop > CVD_EXT: return "extreme"
+    if hh < TOP_HH and cvdrop < TOP_CVD: return "weak"
+    if hh >= STRONG_HH and cvdrop >= TOP_CVD: return "strong"
+    return "good"
 
 
 def live() -> bool:
@@ -57,11 +66,14 @@ def step(db: str, sym: str, b: Dict[str, np.ndarray], now: float, btc24: Optiona
     store.init(db); te = d["bar_ts"] + PER; sid = f"CV|{sym}|SHORT|{int(te)}"
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id = ?", (sid,)): return None
     if _fetchone(db, "SELECT 1 FROM br_test_signal WHERE sig_id LIKE 'CV|%' AND symbol = ? AND created_ts >= ?", (sym, now - HOLD * PER)): return None
-    top = btc24 is not None and btc24 <= TOP_BTC and (d["hh"] >= TOP_HH or d["cvdrop"] >= TOP_CVD)
+    tr = tier(d["hh"], d["cvdrop"])
+    top = (btc24 is not None and btc24 <= TOP_BTC and (d["hh"] >= TOP_HH or d["cvdrop"] >= TOP_CVD) and tr != "extreme") or tr == "strong"
     hyp: Dict[str, Any] = {"strategy": "CVD", "tf_s": PER, "hold": "до 8 діб", "btc24": None if btc24 is None else round(btc24, 2), "cv_top": bool(top),
-                           "div": {"a_t": d["a_t"], "a_px": d["a_px"], "b_t": d["b_t"], "b_px": d["b_px"]}, "hh_pct": round(100 * d["hh"], 1), "cvdrop": round(d["cvdrop"], 3),
+                           "div": {"a_t": d["a_t"], "a_px": d["a_px"], "b_t": d["b_t"], "b_px": d["b_px"]}, "hh_pct": round(100 * d["hh"], 1), "cvdrop": round(d["cvdrop"], 3), "cv_tier": tr,
                            "why": "ціна зробила вищий максимум, а покупці ринком слабшають (CVD нижче) — ведмежа дивергенція на тренді вниз"}
     if btc24 is None or btc24 > BTC_UP: hyp["mute"] = "BTCUP"                     # біткоїн за добу росте (або невідомо) — на історії −$1,90 на угоду
+    if tr == "extreme" and os.getenv("CV_MUTE_EXT", "1") == "1": hyp["mute"] = hyp.get("mute") or "CV_EXT"     # рішення власниці 18.12.2026
+    if tr == "weak" and os.getenv("CV_MUTE_WEAK", "1") == "1": hyp["mute"] = hyp.get("mute") or "CV_WEAK"
     if not live(): hyp["mute"] = hyp.get("mute") or "CV_OFF"
     seq = 0
     if not hyp.get("mute"):
