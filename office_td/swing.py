@@ -356,6 +356,11 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _tsm.cycle(db, fetch, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[tsm-shadow] {type(exc).__name__}: {exc}", flush=True)
+    try:                                                   # 🔁 ПОВТОРНИЙ ВХІД SHORT після стопа СВІНГу (раз на годину; рішення власниці 18.12.2026, журнал FV)
+        from office_td import reentry as _re
+        _re.cycle(db, fetch, now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[reentry] {type(exc).__name__}: {exc}", flush=True)
     try:                                                   # тихий журнал «SHORT після мегазлету» (раз на добу, окремий потік, без повідомлень; журнал EV)
         from office_td import shadow_mega as _mg
         _mg.cycle(db, now)
