@@ -2419,9 +2419,9 @@ try:
                     j += 1
                 jj = min(j, n - 1)
                 if r is None: r = (e - c[jj]) / rk
-                rows.append(("ДИВЕРГЕНЦІЯ", s, -1, float(t[i + 1]), float(t[jj] + 14400), rk_usd * (r - cost("sl" if r <= -1 else "tp", rk / e)), int(pd.Timestamp(t[i + 1], unit="s").year)))
+                rows.append(("ДИВЕРГЕНЦІЯ", s, -1, float(t[i + 1]), float(t[jj] + 14400), rk_usd * (r - cost("sl" if r <= -1 else "tp", rk / e)), int(pd.Timestamp(t[i + 1], unit="s").year), bool(top)))
                 busy = jj
-        return pd.DataFrame(rows, columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
+        return pd.DataFrame(rows, columns=["src", "sym", "side", "t_in", "t_out", "u", "yr", "top"])
     CVt = cv_all()
     REt = RE[(RE.side < 0) & ~RE.o1][["src", "sym", "side", "t_in", "t_out", "u", "yr"]].copy() if len(RE) else pd.DataFrame(columns=["src", "sym", "side", "t_in", "t_out", "u", "yr"])
     lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400); rng_ = range(lo_b, hi_b + 1)
@@ -2444,3 +2444,81 @@ try:
     pr(f"  довідка: СВІНГ-пачок у слабкі дні {int(badpack.sum())} (${B1.u[badpack].sum():+,.0f}); «ОБЕРЕЖНО» {int(care.sum())} (${B1.u[care].sum():+,.0f})")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v55:", exc); traceback.print_exc()
+
+# ---------- v56 ОДНА МОНЕТА — КІЛЬКА УГОД ОДНОЧАСНО (18.12.2026, власниця: «у звірці по одній монеті багато записів… чи дає це перевагу, кращий вхід, меншу просадку?») — записано ДО запуску ----------
+# База — крок 4 з v55 (як зараз у боті). Для кожної угоди: скільки вже відкрито по тій самій монеті в той самий бік / в протилежний (будь-яка стратегія).
+# Варіанти на $4000: A як зараз; B не брати, якщо по монеті вже відкрита угода в той самий бік; C такі «другі» — $5 замість повного ризику; D не брати, якщо відкрита протилежна;
+# E другі в той самий бік лише від іншої стратегії. Критерій «краще» — прибуток не менший І падіння менше, або плюс у 2024 і в 2025–26 окремо. ГІПОТЕЗА.
+pr("\n=== v56 ОДНА МОНЕТА — КІЛЬКА УГОД ===")
+try:
+    D4 = pd.concat([B2, CVt, REt]).copy(); D4["coin"] = D4.sym.astype(str).str.replace("USDT", "", regex=False).str.upper()
+    D4 = D4.sort_values("t_in", kind="stable").reset_index(drop=True)
+    def tag(d, mode):
+        keep = np.ones(len(d), bool); mult = np.ones(len(d)); same = np.zeros(len(d), int); opp = np.zeros(len(d), int); same_src = np.zeros(len(d), bool); opn = {}
+        for k, r in enumerate(d.itertuples(index=False)):
+            lst = [x for x in opn.get(r.coin, []) if x[0] > r.t_in]; opn[r.coin] = lst
+            s_ = [x for x in lst if x[1] == r.side]; o_ = [x for x in lst if x[1] != r.side]
+            same[k] = len(s_); opp[k] = len(o_); same_src[k] = any(x[2] == r.src for x in s_)
+            if mode == "B" and s_: keep[k] = False
+            if mode == "C" and s_: mult[k] = 0.5
+            if mode == "D" and o_: keep[k] = False
+            if mode == "E" and same_src[k]: keep[k] = False
+            if keep[k]: lst.append((r.t_out, r.side, r.src))
+        return keep, mult, same, opp, same_src
+    _, _, sm, op, ss = tag(D4, "A"); D4["same"] = sm; D4["opp"] = op; D4["ss"] = ss
+    y25 = pd.Timestamp("2025-01-01").timestamp()
+    def grp(nm, q):
+        q1, q2 = q[q.t_in < y25], q[q.t_in >= y25]
+        pr(f"  {nm}: {len(q)} угод ({100 * len(q) / len(D4):.0f}%) · ${q.u.mean():+.2f}/угоду · у плюсі {100 * (q.u > 0).mean():.0f}% · 2024 ${q1.u.mean() if len(q1) else 0:+.2f} | 2025–26 ${q2.u.mean() if len(q2) else 0:+.2f} · разом ${q.u.sum():+,.0f}")
+    grp("перша угода по монеті (нічого не відкрито)", D4[(D4.same == 0) & (D4.opp == 0)])
+    grp("вже відкрита в той самий бік (будь-яка)", D4[D4.same > 0])
+    grp("  …з тієї самої стратегії", D4[D4.ss])
+    grp("  …лише з іншої стратегії", D4[(D4.same > 0) & ~D4.ss])
+    grp("  …вже 2+ в той самий бік", D4[D4.same >= 2])
+    grp("вже відкрита протилежна", D4[D4.opp > 0])
+    pr("  за видами (друга в той самий бік): " + " · ".join(f"{k} {len(g)} ${g.u.mean():+.2f}" for k, g in D4[D4.same > 0].groupby("src")))
+    for mode, nm in (("A", "A як зараз (крок 4)"), ("B", "B не брати, якщо по монеті вже відкрита в той самий бік"), ("C", "C такі другі — пів ризику"), ("D", "D не брати, якщо відкрита протилежна"), ("E", "E другі в той самий бік лише від іншої стратегії")):
+        kp, ml, *_ = tag(D4, mode); d = D4[kp].copy(); d["u"] = d.u * ml[kp]
+        show(nm, d[["src", "sym", "side", "t_in", "t_out", "u", "yr"]])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v56:", exc); traceback.print_exc()
+
+# ---------- v57 ВЕЛИКА ПАЧКА ДИВЕРГЕНЦІЙ (18.12.2026, власниця: «так, запускай» — після 17 шортів на одній свічці, 7 стопів) — записано ДО запуску ----------
+# База — крок 4 (v55). Пачка = скільки ДИВЕРГЕНЦІЙ на одній 4h-свічці входу. Варіанти: A як зараз (TOP $10 / решта $5); B пачка 10+ — усі по $5;
+# C пачка 10+ — лише TOP; D пачка 8+ — усі по $5; E пачка 10+ — не більше 5 угод (спершу TOP). Критерій: падіння менше при прибутку ≥ 95% від A,
+# або плюс і в 2024, і в 2025–26 краще за A. ГІПОТЕЗА.
+pr("\n=== v57 ВЕЛИКА ПАЧКА ДИВЕРГЕНЦІЙ ===")
+try:
+    C7 = CVt.copy(); C7["wave"] = C7.groupby("t_in").sym.transform("size"); C7["top"] = C7.top.astype(bool)
+    pr(f"  ДИВЕРГЕНЦІЙ {len(C7)}; у пачках 10+: {int((C7.wave >= 10).sum())} ({C7[C7.wave >= 10].t_in.nunique()} пачок), 8+: {int((C7.wave >= 8).sum())}")
+    for lo, hi in ((1, 2), (2, 4), (4, 8), (8, 10), (10, 99)):
+        q = C7[(C7.wave >= lo) & (C7.wave < hi)]
+        if len(q): pr(f"    пачка {lo}–{hi - 1}: {len(q)} угод · ${q.u.mean():+.2f}/угоду · 2024 ${q[q.yr <= 2024].u.mean() if (q.yr <= 2024).any() else 0:+.2f} | 2025–26 ${q[q.yr > 2024].u.mean() if (q.yr > 2024).any() else 0:+.2f} · пачки: у мінусі {100 * (q.groupby('t_in').u.sum() < 0).mean():.0f}%, найгірша ${q.groupby('t_in').u.sum().min():+.0f}")
+    base = pd.concat([B2, REt])
+    def v(nm, c): show(nm, pd.concat([base, c[["src", "sym", "side", "t_in", "t_out", "u", "yr"]]]))
+    v("A як зараз (крок 4)", C7)
+    c = C7.copy(); m = (c.wave >= 10) & c.top; c.loc[m, "u"] = c.loc[m, "u"] / 2; v("B пачка 10+ — усі по $5", c)
+    v("C пачка 10+ — лише TOP", C7[(C7.wave < 10) | C7.top])
+    c = C7.copy(); m = (c.wave >= 8) & c.top; c.loc[m, "u"] = c.loc[m, "u"] / 2; v("D пачка 8+ — усі по $5", c)
+    c = C7.sort_values(["t_in", "top"], ascending=[True, False]).copy(); c["rk"] = c.groupby("t_in").cumcount(); v("E пачка 10+ — не більше 5 (спершу TOP)", c[(c.wave < 10) | (c.rk < 5)])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v57:", exc); traceback.print_exc()
+
+# ---------- v58 ДРУГА УГОДА НА ТУ САМУ МОНЕТУ В ТОЙ САМИЙ БІК — БІЛЬШИЙ РИЗИК (18.12.2026, згода власниці «так») — записано ДО запуску ----------
+# Після v56: друга в той самий бік +$7,17 проти першої +$5,35. База — крок 4 (D4 з v56). F друга ×1,5 ($15 замість $10, $7,5 замість $5);
+# G ×1,5 лише коли друга від ІНШОЇ стратегії; H ×1,5, але не коли по монеті відкрита й протилежна; K ×2 (довідка). Критерій: прибуток/падіння не гірше за A
+# і прибуток більший у 2024 і в 2025–26. ГІПОТЕЗА.
+pr("\n=== v58 ДРУГА УГОДА — РИЗИК ×1,5 ===")
+try:
+    def v58(nm, m, k):
+        d = D4.copy(); d.loc[m, "u"] = d.loc[m, "u"] * k; show(nm, d[["src", "sym", "side", "t_in", "t_out", "u", "yr"]])
+        u = d.groupby((d.t_out // 86400).astype(int)).u.sum(); eq = u.sort_index().cumsum().to_numpy(); dd = (eq - np.maximum.accumulate(np.r_[0, eq])[1:]).min()
+        pr(f"      прибуток/падіння {u.sum() / abs(dd):.1f}")
+    none = np.zeros(len(D4), bool); sm = (D4.same > 0).to_numpy()
+    v58("A як зараз (крок 4)", none, 1.0)
+    v58("F друга в той самий бік ×1,5", sm, 1.5)
+    v58("G ×1,5 лише від іншої стратегії", sm & ~D4.ss.to_numpy(), 1.5)
+    v58("H ×1,5, якщо немає відкритої протилежної", sm & (D4.opp == 0).to_numpy(), 1.5)
+    v58("K друга ×2 (довідка)", sm, 2.0)
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v58:", exc); traceback.print_exc()
