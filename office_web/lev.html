@@ -300,9 +300,9 @@ nav button.on{color:var(--gold);border-top-color:var(--gold)}
       if(tin>=B[0].time)mk.push({time:near(tin),position:long?'belowBar':'aboveBar',color:'#F2C75C',shape:long?'arrowUp':'arrowDown',text:(long?'LONG':'SHORT')});
       if(g.out&&tout>=B[0].time){var k=g.out.k;mk.push({time:near(tout),position:long?'aboveBar':'belowBar',color:k==='sl'?'#F46E5F':(k==='tp'?'#5FD39A':'#A7AAB2'),shape:'circle',text:(k==='sl'?'Stop Loss':(k==='tp'?'Take Profit':'час'))+(x.res!=null?' '+usd(x.res):'')})}
       (L.div||[]).forEach(function(d){   /* 💠 дивергенція CVD — сяюча лінія між двома вершинами/доньями (прохання власниці 17.12.2026) */
-        var t1=near(d.t1+off),t2=near(d.t2+off);if(t1<B[0].time||t2<=t1)return;var bull=d.k==='bull',col=bull?'52,211,153':'251,113,133',pts=[{time:t1,value:d.p1},{time:t2,value:d.p2}];
+        var t1=near(d.t1+off),t2=near(d.t2+off);if(t1<B[0].time||t2<=t1)return;var bull=d.k==='bull',cnv=d.k==='conv',col=cnv?'242,199,92':(bull?'52,211,153':'251,113,133'),pts=[{time:t1,value:d.p1},{time:t2,value:d.p2}];
         [[10,0.18],[5,0.35],[2,1]].forEach(function(w){var ln=SCH.addLineSeries({color:'rgba('+col+','+w[1]+')',lineWidth:w[0],priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:function(){return null}});ln.setData(pts)});
-        mk.push({time:t2,position:bull?'belowBar':'aboveBar',color:'rgb('+col+')',shape:'circle',text:bull?'CVD ↑ ціна ↓':'CVD ↓ ціна ↑'})});
+        mk.push({time:t2,position:bull?'belowBar':'aboveBar',color:'rgb('+col+')',shape:'circle',text:cnv?'CVD ↑ вершина ↓':(bull?'CVD ↑ ціна ↓':'CVD ↓ ціна ↑')})});
       mk.sort(function(a,b){return a.time-b.time});try{cs.setMarkers(mk)}catch(e){}
       if(g.tf!=='1d'){   /* вчорашній максимум і мінімум — ті самі рівні, що в ранковому огляді (прохання власниці 17.12.2026); доба UTC, як денна свічка Binance */
         var yd=Math.floor((x.arch?g.t_in:Date.now()/1000)/86400)-1,yh=-Infinity,yl=Infinity;B.forEach(function(b){if(Math.floor((b.time-off)/86400)===yd){if(b.high>yh)yh=b.high;if(b.low<yl)yl=b.low}});

@@ -1508,7 +1508,7 @@ class Handler(BaseHTTPRequestHandler):
             bars = [[_lvl._ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows] if isinstance(rows, list) else []
             try:
                 from office_td.cvd import divs as _divs
-                _dv = _divs(rows) if isinstance(rows, list) else []                       # 💠 дивергенції CVD для сяючої лінії (17.12.2026)
+                _dv = _divs(rows, conv=sym in ("BTCUSDT", "ETHUSDT")) if isinstance(rows, list) else []                       # 💠 дивергенції CVD для сяючої лінії (17.12.2026)
             except Exception:  # noqa: BLE001
                 _dv = []
             return self._send_json(200, {"ok": bool(bars), "sym": sym.replace("USDT", ""), "tf": tf, "bars": bars, "div": _dv})
