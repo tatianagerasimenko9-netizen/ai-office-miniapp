@@ -2522,3 +2522,57 @@ try:
     v58("K друга ×2 (довідка)", sm, 2.0)
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v58:", exc); traceback.print_exc()
+
+# ---------- v59 CVD НА МОМЕНТ ВХОДУ ДЛЯ ВСІХ СИГНАЛІВ (19.12.2026, власниця: «перевір ВІДСКОК з підтвердженням CVD і як би це допомогло з учорашніми стопами і з усіма сигналами») — записано ДО запуску ----------
+# Події CVD на 4h (k=3, проміжок 5–60): бичача = нижче дно + вищий CVD АБО нижча вершина + вищий CVD (конвергенція); ведмежа = вища вершина + нижчий CVD.
+# Час події — закриття бару підтвердження (b+3). Прапорці угоди: на монеті / на BTC, подія за останні 24 год (для ВІДСКОКУ — 48 год) до входу.
+# Варіанти на $4000 (база — крок 4): B ВІДСКОК лише з бичачою подією (монета або BTC, 48 год); C SHORT не брати при бичачій події BTC (24 год);
+# D SHORT по пів ризику при бичачій події BTC або монети (24 год); E LONG не брати при ведмежій події BTC (24 год); G лише ДИВЕРГЕНЦІЯ: не брати при бичачій BTC (24 год).
+# Критерій — прибуток не менший і падіння менше, або краще і в 2024, і в 2025–26. ГІПОТЕЗА.
+pr("\n=== v59 CVD НА МОМЕНТ ВХОДУ ===")
+try:
+    BULL, BEAR = {}, {}
+    for s, a in HT.items():
+        df = pd.DataFrame(a, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t")
+        g = df.groupby(df.t // 14400 * 14400).agg(t=("t", "first"), h=("h", "max"), l=("l", "min"), v=("v", "sum"), tb=("tb", "sum")).reset_index(drop=True)
+        t, h, l, v, tb = (g[k].to_numpy() for k in ("t", "h", "l", "v", "tb")); n = len(h); cv = np.cumsum(2 * tb - v)
+        hp = [i for i in range(3, n - 3) if h[i] == h[i - 3:i + 4].max()]; lp = [i for i in range(3, n - 3) if l[i] == l[i - 3:i + 4].min()]
+        bu, be = [], []
+        for a_, b_ in zip(lp[:-1], lp[1:]):
+            if 5 <= b_ - a_ <= 60 and l[b_] < l[a_] and cv[b_] > cv[a_]: bu.append(float(t[b_ + 3] + 14400) if b_ + 3 < n else np.inf)
+        for a_, b_ in zip(hp[:-1], hp[1:]):
+            if not 5 <= b_ - a_ <= 60 or b_ + 3 >= n: continue
+            tc = float(t[b_ + 3] + 14400)
+            if h[b_] < h[a_] and cv[b_] > cv[a_]: bu.append(tc)
+            if h[b_] > h[a_] and cv[b_] < cv[a_]: be.append(tc)
+        k_ = s.replace("USDT", "").upper(); BULL[k_] = np.sort(np.array(bu)); BEAR[k_] = np.sort(np.array(be))
+    def has(arr, t0, w):
+        if arr is None or not len(arr): return False
+        j = np.searchsorted(arr, t0, side="right"); return j > 0 and arr[j - 1] > t0 - w
+    D9 = D4.copy()
+    D9["c_bull"] = [has(BULL.get(c), t, 86400) for c, t in zip(D9.coin, D9.t_in)]; D9["c_bear"] = [has(BEAR.get(c), t, 86400) for c, t in zip(D9.coin, D9.t_in)]
+    D9["b_bull"] = [has(BULL.get("BTC"), t, 86400) for t in D9.t_in]; D9["b_bear"] = [has(BEAR.get("BTC"), t, 86400) for t in D9.t_in]
+    D9["c_bull48"] = [has(BULL.get(c), t, 172800) for c, t in zip(D9.coin, D9.t_in)]; D9["b_bull48"] = [has(BULL.get("BTC"), t, 172800) for t in D9.t_in]
+    pr(f"  угод {len(D9)}; з даними CVD по монеті: {int(D9.coin.isin(list(BULL)).sum())}")
+    y25 = pd.Timestamp("2025-01-01").timestamp()
+    def grp(nm, q):
+        if len(q) < 15: pr(f"    {nm}: замало ({len(q)})"); return
+        q1, q2 = q[q.t_in < y25], q[q.t_in >= y25]
+        pr(f"    {nm}: {len(q)} · ${q.u.mean():+.2f}/угоду · у плюсі {100 * (q.u > 0).mean():.0f}% · 2024 ${q1.u.mean() if len(q1) else 0:+.2f} | 2025–26 ${q2.u.mean() if len(q2) else 0:+.2f}")
+    for side, nm in ((-1, "SHORT"), (1, "LONG")):
+        q = D9[D9.side == side]; pr(f"  {nm} (усі види):")
+        grp("BTC: бичача подія CVD за 24 год", q[q.b_bull]); grp("BTC: ведмежа подія CVD за 24 год", q[q.b_bear]); grp("BTC: нічого", q[~q.b_bull & ~q.b_bear])
+        grp("монета: бичача подія за 24 год", q[q.c_bull]); grp("монета: ведмежа подія за 24 год", q[q.c_bear]); grp("монета: нічого", q[~q.c_bull & ~q.c_bear])
+    for src in ("ВІДСКОК", "ДИВЕРГЕНЦІЯ", "СВІНГ", "ІНТРАДЕЙ"):
+        q = D9[D9.src == src]; pr(f"  {src}:")
+        grp("бичача подія (монета або BTC) за 48 год", q[q.c_bull48 | q.b_bull48]); grp("без неї", q[~(q.c_bull48 | q.b_bull48)])
+        grp("BTC бичача за 24 год", q[q.b_bull]); grp("BTC ведмежа за 24 год", q[q.b_bear])
+    def v9(nm, d): show(nm, d[["src", "sym", "side", "t_in", "t_out", "u", "yr"]])
+    v9("A як зараз (крок 4)", D9)
+    v9("B ВІДСКОК лише з бичачою подією CVD (48 год)", D9[(D9.src != "ВІДСКОК") | D9.c_bull48 | D9.b_bull48])
+    v9("C SHORT не брати при бичачій події BTC (24 год)", D9[~((D9.side < 0) & D9.b_bull)])
+    d = D9.copy(); m = (d.side < 0) & (d.b_bull | d.c_bull); d.loc[m, "u"] = d.loc[m, "u"] / 2; v9("D SHORT пів ризику при бичачій BTC/монети (24 год)", d)
+    v9("E LONG не брати при ведмежій події BTC (24 год)", D9[~((D9.side > 0) & D9.b_bear)])
+    v9("G ДИВЕРГЕНЦІЯ не брати при бичачій події BTC (24 год)", D9[~((D9.src == "ДИВЕРГЕНЦІЯ") & D9.b_bull)])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v59:", exc); traceback.print_exc()
