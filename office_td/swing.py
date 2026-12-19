@@ -183,7 +183,7 @@ def record(db: str, sym: str, side: int, why_keys: List[str], bar_open: float, e
 def _resolve_muted(db: str, sym: str, b: Dict[str, np.ndarray]) -> None:
     """Результат НЕнадісланих сигналів (SW_HOT, SW_REP) — на тих самих барах H4: стоп першим, ціль, або закриття через 60 барів. Лише для звірки."""
     from office_bridge import _execute, _fetchall
-    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_PACKDAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY', 'SW_BTCHOT', 'SW_ALTRUN', 'SW_SWEPT') AND symbol = ? AND status = 'OPEN'", (sym,)):
+    for sid, direction, bar_ts, e, sl, tp in _fetchall(db, "SELECT sid, direction, bar_ts, entry, sl, tp FROM sw_shadow WHERE kind IN ('SW_HOT', 'SW_REP', 'SW_FLIP', 'SW_FLIP_L', 'SW_DAY', 'SW_PACKDAY', 'SW_FLIP_MON', 'SW_BOLL_FLAT', 'SW_STEPS', 'SW_LATE', 'SW_RALLY', 'SW_BTCHOT', 'SW_ALTRUN', 'SW_SWEPT', 'CVCONV') AND symbol = ? AND status = 'OPEN'", (sym,)):
         sd = 1 if direction == "LONG" else -1; risk = abs(e - sl); idx = [i for i in range(len(b["t"])) if b["t"][i] > bar_ts][:60]; res = None
         if risk <= 0: continue
         for i in idx:
@@ -316,6 +316,11 @@ def scan(db: str, fetch: Callable, now: Optional[float] = None, symbols: tuple =
                     _cv.step(db, sym, b, now, _btc24())
                 except Exception as exc:  # noqa: BLE001
                     print(f"[cvd] {sym}: {type(exc).__name__}: {exc}", flush=True)
+                try:                                                                        # 🟡 конвергенція CVD на BTC/ETH — лише тихий запис (журнал GG, 19.12.2026)
+                    from office_td import cvd as _cv
+                    _cv.conv_step(db, sym, b, now)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[cvd-conv] {sym}: {type(exc).__name__}: {exc}", flush=True)
             try:                                                                            # «ПОВТОР» (RP): SHORT після видихлого відскоку сильного СВІНГу (рішення власниці 06.12.2026)
                 from office_td import repeat as _rp
                 _rp.step(db, sym, b, now)

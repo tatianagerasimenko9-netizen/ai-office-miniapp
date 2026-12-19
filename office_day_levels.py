@@ -206,7 +206,7 @@ def levels(sym: str, fetch: Optional[Callable] = None, price: Optional[float] = 
                 if isinstance(rows, list) and len(rows) > 20:
                     try:
                         from office_td.cvd import divs as _divs
-                        _dv = _divs(rows)                                                  # 💠 дивергенції CVD для сяючої лінії на графіку (17.12.2026)
+                        _dv = _divs(rows, conv=sym in ("BTCUSDT", "ETHUSDT"))                                                  # 💠 дивергенції CVD для сяючої лінії на графіку (17.12.2026)
                     except Exception:  # noqa: BLE001
                         _dv = []
                     _CACHE[k] = cc = (now, [[_ts(r), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows], _dv)

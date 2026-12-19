@@ -66,3 +66,28 @@ _execute(dbh, "UPDATE br_test_signal SET status='SENT', msg_id=7 WHERE sig_id=?"
 stB = lv.state(dbh, prices={"BBBUSDT": 101.393}, price_ts=now, now=now + 3600); tB = [x for g in stB["groups"] for x in g["trades"]][0]
 assert abs(tB["now"] + 5.0) < 0.2, tB["now"]                                        # біля стопа = −$5, а не −$10
 print("ok cvd risk")
+
+# 🟡 конвергенція CVD (журнал GG): нижча вершина ціни + вищий CVD → тихий запис LONG лише для BTC/ETH
+def _conv_bars():
+    n = 260; t = np.arange(n, dtype=float) * 14400 + 1.7e9
+    c = 100 + np.sin(np.arange(n) / 6.0) * 0.5; h = c + 0.5; l = c - 0.5; v = np.full(n, 1000.0); tb = np.full(n, 500.0)
+    a, b_ = n - 1 - 3 - 20, n - 1 - 3
+    for j in range(a - 70, n): h[j] = 99.0 + 0.01 * (j - a + 70); c[j] = h[j] - 0.4   # монотонно — без зайвих вершин
+    for j in range(a + 1, b_): h[j] = 99.0 + 0.1 * (j - a); c[j] = h[j] - 0.4
+    for j in range(b_ + 1, n): h[j] = 101.0 - 0.2 * (j - b_); c[j] = h[j] - 0.4
+    h[a] = 106.0; h[b_] = 104.0                                     # друга вершина нижча
+    tb[a + 1:b_ + 1] = 700.0                                        # покупки ринком між вершинами → CVD на другій вершині вищий
+    return {"t": t, "o": c.copy(), "h": h, "l": np.minimum(l, c - 0.5), "c": c, "v": v, "tb": tb}
+from office_td import cvd as _cvm
+_cb = _conv_bars(); _cd = _cvm.conv_detect(_cb)
+assert _cd and _cd["b_px"] < _cd["a_px"] and _cd["sl"] < _cd["entry"] < _cd["tp"], _cd
+import tempfile as _tf, os as _os
+_db = _os.path.join(_tf.mkdtemp(), "c.db")
+assert _cvm.conv_step(_db, "SOLUSDT", _cb, 1.8e9) is None                 # не BTC/ETH — нічого
+_sid = _cvm.conv_step(_db, "BTCUSDT", _cb, 1.8e9); assert _sid and _sid.startswith("CVCONV|BTCUSDT|LONG|"), _sid
+from office_bridge import _fetchall as _fa
+assert _fa(_db, "SELECT kind, direction FROM sw_shadow WHERE sid = ?", (_sid,)) == [("CVCONV", "LONG")]
+import datetime as _dtm
+_rows = [{"ts": _dtm.datetime.fromtimestamp(float(_cb["t"][k]), _dtm.timezone.utc).isoformat(), "open": _cb["o"][k], "high": _cb["h"][k], "low": _cb["l"][k], "close": _cb["c"][k], "volume": _cb["v"][k], "taker_buy": _cb["tb"][k]} for k in range(len(_cb["c"]))]
+assert any(d["k"] == "conv" for d in _cvm.divs(_rows, conv=True)) and not any(d["k"] == "conv" for d in _cvm.divs(_rows))
+print("ok conv")
