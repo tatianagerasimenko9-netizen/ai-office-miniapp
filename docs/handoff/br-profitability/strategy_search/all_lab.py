@@ -2596,3 +2596,59 @@ try:
     d = D9.copy(); m = (d.src == "ДИВЕРГЕНЦІЯ") & d.b_bull48; d.loc[m, "u"] = d.loc[m, "u"] / 2; v9("H48 ДИВЕРГЕНЦІЯ пів ризику при бичачій події BTC (48 год)", d)
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v60:", exc); traceback.print_exc()
+
+# ---------- v61 ДИВЕРГЕНЦІЇ RSI ЗА ТРЕНДОМ (SHORT) НА РАХУНКУ (22.12.2026, власниця: «так» після розбору Звірки №1, журнал GM) — записано ДО запуску ----------
+# Правила — як у тихому журналі office_td/shadow_div.py: H4 з годинних, RSI14, пивот k=3, попередній сусідній пивот ≤ 60 барів; RS — вища вершина ціни, нижчий RSI;
+# HS — нижча вершина ціни, вищий RSI; «за трендом» = ціна нижче MA200 → SHORT. Вхід — закриття бару підтвердження, стоп 2×ATR14, ціль 6R, ≤ 60 барів, стоп першим.
+# Один відкритий запис на монету і вид. Наживо (Звірка): RS_T +$11,66 (27), HS_T +$4,78 (55). Варіанти на $4000 (база — крок 4): B + RS_T; C + HS_T; D + обидва;
+# E + обидва по $5; F + обидва, але не коли по монеті вже відкрита ДИВЕРГЕНЦІЯ CVD (дубль). ГІПОТЕЗА.
+pr("\n=== v61 ДИВЕРГЕНЦІЇ RSI ЗА ТРЕНДОМ ===")
+try:
+    def rsi_(x, n=14):
+        d_ = np.diff(x, prepend=x[0]); up = pd.Series(np.maximum(d_, 0)).ewm(alpha=1 / n, adjust=False).mean(); dn = pd.Series(np.maximum(-d_, 0)).ewm(alpha=1 / n, adjust=False).mean()
+        return (100 - 100 / (1 + up / dn.replace(0, np.nan))).to_numpy()
+    drow = []
+    for s, a in H1.items():
+        if s in ("XAUUSDT", "XAGUSDT", "CLUSDT", "BZUSDT", "NATGASUSDT", "NVDAUSDT", "SPCXUSDT"): continue
+        df = pd.DataFrame(a, columns=["t", "h", "l", "c"]).drop_duplicates("t")
+        g = df.groupby(df.t // 14400 * 14400).agg(t=("t", "first"), h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index(drop=True)
+        t, h, l, c = (g[k].to_numpy() for k in ("t", "h", "l", "c")); n = len(c)
+        pc = np.r_[c[0], c[:-1]]; A = pd.Series(np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc)))).rolling(14).mean().to_numpy(); m2 = pd.Series(c).rolling(200).mean().to_numpy(); R_ = rsi_(c)
+        ext = pd.Series(h).rolling(7, center=True).max().to_numpy(); piv = [i for i in range(3, n - 3) if ext[i] == h[i]]
+        busy = {"RS": -1, "HS": -1}
+        for p, q in zip(piv[:-1], piv[1:]):
+            i = q + 3
+            if q - p > 60 or q - p < 4 or i + 61 >= n or not A[i] > 0 or np.isnan(m2[i]) or not R_[q] > 0 or not R_[p] > 0: continue
+            kind = "RS" if (h[q] > h[p] and R_[q] < R_[p]) else ("HS" if (h[q] < h[p] and R_[q] > R_[p]) else None)
+            if not kind or not c[i] < m2[i] or i <= busy[kind]: continue
+            e = c[i]; rk = 2 * A[i]
+            if not 0.0005 <= rk / e <= 0.25: continue
+            r = None; j = i + 1
+            while j <= i + 60:
+                if h[j] >= e + rk: r = -1.0; break
+                if l[j] <= e - 6 * rk: r = 6.0; break
+                j += 1
+            jj = min(j, i + 60)
+            if r is None: r = (e - c[jj]) / rk
+            busy[kind] = jj
+            drow.append(dict(src="RSI_" + kind, sym=s, side=-1, t_in=float(t[i] + 14400), t_out=float(t[jj] + 14400), u=10 * (r - cost("sl" if r <= -1 else "tp", rk / e)), yr=int(pd.Timestamp(t[i], unit="s").year)))
+    DR = pd.DataFrame(drow); lo_b, hi_b = int(B0.t_in.min() // 86400), int(B0.t_out.max() // 86400)
+    DR = DR[(DR.t_in >= lo_b * 86400) & (DR.t_in <= hi_b * 86400)].copy(); DR["coin"] = DR.sym.str.replace("USDT", "", regex=False)
+    y25 = pd.Timestamp("2025-01-01").timestamp()
+    for k_ in ("RSI_RS", "RSI_HS"):
+        q = DR[DR.src == k_]; q1, q2 = q[q.t_in < y25], q[q.t_in >= y25]
+        pr(f"  {k_} окремо: {len(q)} угод ({len(q) / max(1, (hi_b - lo_b) / 30.4):.0f}/міс.) · ${q.u.mean():+.2f}/угоду · у плюсі {100 * (q.u > 0).mean():.0f}% · 2024 ${q1.u.mean():+.2f} | 2025–26 ${q2.u.mean():+.2f} · разом ${q.u.sum():+,.0f}")
+    cvo = D4[D4.src == "ДИВЕРГЕНЦІЯ"][["coin", "t_in", "t_out"]]
+    def dup(r):
+        m = cvo[(cvo.coin == r.coin) & (cvo.t_in <= r.t_in) & (cvo.t_out > r.t_in)]; return len(m) > 0
+    DR["dup"] = [dup(r) for r in DR.itertuples()]
+    pr(f"  з них у той час уже відкрита ДИВЕРГЕНЦІЯ CVD на монеті: {int(DR.dup.sum())} ({100 * DR.dup.mean():.0f}%)")
+    base = D4[["src", "sym", "side", "t_in", "t_out", "u", "yr"]]; cols = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]
+    show("A як зараз (крок 4)", base)
+    show("B + RSI звичайна ведмежа за трендом", pd.concat([base, DR[DR.src == "RSI_RS"][cols]]))
+    show("C + RSI прихована ведмежа за трендом", pd.concat([base, DR[DR.src == "RSI_HS"][cols]]))
+    show("D + обидві", pd.concat([base, DR[cols]]))
+    h5 = DR[cols].copy(); h5["u"] = h5.u / 2; show("E + обидві по $5", pd.concat([base, h5]))
+    show("F + обидві без дублів з ДИВЕРГЕНЦІЄЮ CVD", pd.concat([base, DR[~DR.dup][cols]]))
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v61:", exc); traceback.print_exc()
