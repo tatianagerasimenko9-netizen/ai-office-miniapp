@@ -2655,6 +2655,7 @@ except Exception as exc:
 
 pr("\n=== v62 СВІНГ-ПАЧКИ СР–ПТ, КОЛИ БІТКОЇН ПРОТИ НАС ===")
 try:
+    k_ = B1[sw].groupby(["t_in", "side"]).sym.transform("size").reindex(B1.index).fillna(0)
     m4 = (~badpack).to_numpy(); cols = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]
     S = B1[m4].copy(); S["k"] = k_.to_numpy()[m4]; S["wd"] = wd.to_numpy()[m4]; S["care"] = care.to_numpy()[m4]; S["sw"] = sw.to_numpy()[m4]; S["b24"] = b24v[m4]
     S = S[S.sw]; mid = S.wd.isin([2, 3, 4]); big = S.k >= 10
