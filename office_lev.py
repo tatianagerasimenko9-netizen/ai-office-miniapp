@@ -360,7 +360,7 @@ def state(db: str, prices: Optional[Dict[str, float]] = None, price_ts: Optional
             ms = _mk.signal_marks(d, _hyp(d)); out = [dict(m, sti=_mk.ST_ICON[m["st"]]) for m in ms]
             vd = _mk.verdict(d, _hyp(d), ms)
             if vd and vd[0] == "top": out.insert(0, {"ico": "⭐", "sti": "", "st": "top", "title": "TOP — брати.", "hist": "Сигнал проходить найкращий набір правил: на історії він дає більше грошей при провалі у 2,4 раза меншому."})
-            elif vd: out.insert(0, {"ico": "🚫", "sti": "", "st": "stop" if vd[0] == "stop" else "warn", "title": vd[1] + ".", "hist": "Причина — у рядках нижче. Сигнал Офіс усе одно записує, щоб перевіряти це правило."})
+            elif vd: out.insert(0, {"ico": "🟡" if vd[0] == "care" else "🚫", "sti": "", "st": "stop" if vd[0] == "stop" else "warn", "title": vd[1] + ".", "hist": "Причина — у рядках нижче. Сигнал Офіс усе одно записує, щоб перевіряти це правило."})
             return out
         except Exception: return []
     ST = {"NEW": "щойно прийшов", "SENT": "відкрито", "SL": "стоп", "TP1": "ціль", "TP3": "ціль", "TIMEOUT": "закрито за часом", "EXPIRED_UNSENT": "не надіслано", "CANCEL": "скасовано"}
