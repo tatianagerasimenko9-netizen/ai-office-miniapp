@@ -2652,3 +2652,31 @@ try:
     show("F + обидві без дублів з ДИВЕРГЕНЦІЄЮ CVD", pd.concat([base, DR[~DR.dup][cols]]))
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v61:", exc); traceback.print_exc()
+
+pr("\n=== v62 СВІНГ-ПАЧКИ СР–ПТ, КОЛИ БІТКОЇН ПРОТИ НАС ===")
+try:
+    k_ = B1[sw].groupby(["t_in", "side"]).sym.transform("size").reindex(B1.index).fillna(0)
+    m4 = (~badpack).to_numpy(); cols = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]
+    S = B1[m4].copy(); S["k"] = k_.to_numpy()[m4]; S["wd"] = wd.to_numpy()[m4]; S["care"] = care.to_numpy()[m4]; S["sw"] = sw.to_numpy()[m4]; S["b24"] = b24v[m4]
+    S = S[S.sw]; mid = S.wd.isin([2, 3, 4]); big = S.k >= 10
+    def st(nm, g):
+        if not len(g): pr(f"  {nm}: 0"); return
+        pk = g.groupby(["t_in", "side"]).u.sum(); yr = g.groupby("yr").u.mean()
+        pr(f"  {nm}: {len(g)} угод · пачок {len(pk)} · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · разом ${g.u.sum():+,.0f} · по роках $/угоду " + " ".join(f"{y}:{v:+.2f}" for y, v in yr.items()) + f" · пачок у мінусі {100 * (pk < 0).mean():.0f}% · найгірша пачка ${pk.min():+,.0f} · найкраща ${pk.max():+,.0f}")
+    st("пачка 10+ ср–пт, біткоїн ЗА нас", S[big & mid & ~S.care])
+    st("пачка 10+ ср–пт, біткоїн ПРОТИ (ОБЕРЕЖНО)", S[big & mid & S.care])
+    st("  з них SHORT", S[big & mid & S.care & (S.side < 0)])
+    st("  з них LONG", S[big & mid & S.care & (S.side > 0)])
+    ab = (S.b24 * S.side).abs() * 100
+    for lo, hi in ((0, 1), (1, 2), (2, 4), (4, 99)): st(f"  біткоїн проти на {lo}–{hi}%", S[big & mid & S.care & (ab >= lo) & (ab < hi)])
+    st("без пачки ср–пт, біткоїн ЗА нас", S[~big & mid & ~S.care])
+    st("без пачки ср–пт, біткоїн ПРОТИ", S[~big & mid & S.care])
+    key = set(zip(S[big & mid & S.care].sym, S[big & mid & S.care].t_in))
+    base = D4[cols]; isk = np.array([(a, b) in key for a, b in zip(base.sym, base.t_in)])
+    pr(f"  знайдено в кроці 4: {int(isk.sum())}")
+    show("A як зараз (крок 4)", base)
+    show("G без пачок ср–пт з біткоїном проти", base[~isk])
+    h5 = base.copy(); h5.loc[isk, "u"] = h5.u[isk] / 2; show("H такі пачки по $5", h5)
+    h15 = base.copy(); h15.loc[isk, "u"] = h15.u[isk] * 1.5; show("I такі пачки по $15", h15)
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v62:", exc); traceback.print_exc()
