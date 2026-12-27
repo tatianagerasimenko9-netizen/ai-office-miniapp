@@ -13,7 +13,7 @@ DDL = """CREATE TABLE IF NOT EXISTS book_walls (
     ts DOUBLE PRECISION NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL, price DOUBLE PRECISION NOT NULL, usd DOUBLE PRECISION NOT NULL,
     mid DOUBLE PRECISION, lo DOUBLE PRECISION, hi DOUBLE PRECISION)"""
 DEFAULT = "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,BNBUSDT,LTCUSDT,DOTUSDT,ATOMUSDT,NEARUSDT"
-SLOT = 900; TOP = 8; BUCKET = 0.001; KEEP_DAYS = 120
+SLOT = 900; OFFSET = int(os.getenv("BOOK_OFFSET", "420") or 420); TOP = 8; BUCKET = 0.001; KEEP_DAYS = 120
 _LAST = {"slot": 0, "clean": 0}
 
 
@@ -46,17 +46,17 @@ def walls(raw: Dict[str, Any], top: int = TOP, bucket: float = BUCKET) -> Option
 
 
 def cycle(db: str, now: Optional[float] = None, get=None) -> int:
-    """Раз на 15 хв (через 30+ с після початку слоту). get(url, params) → dict; за замовчуванням — office_market_data._http_get_json (з його захистом від лімітів). → скільки монет записано."""
+    """Раз на 15 хв, через OFFSET с (типово 7 хв) після початку слоту — щоб не збігатись зі свічками на початку слоту, коли офіс ставить власну паузу ваги (звіт стакану №3, журнал GP; згода власниці 27.12.2026). get(url, params) → dict; за замовчуванням — office_market_data._http_get_json (з його захистом від лімітів). → скільки монет записано."""
     if not enabled(): return 0
     now = time.time() if now is None else now; slot = int(now // SLOT)
-    if slot <= _LAST["slot"] or now - slot * SLOT < 30: return 0
+    if slot <= _LAST["slot"] or now - slot * SLOT < OFFSET: return 0
     _LAST["slot"] = slot
     from office_bridge import _execute
     _execute(db, DDL, ())
     if get is None:
         import office_market_data as md
         get = lambda url, params: md._http_get_json(url, params, scope="depth")
-    n = 0; ts = float(slot * SLOT)
+    n = 0; ts = float(slot * SLOT + OFFSET)
     for sym in symbols():
         try:
             w = walls(get("https://fapi.binance.com/fapi/v1/depth", {"symbol": sym, "limit": 1000}))
