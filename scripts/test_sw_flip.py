@@ -84,8 +84,10 @@ def test_book():
     with tempfile.TemporaryDirectory() as tmp:
         db = os.path.join(tmp, "t.db"); store.init(db); bk._LAST["slot"] = 0
         os.environ["BOOK_SYMBOLS"] = "BTCUSDT,ETHUSDT"
-        n = bk.cycle(db, now=1796256000.0 + 40, get=lambda url, params: raw); assert n == 2
-        assert bk.cycle(db, now=1796256000.0 + 100, get=lambda url, params: raw) == 0                 # той самий 15-хв слот
+        assert bk.cycle(db, now=1796256000.0 + 40, get=lambda url, params: raw) == 0                  # ще рано: знімок через 7 хв після початку слоту
+        n = bk.cycle(db, now=1796256000.0 + bk.OFFSET + 10, get=lambda url, params: raw); assert n == 2
+        assert bk.cycle(db, now=1796256000.0 + bk.OFFSET + 100, get=lambda url, params: raw) == 0      # той самий 15-хв слот
+        assert _fetchall(db, "SELECT MIN(ts) FROM book_walls", ())[0][0] == 1796256000.0 + bk.OFFSET
         rs = _fetchall(db, "SELECT symbol, side, COUNT(*) FROM book_walls GROUP BY symbol, side ORDER BY symbol, side", ())
         assert ("BTCUSDT", "M", 1) in [tuple(r) for r in rs] and ("ETHUSDT", "B", 3) in [tuple(r) for r in rs], rs
         os.environ.pop("BOOK_SYMBOLS")
