@@ -2742,3 +2742,30 @@ try:
     show("E не брати, коли 5 з 5 проти (7 днів)", base[~a5][cols])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v63:", exc); traceback.print_exc()
+
+pr("\n=== v64 ПРОГНОЗ + БІТКОЇН ЗА 3/7 ДНІВ ПО ВИДАХ ===")
+try:
+    bt_ = H1["BTCUSDT"]; bS = pd.Series(bt_[:, 3], index=bt_[:, 0].astype(np.int64))
+    def bch(ts, hrs):
+        k = int(ts // 3600 * 3600) - 3600; a_ = bS.get(k, np.nan); b_ = bS.get(k - hrs * 3600, np.nan); return a_ / b_ - 1
+    G = base.copy(); G["b3"] = [bch(x, 72) for x in G.t_in]; G["b7"] = [bch(x, 168) for x in G.t_in]
+    G["b3a"] = G.b3 * G.side < 0; G["b7a"] = G.b7 * G.side < 0; G["fa"] = (np.sign(G.f42) * G.side < 0) & G.f42.notna()
+    G["per"] = np.where(G.yr <= 2024, "2024", "2025–26")
+    def row(nm, g):
+        if len(g) < 30: return
+        p = g.groupby("per").u.mean()
+        pr(f"     {nm}: {len(g)} · ${g.u.mean():+.2f} · " + " | ".join(f"{k}:{v:+.2f}" for k, v in p.items()))
+    for src in ("ІНТРАДЕЙ", "СВІНГ", "ДИВЕРГЕНЦІЯ"):
+        g = G[G.src == src]; pr(f"  {src}: {len(g)} угод, ${g.u.mean():+.2f}")
+        for nm, m in (("BTC 3 дні ЗА", ~g.b3a), ("BTC 3 дні ПРОТИ", g.b3a), ("BTC 7 днів ЗА", ~g.b7a), ("BTC 7 днів ПРОТИ", g.b7a),
+                      ("прогноз ЗА", ~g.fa), ("прогноз ПРОТИ", g.fa), ("BTC 3 дні ПРОТИ + прогноз ПРОТИ", g.b3a & g.fa), ("BTC 7 днів ПРОТИ + прогноз ПРОТИ", g.b7a & g.fa),
+                      ("BTC 3 і 7 днів ПРОТИ", g.b3a & g.b7a), ("BTC 3 і 7 ПРОТИ + прогноз ПРОТИ", g.b3a & g.b7a & g.fa), ("SHORT, BTC 3 дні виріс > 3%", (g.side < 0) & (g.b3 > 0.03)), ("SHORT, BTC 7 днів виріс > 5%", (g.side < 0) & (g.b7 > 0.05))):
+            row(nm, g[m])
+    show("A як зараз (крок 4)", G[cols])
+    for nm, m in (("B ІНТРАДЕЙ: не брати, коли BTC 3 дні проти", (G.src == "ІНТРАДЕЙ") & G.b3a),
+                  ("C ІНТРАДЕЙ: не брати, коли BTC 3 і 7 днів проти", (G.src == "ІНТРАДЕЙ") & G.b3a & G.b7a),
+                  ("D усі: не брати, коли BTC 3 і 7 днів проти + прогноз проти", G.b3a & G.b7a & G.fa),
+                  ("E усі SHORT: не брати, коли BTC за 7 днів виріс > 5%", (G.side < 0) & (G.b7 > 0.05))):
+        show(nm, G[~m][cols]); h5 = G[cols].copy(); h5.loc[m, "u"] = h5.u[m] / 2; show("   те саме по $5", h5)
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v64:", exc); traceback.print_exc()
