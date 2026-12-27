@@ -2680,3 +2680,65 @@ try:
     h15 = base.copy(); h15.loc[isk, "u"] = h15.u[isk] * 1.5; show("I такі пачки по $15", h15)
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v62:", exc); traceback.print_exc()
+
+pr("\n=== v63 ДЗЕРКАЛЬНИЙ ПРОГНОЗ (аналоги в історії монети) ===")
+try:
+    L_, K_, HZ = 180, 5, (42, 180)
+    def c4_(a):
+        t, c = a[:, 0].astype(np.int64), a[:, 3]; m = ((t + 3600) % 14400) == 0
+        return t[m] + 3600, np.log(c[m])
+    cols = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; base = D4[cols].copy()
+    for h_ in HZ: base[f"f{h_}"] = np.nan; base[f"g{h_}"] = np.nan
+    evs = []; t24 = pd.Timestamp("2024-01-01").timestamp()
+    for s, a in H1.items():
+        if s in ("XAUUSDT", "XAGUSDT", "CLUSDT", "BZUSDT", "NATGASUSDT", "NVDAUSDT", "SPCXUSDT"): continue
+        t4, x = c4_(a); n = len(x)
+        if n < L_ + 1500: continue
+        W = np.lib.stride_tricks.sliding_window_view(x, L_); mu = W.mean(1, keepdims=True); sd = W.std(1, keepdims=True); sd[sd == 0] = np.nan
+        Z = (W - mu) / sd; Z = np.nan_to_num(Z); ends = np.arange(L_ - 1, n)
+        qi = list(range(L_ - 1 + 1500, n, 42))
+        rows_ = base.index[base.sym == s]
+        ti = np.searchsorted(t4, base.loc[rows_, "t_in"].to_numpy(), side="right") - 1
+        qi = sorted(set(qi) | set(int(v) for v in ti if v >= L_ - 1 + 1500))
+        if not qi: continue
+        Q = Z[np.array(qi) - (L_ - 1)]; C = (Z @ Q.T) / L_
+        res = {}
+        for k, i in enumerate(qi):
+            out = {}
+            for h_ in HZ:
+                ok = ends + h_ <= i
+                cc = np.where(ok, C[:, k], -9); order = np.argsort(-cc)[:200]; pick = []
+                for j in order:
+                    if cc[j] < -1: break
+                    if all(abs(j - p) >= 30 for p in pick): pick.append(j)
+                    if len(pick) == K_: break
+                if len(pick) < K_: out[h_] = (np.nan, np.nan); continue
+                fut = np.array([x[ends[j] + h_] - x[ends[j]] for j in pick])
+                out[h_] = (fut.mean(), max((fut > 0).sum(), (fut < 0).sum()))
+            res[i] = out
+            if t4[i] >= t24 and (i - (L_ - 1 + 1500)) % 42 == 0:
+                for h_ in HZ:
+                    if i + h_ < n and not np.isnan(out[h_][0]):
+                        evs.append((s, h_, int(pd.Timestamp(t4[i], unit="s").year), out[h_][0], out[h_][1], x[i + h_] - x[i], x[i] - x[i - 180]))
+        for r_, i in zip(rows_, ti):
+            if int(i) in res:
+                for h_ in HZ: base.at[r_, f"f{h_}"], base.at[r_, f"g{h_}"] = res[int(i)][h_]
+    E = pd.DataFrame(evs, columns=["sym", "h", "yr", "fc", "agree", "act", "mom"])
+    for h_ in HZ:
+        e = E[(E.h == h_) & (E.act != 0)]
+        hit = (np.sign(e.fc) == np.sign(e.act)); mh = (np.sign(e.mom) == np.sign(e.act)); up = (e.act > 0)
+        pr(f"  перевірка 1, {h_ // 6} днів: прогнозів {len(e)} ({e.sym.nunique()} монет) · вгадав напрям {100 * hit.mean():.1f}% · імпульс 30 днів {100 * mh.mean():.1f}% · «завжди вгору» {100 * up.mean():.1f}% · " + " ".join(f"{y}:{100 * hit[e.yr == y].mean():.1f}%" for y in sorted(e.yr.unique())))
+        s5 = e[e.agree == 5]; pr(f"     коли 5 з 5 згодні: {len(s5)} · вгадав {100 * (np.sign(s5.fc) == np.sign(s5.act)).mean():.1f}%")
+    for h_ in HZ:
+        b = base[base[f"f{h_}"].notna()]; ag = np.sign(b[f"f{h_}"]) * b.side > 0
+        pr(f"  перевірка 2, {h_ // 6} днів: угод з прогнозом {len(b)} з {len(base)}")
+        for nm, g in (("прогноз ЗА нас", b[ag]), ("прогноз ПРОТИ", b[~ag]), ("проти, 5 з 5", b[~ag & (b[f'g{h_}'] == 5)])):
+            pr(f"     {nm}: {len(g)} · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · " + " ".join(f"{y}:{v:+.2f}" for y, v in g.groupby('yr').u.mean().items()) + " · " + " ".join(f"{k}:{v:+.2f}({len(gg)})" for k, gg in g.groupby('src') for v in [gg.u.mean()] if len(gg) >= 30))
+    a7 = (np.sign(base.f42) * base.side < 0) & base.f42.notna(); a30 = (np.sign(base.f180) * base.side < 0) & base.f180.notna(); a5 = a7 & (base.g42 == 5)
+    show("A як зараз (крок 4)", base[cols])
+    show("B не брати, коли прогноз 7 днів проти", base[~a7][cols])
+    c5 = base[cols].copy(); c5.loc[a7, "u"] = c5.u[a7] / 2; show("C прогноз 7 днів проти — по $5", c5)
+    show("D не брати, коли прогноз 30 днів проти", base[~a30][cols])
+    show("E не брати, коли 5 з 5 проти (7 днів)", base[~a5][cols])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v63:", exc); traceback.print_exc()
