@@ -2769,3 +2769,27 @@ try:
         show(nm, G[~m][cols]); h5 = G[cols].copy(); h5.loc[m, "u"] = h5.u[m] / 2; show("   те саме по $5", h5)
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v64:", exc); traceback.print_exc()
+
+pr("\n=== v65 ІНТРАДЕЙ «ПАЧКА» (PACK) ===")
+try:
+    P = TD[(TD.b24s > -2) & ((TD.hr >= 4) | (TD.btceth == 1))].copy()
+    P["per"] = np.where(P.y <= 2024, "2024", "2025–26"); P["sz"] = np.where(P.btceth == 1, "з BTC і ETH", np.where(P.hr >= 10, "10+", np.where(P.hr >= 6, "6–9", "4–5")))
+    def st(nm, g):
+        if not len(g): pr(f"  {nm}: 0"); return
+        pk = g.groupby([g.ts // 3600, g.side]).u.sum()
+        pr(f"  {nm}: {len(g)} угод · пачок {len(pk)} · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · " + " | ".join(f"{k}:{v:+.2f} ({(g.per == k).sum()})" for k, v in g.groupby('per').u.mean().items()) + " · по роках " + " ".join(f"{k}:{v:+.2f}" for k, v in g.groupby('y').u.mean().items()) + f" · пачок у мінусі {100 * (pk < 0).mean():.0f}% · найгірша ${pk.min():+,.0f} · найкраща ${pk.max():+,.0f}")
+    st("усі пачки", P)
+    for k in ("4–5", "6–9", "10+", "з BTC і ETH"): st(f"  {k}", P[P.sz == k])
+    st("  LONG", P[P.side > 0]); st("  SHORT", P[P.side < 0])
+    st("  без кишень", P[~P.pocket.astype(bool)])
+    S_ = SENT.copy(); S_["per"] = np.where(S_.y <= 2024, "2024", "2025–26"); st("для порівняння: надіслані ІНТРАДЕЙ", S_)
+    cols = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; base = D4[cols]
+    PP = pd.DataFrame({"src": "ІНТРАДЕЙ ПАЧКА", "sym": P.sym, "side": P.side, "t_in": P.ts, "t_out": P.ts + 48 * 3600, "u": P.u, "yr": P.y})
+    lo_t = base.t_in.min(); PP = PP[PP.t_in >= lo_t]
+    show("A як зараз (крок 4)", base)
+    show("B + пачки ІНТРАДЕЙ по $10", pd.concat([base, PP]))
+    p5 = PP.copy(); p5["u"] = p5.u / 2; show("C + пачки ІНТРАДЕЙ по $5", pd.concat([base, p5]))
+    show("D + лише пачки 10+", pd.concat([base, PP[(P.loc[PP.index, "hr"] >= 10).to_numpy()]]))
+    show("E + пачки без кишень по $10", pd.concat([base, PP[(~P.loc[PP.index, "pocket"].astype(bool)).to_numpy()]]))
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v65:", exc); traceback.print_exc()
