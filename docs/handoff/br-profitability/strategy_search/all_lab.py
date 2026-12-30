@@ -2927,3 +2927,71 @@ try:
         show(f"A + {'LONG' if sd_ > 0 else 'SHORT'} {k} · {sn} · {xn}", pd.concat([A8, g[c7]]))
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v68:", exc); traceback.print_exc()
+
+pr("\n=== v69 ЯК ПРАЦЮЮТЬ БАРИ (журнал GZ, ЗОВНІШНЄ) ===")
+try:
+    FEE69 = 0.0015
+    def bars69(a, sec):
+        d_ = pd.DataFrame(a[:, :4], columns=["t", "h", "l", "c"]); d_["k"] = (d_.t // sec).astype(int)
+        g_ = d_.groupby("k").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"), n=("c", "size")); g_ = g_[g_.n >= max(1, int(0.8 * sec / 3600))]
+        t = (g_.index.to_numpy() * sec).astype(float); h, l, c = g_.h.to_numpy(), g_.l.to_numpy(), g_.c.to_numpy(); return t, np.r_[c[0], c[:-1]], h, l, c
+    def walk69(h, l, c, i, e, sl, tp, hold, sd):
+        risk = sd * (e - sl)
+        for j in range(i + 1, min(len(c), i + hold + 1)):
+            if (l[j] <= sl) if sd > 0 else (h[j] >= sl): return -1.0, j
+            if tp is not None and ((h[j] >= tp) if sd > 0 else (l[j] <= tp)): return sd * (tp - e) / risk, j
+        j = min(len(c) - 1, i + hold); return sd * (c[j] - e) / risk, j
+    R69 = []
+    for tf, sec in (("1д", 86400), ("4г", 14400)):
+        for s, a in H1.items():
+            t, o, h, l, c = bars69(a, sec); n = len(c)
+            if n < 60: continue
+            rg_ = h - l; rg_[rg_ <= 0] = np.nan; body = c - o; up = c > o; dn = c < o
+            ar20 = pd.Series(h - l).rolling(20).mean().shift(1).to_numpy()
+            hi20 = pd.Series(h).rolling(20).max().shift(1).to_numpy(); lo20 = pd.Series(l).rolling(20).min().shift(1).to_numpy()
+            mn7 = pd.Series(h - l).rolling(7).min().to_numpy()
+            pos = (c - l) / rg_; lw = (np.minimum(o, c) - l) / rg_; uw = (h - np.maximum(o, c)) / rg_
+            sig = {}
+            sig[("пін-бар", 1)] = (lw >= 2 / 3) & (pos >= 2 / 3) & (l <= lo20)
+            sig[("пін-бар", -1)] = (uw >= 2 / 3) & (pos <= 1 / 3) & (h >= hi20)
+            pb = np.r_[np.nan, body[:-1]]; po = np.r_[np.nan, o[:-1]]; pc = np.r_[np.nan, c[:-1]]
+            sig[("поглинання", 1)] = up & (pb < 0) & (c >= po) & (o <= pc) & (l <= lo20 * 1.01)
+            sig[("поглинання", -1)] = dn & (pb > 0) & (c <= po) & (o >= pc) & (h >= hi20 * 0.99)
+            ins = np.r_[False, (h[1:] <= h[:-1]) & (l[1:] >= l[:-1])]; insH = np.r_[np.nan, np.where(ins, h, np.nan)[:-1]]; insL = np.r_[np.nan, np.where(ins, l, np.nan)[:-1]]
+            sig[("внутрішній бар → вихід", 1)] = c > insH; sig[("внутрішній бар → вихід", -1)] = c < insL
+            nr = (h - l) <= mn7 + 1e-12; nrH = np.r_[np.nan, np.where(nr, h, np.nan)[:-1]]; nrL = np.r_[np.nan, np.where(nr, l, np.nan)[:-1]]
+            sig[("NR7 → вихід", 1)] = c > nrH; sig[("NR7 → вихід", -1)] = c < nrL
+            wrb = (h - l) >= 2 * ar20
+            sig[("широкий бар → за ним", 1)] = wrb & (pos >= 0.75); sig[("широкий бар → за ним", -1)] = wrb & (pos <= 0.25)
+            sig[("широкий бар → проти", 1)] = wrb & (pos <= 0.25); sig[("широкий бар → проти", -1)] = wrb & (pos >= 0.75)
+            u3 = up & np.r_[False, up[:-1]] & np.r_[False, False, up[:-2]]; d3 = dn & np.r_[False, dn[:-1]] & np.r_[False, False, dn[:-2]]
+            sig[("3 бари → далі", 1)] = u3; sig[("3 бари → далі", -1)] = d3; sig[("3 бари → проти", 1)] = d3; sig[("3 бари → проти", -1)] = u3
+            rnd = np.zeros(n, bool); rnd[25::5] = True; sig[("випадковий вхід", 1)] = rnd; sig[("випадковий вхід", -1)] = rnd
+            for (nm, sd), m in sig.items():
+                m = np.nan_to_num(m.astype(float)) > 0; busy = -1
+                for i in np.where(m)[0]:
+                    if i < 25 or i >= n - 1 or i <= busy: continue
+                    e = c[i]; ext = (l[i] if sd > 0 else h[i]) * (1 - sd * 0.002)
+                    if nm.startswith(("внутрішній", "NR7")): ext = ((insL[i] if sd > 0 else insH[i]) if nm.startswith("внутр") else (nrL[i] if sd > 0 else nrH[i])) * (1 - sd * 0.002)
+                    risk = sd * (e - ext)
+                    if not risk > 0 or risk / e > 0.3 or risk / e < 0.002: continue
+                    rp = risk / e; last = i
+                    for xn, tm in (("2R", 2), ("3R", 3), ("10 барів", None)):
+                        R, jj = walk69(h, l, c, i, e, ext, None if tm is None else e + sd * tm * risk, 10 if tm is None else 60, sd); last = max(last, jj)
+                        R69.append((tf, nm, sd, xn, s, t[i], t[jj], pd.Timestamp(t[i], unit="s").year, 10 * (R - FEE69 / rp)))
+                    if nm != "випадковий вхід": busy = i                          # один вхід на бар
+    Q9 = pd.DataFrame(R69, columns=["tf", "nm", "side", "ex", "sym", "t_in", "t_out", "yr", "u"]); Q9["per"] = np.where(Q9.yr <= 2024, "2022–24", "2025–26")
+    base9 = Q9[Q9.nm == "випадковий вхід"].groupby(["tf", "side", "ex"]).u.mean()
+    good = []
+    for (tf, nm, sd, xn), g in Q9.groupby(["tf", "nm", "side", "ex"]):
+        a1 = g[g.per == "2022–24"].u.mean(); a2 = g[g.per == "2025–26"].u.mean(); b_ = base9.get((tf, sd, xn), np.nan)
+        pr(f"  {tf} · {'LONG' if sd > 0 else 'SHORT'} · {nm} · {xn}: {len(g)} · ${g.u.mean():+.2f}/угоду (випадковий {b_:+.2f}) · у плюсі {100 * (g.u > 0).mean():.0f}% · 2022–24 {a1:+.2f} | 2025–26 {a2:+.2f} · по роках " + " ".join(f"{y}:{v:+.2f}" for y, v in g.groupby('yr').u.mean().items()))
+        if nm != "випадковий вхід" and len(g) >= 100 and a1 > 0 and a2 > 0 and g.u.mean() > b_ + 0.5: good.append((g.u.mean(), tf, nm, sd, xn))
+    pr(f"  стійких (плюс в обох періодах, ≥100 угод, краще за випадковий на $0,50+): {len(good)}")
+    c7 = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; A9 = D4[c7]; lo9 = A9.t_in.min(); show("A як зараз (крок 4)", A9)
+    for _, tf, nm, sd, xn in sorted(good, reverse=True)[:8]:
+        g = Q9[(Q9.tf == tf) & (Q9.nm == nm) & (Q9.side == sd) & (Q9.ex == xn) & (Q9.t_in >= lo9)].copy(); g["src"] = f"БАР {nm}"
+        show(f"A + {tf} {'LONG' if sd > 0 else 'SHORT'} {nm} · {xn} ($10)", pd.concat([A9, g[c7]]))
+        g2 = g.copy(); g2["u"] = g2.u / 2; show(f"A + {tf} {'LONG' if sd > 0 else 'SHORT'} {nm} · {xn} ($5)", pd.concat([A9, g2[c7]]))
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v69:", exc); traceback.print_exc()
