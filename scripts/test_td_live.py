@@ -112,6 +112,38 @@ def test_bnr_cards_unchanged():
     assert card.head(row) == "B&R LIVE · B&R-7" and card.build_card(row).startswith("B&R LIVE · B&R-7")
 
 
+def test_pack_by_signal_hour():
+    """Журнал GV: «пачка» рахується за годиною сигналу, як у лабораторії. 30.12.2026 SOL+BTC+ETH SHORT (1h-свічки 21/22/23 год, сигнал разом о 00:30) пішли як поодинокі."""
+    from office_bridge import _execute, _fetchall
+    with tempfile.TemporaryDirectory() as tmp:
+        db = setup(tmp); conf = 1798583400.0; now = conf + 300
+        for i, sym in enumerate(("SOLUSDT", "BTCUSDT", "ETHUSDT")):
+            h1 = conf - 3 * 3600 + i * 3600 - 3600
+            _execute(db, "INSERT INTO td_candidate(cand_id, symbol, direction, h1_ts, h1_close_ts, h1_entry, h1_sl, tp, score, feats_json, status, created_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (f"TD|{sym}|SHORT|{int(h1)}", sym, "SHORT", h1, h1 + 3600, 100.0, 101.0, 97.0, 1.0, "{}", "PENDING", h1 + 3600))
+        bars = [dict(ts=iso(conf - 900 * (40 - j)), open=100.0, high=100.1, low=99.9, close=100.0, volume=1.0) for j in range(40)]
+        o1, o2, o3 = live.confirm_candidate, live._warn_for, os.environ.get("TD_MUTE_PACK")
+        live.confirm_candidate = lambda cand, b, now: {"status": "CONFIRMED", "entry": 100.0, "sl": 100.6, "tp": 98.2, "k": 1, "confirm_ts": conf}
+        live._warn_for = lambda *a: []
+        os.environ["TD_MUTE_PACK"] = "1"
+        try:
+            assert live.confirm_all(db, lambda *a, **k: bars, now, STUB) == 3
+            rows = {r[0]: json.loads(r[1]) for r in _fetchall(db, "SELECT symbol, hyp_json FROM br_test_signal WHERE sig_id LIKE 'TD|%'", ())}
+            assert all(h["cluster"]["n"] == 2 for h in rows.values()), {k: h["cluster"] for k, h in rows.items()}
+            assert all(h.get("mute") == "PACK" for h in rows.values()), {k: h.get("mute") for k, h in rows.items()}
+            # наступний прохід у ту саму годину: інший напрям — не пачка; той самий бік — бачить трьох із бази
+            _execute(db, "INSERT INTO td_candidate(cand_id, symbol, direction, h1_ts, h1_close_ts, h1_entry, h1_sl, tp, score, feats_json, status, created_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     ("TD|ADAUSDT|LONG|1", "ADAUSDT", "LONG", conf - 7200, conf - 3600, 100.0, 99.0, 103.0, 1.0, "{}", "PENDING", conf))
+            live.confirm_candidate = lambda cand, b, now: {"status": "CONFIRMED", "entry": 100.0, "sl": 99.4, "tp": 101.8, "k": 1, "confirm_ts": conf + 900}
+            assert live.confirm_all(db, lambda *a, **k: bars, now + 900, STUB) == 1
+            h = json.loads(_fetchall(db, "SELECT hyp_json FROM br_test_signal WHERE symbol = 'ADAUSDT'", ())[0][0])
+            assert h["cluster"]["n"] == 0 and h.get("mute") != "PACK", h
+        finally:
+            live.confirm_candidate, live._warn_for = o1, o2
+            if o3 is None: os.environ.pop("TD_MUTE_PACK", None)
+            else: os.environ["TD_MUTE_PACK"] = o3
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn): fn(); print("ok", name)

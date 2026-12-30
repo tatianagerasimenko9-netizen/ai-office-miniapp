@@ -220,8 +220,13 @@ def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[floa
         stop_tag = None
     try:
         from office_bridge import _fetchall
-        others = _fetchall(db, "SELECT symbol FROM td_candidate WHERE h1_ts = ? AND direction = ? AND cand_id != ? ORDER BY symbol", (cand["h1_ts"], cand["direction"], cand["cand_id"] if cand.get("cand_id") else f"TD|{cand['symbol']}|{cand['direction']}|{int(cand['h1_ts'])}"))
-        cluster = {"n": len(others), "syms": [str(r[0]).replace("USDT", "") for r in others][:8]}
+        # «Пачка» = інші ІНТРАДЕЙ в той самий бік, підтверджені в ту саму годину (як у лабораторії: ts // 3600 за часом сигналу; журнал GV, згода власниці 30.12.2026).
+        # Раніше рахували за годиною 1h-свічки — і 30.12 SOL+BTC+ETH (свічки 21/22/23 год, сигнал о 00:30) пішли як «поодинокі».
+        hr0 = int(float(res["confirm_ts"]) // 3600) * 3600
+        others = _fetchall(db, "SELECT symbol FROM br_test_signal WHERE sig_id LIKE 'TD|%' AND direction = ? AND confirm_ts >= ? AND confirm_ts < ? AND sig_id != ?", (cand["direction"], hr0, hr0 + 3600, sid))
+        syms = {str(r[0]) for r in others} | {str(x) for x in (res.get("peers") or [])}
+        syms.discard(str(cand["symbol"]))
+        cluster = {"n": len(syms), "syms": sorted(x.replace("USDT", "") for x in syms)[:8]}
     except Exception:  # noqa: BLE001
         cluster = None
     hyp = {"strategy": STRATEGY, "stop_tag": stop_tag, "cluster": cluster, "model": "TD_V1", "score": cand["score"], "threshold": thr if thr is not None else model().threshold, "h1_entry": cand["h1_entry"], "h1_sl": cand["h1_sl"],
@@ -269,7 +274,7 @@ def _warn_for(cand: dict, res: dict, fetch: Callable, now: float) -> List[str]:
 
 def confirm_all(db: str, fetch: Callable, now: Optional[float] = None, m: Optional[Model] = None) -> int:
     from office_bridge import _execute, _fetchall
-    init(db); now = time.time() if now is None else now; n = 0
+    init(db); now = time.time() if now is None else now; n = 0; done = []
     cols = "cand_id, symbol, direction, h1_ts, h1_close_ts, h1_entry, h1_sl, tp, score, feats_json"
     for r in _fetchall(db, f"SELECT {cols} FROM td_candidate WHERE status = 'PENDING' ORDER BY h1_ts", ()):
         cand = dict(zip(cols.replace(" ", "").split(","), r))
@@ -279,7 +284,11 @@ def confirm_all(db: str, fetch: Callable, now: Optional[float] = None, m: Option
         if not isinstance(bars, list) or len(bars) < 30: continue
         res = confirm_candidate(cand, bars, now)
         if res["status"] == "WAIT": continue
+        done.append((cand, res))
+    for cand, res in done:                                      # спершу всі підтвердження проходу, потім запис: «пачка» бачить і сусідів з цього ж проходу
         if res["status"] == "CONFIRMED":
+            hr = int(float(res["confirm_ts"]) // 3600)
+            res["peers"] = [c["symbol"] for c, r in done if r["status"] == "CONFIRMED" and c is not cand and c["direction"] == cand["direction"] and int(float(r["confirm_ts"]) // 3600) == hr]
             res["warn"] = _warn_for(cand, res, fetch, now)
             try:                                                # біткоїн у момент сигналу — лише для рядків-підказок на картці (журнал CM, CO)
                 import office_marks as _mk
