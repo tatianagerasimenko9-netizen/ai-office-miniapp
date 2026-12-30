@@ -2829,3 +2829,30 @@ try:
     h = Q.copy(); h.loc[h.bo, "u"] = h.loc[h.bo, "u"] / 2; show("E будь-який СВІНГ проти відкритого BTC — по $5", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v66:", exc); traceback.print_exc()
+
+pr("\n=== v67 ЛІМІТ РИЗИКУ В ОДИН БІК ===")
+try:
+    c7 = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]
+    Z = D4[c7].sort_values("t_in", kind="stable").reset_index(drop=True).copy()
+    def sim(cap=None, mode="skip"):
+        keep = np.ones(len(Z), bool); mult = np.ones(len(Z)); opn = []; rk = np.zeros(len(Z))
+        for k, (s_, a, b) in enumerate(zip(Z.side.to_numpy(), Z.t_in.to_numpy(float), Z.t_out.to_numpy(float))):
+            opn = [x for x in opn if x[0] > a]; cur = sum(x[2] for x in opn if x[1] == s_); rk[k] = cur
+            r = 10.0
+            if cap is not None and cur + 10 > cap:
+                if mode == "skip": keep[k] = False; continue
+                r = 5.0; mult[k] = 0.5
+            opn.append((b, s_, r))
+        return keep, mult, rk
+    _, _, rk = sim(); Z["rk"] = rk
+    Z["per"] = np.where(pd.to_datetime(Z.t_in, unit="s").dt.year <= 2024, "2024", "2025–26")
+    pr(f"  відкритий ризик в один бік у момент нової угоди: найбільше ${rk.max():,.0f} · середнє ${rk.mean():,.0f} · " + " · ".join(f">${c}: {100 * (rk >= c).mean():.1f}% угод" for c in (100, 200, 300, 400, 500)))
+    for lo, hi in ((0, 100), (100, 200), (200, 300), (300, 400), (400, 10 ** 9)):
+        g = Z[(Z.rk >= lo) & (Z.rk < hi)]
+        if len(g): pr(f"    вже відкрито ${lo}–{hi if hi < 10 ** 9 else '…'}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · " + " | ".join(f"{k}:{v:+.2f} ({(g.per == k).sum()})" for k, v in g.groupby('per').u.mean().items()))
+    show("A як зараз (крок 4)", Z[c7])
+    for cap in (150, 200, 300, 400, 500):
+        kp, _, _ = sim(cap, "skip"); show(f"ліміт ${cap} в один бік — понад не брати", Z[kp][c7])
+        _, ml, _ = sim(cap, "half"); h = Z.copy(); h["u"] = h.u * ml; show(f"ліміт ${cap} в один бік — понад по $5", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v67:", exc); traceback.print_exc()
