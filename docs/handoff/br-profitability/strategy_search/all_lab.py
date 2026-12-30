@@ -2856,3 +2856,74 @@ try:
         _, ml, _ = sim(cap, "half"); h = Z.copy(); h["u"] = h.u * ml; show(f"ліміт ${cap} в один бік — понад по $5", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v67:", exc); traceback.print_exc()
+
+pr("\n=== v68 ПРОБІЙНИЙ / ВІДБІЙНИЙ БАР З ДОВГОГО БОКОВИКА (журнал GY) ===")
+try:
+    FEE68 = 0.0015; BOX68 = 60; HMAX68 = 1.6
+    def walk68(h, l, c, i, e, sl, tp, hold, sd):
+        risk = sd * (e - sl)
+        for j in range(i + 1, min(len(c), i + hold + 1)):
+            if (l[j] <= sl) if sd > 0 else (h[j] >= sl): return -1.0, j
+            if tp is not None and ((h[j] >= tp) if sd > 0 else (l[j] <= tp)): return sd * (tp - e) / risk, j
+        j = min(len(c) - 1, i + hold); return sd * (c[j] - e) / risk, j
+    TR68 = []; EV68 = []
+    for s, a in H1.items():
+        d_ = pd.DataFrame(a[:, :4], columns=["t", "h", "l", "c"]); d_["d"] = (d_.t // 86400).astype(int)
+        g_ = d_.groupby("d").agg(h=("h", "max"), l=("l", "min"), c=("c", "last"), n=("c", "size")); g_ = g_[g_.n >= 20]
+        t = (g_.index.to_numpy() * 86400).astype(float); h, l, c = g_.h.to_numpy(), g_.l.to_numpy(), g_.c.to_numpy(); o = np.r_[c[0], c[:-1]]; n = len(c)
+        if n < BOX68 + 30: continue
+        rng = h - l; ar5 = pd.Series(rng).rolling(5).mean().shift(1).to_numpy()
+        bhi = pd.Series(h).rolling(BOX68).max().shift(1).to_numpy(); blo = pd.Series(l).rolling(BOX68).min().shift(1).to_numpy()
+        lo30 = pd.Series(c).rolling(30).min().to_numpy(); hi30 = pd.Series(c).rolling(30).max().to_numpy()
+        for i in range(30, n):
+            if c[i] >= 2 * lo30[i] and not c[i - 1] >= 2 * lo30[i - 1]: EV68.append((s, 1, t[i]))
+            if c[i] <= 0.5 * hi30[i] and not c[i - 1] <= 0.5 * hi30[i - 1]: EV68.append((s, -1, t[i]))
+        for sd in (1, -1):
+            busy = -1
+            for i in range(BOX68 + 5, n - 1):
+                if i <= busy or not (bhi[i] > 0 and blo[i] > 0 and ar5[i] > 0): continue
+                if not (bhi[i] / blo[i] <= HMAX68 and rng[i] >= 2 * ar5[i]): continue
+                if not ((c[i] > bhi[i]) if sd > 0 else (c[i] < blo[i])): continue
+                lvl = bhi[i] if sd > 0 else blo[i]
+                ent = [("P пробійний бар", i, c[i], lvl, l[i] if sd > 0 else h[i])]
+                for j in range(i + 1, min(n - 1, i + 11)):
+                    touch = (l[j] <= lvl * 1.01) if sd > 0 else (h[j] >= lvl * 0.99)
+                    ok = (c[j] > lvl and c[j] > o[j]) if sd > 0 else (c[j] < lvl and c[j] < o[j])
+                    if touch and ok:
+                        ex_ = lvl * (0.99 if sd > 0 else 1.01); ent.append(("R відбій від рівня (ретест)", j, c[j], ex_, min(l[j], ex_) if sd > 0 else max(h[j], ex_))); break
+                    if sd * c[j] < sd * lvl - 0.03 * lvl: break
+                far = h[i] if sd > 0 else l[i]; k0 = i + 2
+                if k0 < n: far = max(far, h[i + 1]) if sd > 0 else min(far, l[i + 1])
+                for j in range(k0 + 3, min(n - 1, k0 + 11)):
+                    bh, bl = h[k0:j].max(), l[k0:j].min()
+                    if (bl < lvl + 0.5 * (far - lvl)) if sd > 0 else (bh > lvl + 0.5 * (far - lvl)): break
+                    if (c[j] > bh) if sd > 0 else (c[j] < bl): ent.append(("B база після руху", j, c[j], bl if sd > 0 else bh, bl if sd > 0 else bh)); break
+                for nm, k, e, s1, s2 in ent:
+                    for snm, sl0 in (("стоп за рівнем", s1), ("стоп за баром", s2)):
+                        sl = sl0 * (1 - sd * 0.005); risk = sd * (e - sl)
+                        if not risk > 0 or risk / e > 0.5: continue
+                        rp = risk / e
+                        for xn, tm, hold in (("3R", 3, 60), ("10R", 10, 120), ("тримати 60 днів", None, 60)):
+                            R, jj = walk68(h, l, c, k, e, sl, None if tm is None else e + sd * tm * risk, hold, sd)
+                            TR68.append(dict(src="ПРОБІЙ БОКОВИКА", sym=s, side=sd, kind=nm, stop=snm, ex=xn, t_in=t[k], t_out=t[jj], yr=pd.Timestamp(t[k], unit="s").year, u=10 * (R - FEE68 / rp), R=R, rp=rp))
+                busy = i + 5
+    T8 = pd.DataFrame(TR68); T8["per"] = np.where(T8.yr <= 2024, "2022–24", "2025–26")
+    P8 = T8[(T8.kind.str.startswith("P")) & (T8.stop == "стоп за рівнем") & (T8.ex == "3R")]
+    pr(f"  монет {len(H1)} · пробоїв боковика: LONG {int((P8.side > 0).sum())}, SHORT {int((P8.side < 0).sum())}")
+    for (sd_, k, sn, xn), g in T8.groupby(["side", "kind", "stop", "ex"]):
+        pr(f"  {'LONG' if sd_ > 0 else 'SHORT'} · {k} · {sn} · {xn}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · стоп ~{100 * g.rp.mean():.0f}% · " + " | ".join(f"{p}:{v:+.2f} ({(g.per == p).sum()})" for p, v in g.groupby('per').u.mean().items()) + " · по роках " + " ".join(f"{y}:{v:+.2f}" for y, v in g.groupby('yr').u.mean().items()) + f" · найкраща {g.R.max():+.1f}R")
+    for sd_ in (1, -1):
+        ev = [x for x in EV68 if x[1] == sd_]; hit = sum(1 for s, _, te in ev if ((P8.sym == s) & (P8.side == sd_) & (P8.t_in <= te) & (P8.t_in >= te - 30 * 86400)).any())
+        pr(f"  {'злетів ×2' if sd_ > 0 else 'обвалів ÷2'} за 30 днів: {len(ev)}; перед {hit} ({100 * hit / max(1, len(ev)):.0f}%) за 30 днів був наш пробійний бар")
+    c7 = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; A8 = D4[c7]; lo8 = A8.t_in.min()
+    show("A як зараз (крок 4)", A8)
+    best = []
+    for (sd_, k, sn, xn), g in T8.groupby(["side", "kind", "stop", "ex"]):
+        a24 = g[g.yr <= 2024].u.mean(); a26 = g[g.yr >= 2025].u.mean()
+        if a24 > 0 and a26 > 0: best.append(((a24 + a26) / 2, sd_, k, sn, xn))
+    pr(f"  варіантів у плюсі і в 2022–24, і в 2025–26: {len(best)}")
+    for _, sd_, k, sn, xn in sorted(best, reverse=True)[:6]:
+        g = T8[(T8.side == sd_) & (T8.kind == k) & (T8.stop == sn) & (T8.ex == xn) & (T8.t_in >= lo8)]
+        show(f"A + {'LONG' if sd_ > 0 else 'SHORT'} {k} · {sn} · {xn}", pd.concat([A8, g[c7]]))
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v68:", exc); traceback.print_exc()
