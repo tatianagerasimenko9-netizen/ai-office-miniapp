@@ -375,6 +375,11 @@ def cycle(db: str, fetch: Callable, now: Optional[float] = None) -> Dict[str, in
         _mg.cycle(db, now)
     except Exception as exc:  # noqa: BLE001
         print(f"[mega-shadow] {type(exc).__name__}: {exc}", flush=True)
+    try:                                                   # тихий журнал «пробійний бар з довгого боковика» (раз на добу, окремий потік; журнал GY, згода 30.12.2026)
+        from office_td import shadow_brk as _bk
+        _bk.cycle(db, now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[brk-shadow] {type(exc).__name__}: {exc}", flush=True)
     try:                                                   # тихий журнал «відскок після зливу» (раз на годину, без повідомлень)
         from office_td import shadow_bounce as _bn
         _bn.cycle(db, fetch, now)
