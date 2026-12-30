@@ -2995,3 +2995,46 @@ try:
         g2 = g.copy(); g2["u"] = g2.u / 2; show(f"A + {tf} {'LONG' if sd > 0 else 'SHORT'} {nm} · {xn} ($5)", pd.concat([A9, g2[c7]]))
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v69:", exc); traceback.print_exc()
+
+pr("\n=== v70 ІНТРАДЕЙ ПІСЛЯ СЕРІЇ СТОПІВ; ШОРТИ ПРИ BTC +0,5…2% (журнал HA) ===")
+try:
+    c7 = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; A0 = D4[c7].copy()
+    lo_d, hi_d = int(A0.t_in.min() // 86400), int(A0.t_out.max() // 86400)
+    u_ = A0.groupby((A0.t_out // 86400).astype(int)).u.sum().reindex(range(lo_d, hi_d + 1), fill_value=0.0); eq = 4000 + u_.cumsum().to_numpy(); pk = np.maximum.accumulate(np.r_[4000, eq])[1:]
+    dd = eq - pk; k_min = int(np.argmin(dd)); k_pk = int(np.where(eq[:k_min + 1] >= pk[k_min] - 1e-9)[0][-1]); rec = np.where(eq[k_min:] >= pk[k_min])[0]
+    D_ = lambda k: pd.Timestamp((lo_d + k) * 86400, unit="s").date()
+    pr(f"  найбільше падіння A: ${dd.min():,.0f} — від піку {D_(k_pk)} до дна {D_(k_min)} ({k_min - k_pk} днів), відновлення {D_(k_min + int(rec[0])) if len(rec) else 'ще ні'} ({int(rec[0]) if len(rec) else '—'} днів після дна)")
+    day_ = u_.to_numpy(); pr(f"  найгірший день A: ${day_.min():+,.0f}; найгірший тиждень: ${pd.Series(day_).rolling(7).sum().min():+,.0f}; днів гірше −$100: {int((day_ < -100).sum())}")
+    for p_ in (5, 10, 20): pr(f"    інших падінь понад ${p_ * 40}: " + str(int(((dd[1:] < -p_ * 40) & (dd[:-1] >= -p_ * 40)).sum())))
+    X = SENT[~SENT.pocket.astype(bool)].copy(); X = X[X.ts >= A0.t_in.min()].sort_values("ts").reset_index(drop=True)
+    X["t_out"] = X.ts + 48 * 3600; ti, to, uu = X.ts.to_numpy(float), X.t_out.to_numpy(float), X.u.to_numpy(float); order = np.argsort(to)
+    stk = np.zeros(len(X), int)
+    for i in range(len(X)):
+        done = order[to[order] <= ti[i]]
+        cnt = 0
+        for j in done[::-1]:
+            if uu[j] < 0: cnt += 1
+            else: break
+        stk[i] = cnt
+    X["stk"] = stk; X["per"] = np.where(X.y <= 2024, "2024", "2025–26")
+    pr(f"  ІНТРАДЕЙ у наборі: {len(X)} угод, ${X.u.mean():+.2f}/угоду, у плюсі {100 * (X.u > 0).mean():.0f}%; найдовша серія стопів (за закриттям) {int(stk.max())}")
+    for lo_, hi_ in ((0, 1), (1, 3), (3, 5), (5, 8), (8, 999)):
+        g = X[(X.stk >= lo_) & (X.stk < hi_)]
+        if len(g): pr(f"    перед угодою {lo_}{'' if hi_ == lo_ + 1 else ('+' if hi_ > 100 else f'–{hi_ - 1}')} стопів поспіль: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · " + " | ".join(f"{k}:{v:+.2f} ({(g.per == k).sum()})" for k, v in g.groupby('per').u.mean().items()))
+    for nm, m in (("BTC за добу за нас", X.b24s > 0), ("BTC проти 0–0,5%", (X.b24s <= 0) & (X.b24s > -0.5)), ("BTC проти 0,5–2%", (X.b24s <= -0.5) & (X.b24s > -2))):
+        for sd, sn in ((1, "LONG"), (-1, "SHORT")):
+            g = X[m & (X.side == sd)]
+            if len(g): pr(f"    {sn} · {nm}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · " + " | ".join(f"{k}:{v:+.2f} ({(g.per == k).sum()})" for k, v in g.groupby('per').u.mean().items()))
+    key = set(zip(X.sym, X.ts.astype(float))); A0["k_"] = list(zip(A0.sym, A0.t_in.astype(float)))
+    td = (A0.src == "ІНТРАДЕЙ").to_numpy(); mp_stk = dict(zip(zip(X.sym, X.ts.astype(float)), X.stk)); mp_b = dict(zip(zip(X.sym, X.ts.astype(float)), X.b24s))
+    A0["stk"] = [mp_stk.get(k, 0) if t else 0 for k, t in zip(A0.k_, td)]; A0["b24s"] = [mp_b.get(k, 0.0) if t else 0.0 for k, t in zip(A0.k_, td)]
+    pr(f"  збіг ІНТРАДЕЮ набору з таблицею: {int(sum(1 for k, t in zip(A0.k_, td) if t and k in key))} з {int(td.sum())}")
+    show("A як зараз (крок 4)", A0[c7])
+    for k in (3, 5, 8):
+        m = td & (A0.stk >= k).to_numpy()
+        h = A0.copy(); h.loc[m, "u"] = h.loc[m, "u"] / 2; show(f"після {k}+ стопів поспіль ІНТРАДЕЙ по $5", h[c7])
+        show(f"після {k}+ стопів поспіль ІНТРАДЕЙ не брати", A0[~m][c7])
+    m = td & ((A0.b24s <= -0.5) & (A0.b24s > -2)).to_numpy()
+    h = A0.copy(); h.loc[m, "u"] = h.loc[m, "u"] / 2; show("ІНТРАДЕЙ, BTC проти 0,5–2% — по $5", h[c7]); show("ІНТРАДЕЙ, BTC проти 0,5–2% — не брати", A0[~m][c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v70:", exc); traceback.print_exc()
