@@ -2793,3 +2793,39 @@ try:
     show("E + пачки без кишень по $10", pd.concat([base, PP[(~P.loc[PP.index, "pocket"].astype(bool)).to_numpy()]]))
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v65:", exc); traceback.print_exc()
+
+pr("\n=== v66 СВІНГ: BTC і ETH В РІЗНІ БОКИ ===")
+try:
+    Q = D4.sort_values("t_in", kind="stable").reset_index(drop=True).copy()
+    Q["coin"] = Q.sym.astype(str).str.replace("USDT", "", regex=False).str.upper()
+    isw = (Q.src == "СВІНГ").to_numpy(); co = Q.coin.to_numpy(); sd = Q.side.to_numpy(); ti = Q.t_in.to_numpy(float); to_ = Q.t_out.to_numpy(float)
+    xo = np.zeros(len(Q), bool); bo = np.zeros(len(Q), bool); pair_u = np.full(len(Q), np.nan)
+    swi = np.where(isw)[0]
+    for k in swi:
+        prev = swi[(ti[swi] < ti[k]) & (to_[swi] > ti[k])]
+        if co[k] in ("BTC", "ETH"):
+            oth = "ETH" if co[k] == "BTC" else "BTC"; m = prev[(co[prev] == oth) & (sd[prev] != sd[k])]
+            if len(m): xo[k] = True; pair_u[k] = Q.u.iat[k] + Q.u.iloc[m].sum()
+        if co[k] != "BTC":
+            if len(prev[(co[prev] == "BTC") & (sd[prev] != sd[k])]): bo[k] = True
+    Q["xo"] = xo; Q["bo"] = bo; Q["per"] = np.where(pd.to_datetime(Q.t_in, unit="s").dt.year <= 2024, "2024", "2025–26")
+    def st(nm, g):
+        if not len(g): pr(f"  {nm}: 0"); return
+        pr(f"  {nm}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · всього ${g.u.sum():+,.0f} · " + " | ".join(f"{k}:{v:+.2f} ({(g.per == k).sum()})" for k, v in g.groupby('per').u.mean().items()))
+    S = Q[isw]; be = S[S.coin.isin(["BTC", "ETH"])]
+    pr(f"  СВІНГ усього {len(S)}; по BTC {int((S.coin == 'BTC').sum())}, по ETH {int((S.coin == 'ETH').sum())}")
+    st("BTC/ETH, коли інша з двох відкрита в протилежний бік", be[be.xo]); st("BTC/ETH, решта", be[~be.xo])
+    pp = pair_u[~np.isnan(pair_u)]
+    if len(pp): pr(f"  сума пари (нова + відкрита протилежна): {len(pp)} пар · ${pp.mean():+.2f} на пару · у плюсі {100 * (pp > 0).mean():.0f}%")
+    for c in ("BTC", "ETH"):
+        for s_, nm in ((1, "LONG"), (-1, "SHORT")): st(f"    {c} {nm} проти відкритої іншої", be[be.xo & (be.coin == c) & (be.side == s_)])
+    st("СВІНГ (не BTC), відкритий проти відкритого СВІНГУ BTC", S[S.bo]); st("СВІНГ (не BTC), решта", S[(S.coin != "BTC") & ~S.bo])
+    st("    з них LONG проти BTC SHORT", S[S.bo & (S.side > 0)]); st("    з них SHORT проти BTC LONG", S[S.bo & (S.side < 0)])
+    c7 = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; A_ = Q[c7]
+    show("A як зараз (крок 4)", A_)
+    show("B BTC/ETH проти відкритої іншої — не брати", Q[~Q.xo][c7])
+    h = Q.copy(); h.loc[h.xo, "u"] = h.loc[h.xo, "u"] / 2; show("C BTC/ETH проти відкритої іншої — по $5", h[c7])
+    show("D будь-який СВІНГ проти відкритого BTC — не брати", Q[~Q.bo][c7])
+    h = Q.copy(); h.loc[h.bo, "u"] = h.loc[h.bo, "u"] / 2; show("E будь-який СВІНГ проти відкритого BTC — по $5", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v66:", exc); traceback.print_exc()
