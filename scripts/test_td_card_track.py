@@ -66,7 +66,12 @@ def test_cluster_line_and_record():
             _execute(db, "INSERT INTO td_candidate(cand_id, symbol, direction, h1_ts, h1_close_ts, h1_entry, h1_sl, tp, score, feats_json, status, created_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (f"TD|{sym}|SHORT|1000", sym, "SHORT", 1000.0, 4600.0, 100.0, 101.0, 97.0, 0.3, "{}", "PENDING", 1.0))
         _execute(db, "INSERT INTO td_candidate(cand_id, symbol, direction, h1_ts, h1_close_ts, h1_entry, h1_sl, tp, score, feats_json, status, created_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ("TD|ADAUSDT|LONG|1000", "ADAUSDT", "LONG", 1000.0, 4600.0, 100.0, 99.0, 103.0, 0.3, "{}", "PENDING", 1.0))
         cand = {"cand_id": "TD|ETHUSDT|SHORT|1000", "symbol": "ETHUSDT", "direction": "SHORT", "h1_ts": 1000.0, "h1_close_ts": 4600.0, "h1_entry": 100.0, "h1_sl": 101.0, "tp": 97.0, "score": 0.3, "feats_json": "{}"}
-        sid = TL.record_signal(db, cand, {"confirm_ts": 4600.0, "entry": 100.0, "sl": 100.5, "tp": 97.0, "k": 0}, 4700.0, 0.2)
+        # журнал GV: «пачка» — за годиною сигналу (confirm_ts), як у лабораторії: BTC уже записаний у цю годину, SOL — сусід із того ж проходу; LONG ADA і SHORT іншої години не рахуються
+        ins = "INSERT INTO br_test_signal(sig_id, seq, symbol, direction, level, break_ts, retest_ts, confirm_ts, entry, sl, targets_json, hyp_json, created_ts, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        _execute(db, ins, ("TD|BTCUSDT|SHORT|4500", 1, "BTCUSDT", "SHORT", 100.0, 0.0, 0.0, 4500.0, 100.0, 101.0, "[]", "{}", 4600.0, "NEW"))
+        _execute(db, ins, ("TD|ADAUSDT|LONG|4500", 2, "ADAUSDT", "LONG", 100.0, 0.0, 0.0, 4500.0, 100.0, 99.0, "[]", "{}", 4600.0, "NEW"))
+        _execute(db, ins, ("TD|DOTUSDT|SHORT|900", 3, "DOTUSDT", "SHORT", 100.0, 0.0, 0.0, 900.0, 100.0, 101.0, "[]", "{}", 1000.0, "NEW"))
+        sid = TL.record_signal(db, cand, {"confirm_ts": 4600.0, "entry": 100.0, "sl": 100.5, "tp": 97.0, "k": 0, "peers": ["SOLUSDT", "ETHUSDT"]}, 4700.0, 0.2)
         hyp = json.loads(store.rows(db, "WHERE sig_id = ?", (sid,))[0]["hyp_json"])
         assert hyp["cluster"]["n"] == 2 and hyp["cluster"]["syms"] == ["BTC", "SOL"], hyp        # інших SHORT тієї ж години двоє; LONG і сам ETH не рахуються
 
