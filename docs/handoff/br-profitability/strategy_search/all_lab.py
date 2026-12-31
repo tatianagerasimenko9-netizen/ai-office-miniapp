@@ -3110,3 +3110,25 @@ try:
         h = A0.copy(); h.loc[f < 0, "u"] = h.loc[f < 0, "u"] / 2; show(f"{nm}: «проти» по $5", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v71:", exc); traceback.print_exc()
+
+pr("\n=== v72 ЛИШЕ ІНТРАДЕЙ ПРОТИ ТРЕНДУ БІТКОЇНА: $5 / НЕ БРАТИ (журнал HC; ЗОВНІШНЄ, ГІПОТЕЗА) ===")
+# Власниця 31.12.2026 «Так перевір». Ознаки — з v71 (SuperTrend BTC 4h 10/3; тижневий VWAP BTC). Інші види сигналів не чіпаємо.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    st_b = F["SuperTrend BTC 4h"]; vw_b = F.get("тижневий VWAP BTC", np.zeros(len(A1), int))
+    VAR = {"ST BTC 4h проти": st_b < 0, "VWAP BTC проти": vw_b < 0, "обидва проти": (st_b < 0) & (vw_b < 0), "хоч одне проти": (st_b < 0) | (vw_b < 0)}
+    for nm, m in VAR.items():
+        g = A1[td & m]; k = A1[td & ~m]
+        if len(g):
+            yy = g.yr.to_numpy()
+            pr(f"  ІНТРАДЕЙ {nm}: {len(g)} угод · ${g.u.mean():+.2f}/угоду (решта ІНТРАДЕЮ {len(k)} · ${k.u.mean():+.2f}) · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    show("A як зараз (крок 4)", A1[c7])
+    for nm, m in VAR.items():
+        mm = td & m
+        h = A1.copy(); h.loc[mm, "u"] = h.loc[mm, "u"] / 2; show(f"ІНТРАДЕЙ {nm} → $5", h[c7])
+        show(f"ІНТРАДЕЙ {nm} → не брати", A1[~mm][c7])
+    for nm, m in VAR.items():                                            # дзеркало: ІНТРАДЕЙ ЗА трендом ×1,5 (лише для порівняння)
+        mm = td & ~m
+        h = A1.copy(); h.loc[mm, "u"] = h.loc[mm, "u"] * 1.5; show(f"ІНТРАДЕЙ за трендом ({nm} — ні) → $15", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v72:", exc); traceback.print_exc()
