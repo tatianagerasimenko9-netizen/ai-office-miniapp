@@ -60,5 +60,11 @@ for _ in range(2):
 try: M._http_get_json(URL, {})
 except M.RateLimited: pass
 check("серія 429: очікування зростає (≥120 с на третьому)", M._BACKOFF_UNTIL - time.time() >= 119, M._BACKOFF_UNTIL - time.time())
+# 31.12.2026: довга серія 429 (не бан) — власна пауза не більше 2 хв; 418 — повна ескалація
+M._BAN_STREAK = 5; M._LAST_BAN_END = time.time()
+check("серія 429: пауза ≤ 120 с (Retry-After 3 с)", M._escalate(3.0, 429) <= 120.5, M._escalate(3.0, 429))
+M._BAN_STREAK = 5; M._LAST_BAN_END = time.time()
+check("серія 418: ескалація як раніше (≥ 30 хв)", M._escalate(3.0, 418) >= 1799, M._escalate(3.0, 418))
+check("429 з довгим Retry-After від Binance не обрізається", M._escalate(900.0, 429) >= 900)
 check("source_health віддає egress_ip і серію", "egress_ip" in M.source_health() and "ban_streak" in M.source_health())
 sys.exit(1 if bad else 0)

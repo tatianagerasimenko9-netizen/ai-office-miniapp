@@ -47,8 +47,10 @@ class RateLimited(Exception):
 
 try:
     _RETRY_AFTER_CAP = max(60.0, float(os.getenv("OFFICE_RETRY_AFTER_CAP_SEC", "1800")))     # раніше 300 с: повтор раніше за Retry-After Binance міг продовжувати бан (418)
+    _RETRY_AFTER_429_CAP = max(30.0, float(os.getenv("OFFICE_429_BACKOFF_CAP_SEC", "120")))
 except ValueError:
     _RETRY_AFTER_CAP = 1800.0
+    _RETRY_AFTER_429_CAP = 120.0
 _LIMIT_LOG_AT = 0.0
 _BACKOFF_UNTIL = 0.0       # справжня пауза: 429/418 від Binance або вага ≥ _WEIGHT_HARD — для всіх
 _SOFT_UNTIL = 0.0          # власна пауза ваги (≥ _WEIGHT_SOFT): проходять лише запити «життя READY» (priority())
@@ -379,7 +381,7 @@ _BAN_STREAK = 0
 _LAST_BAN_END = 0.0
 
 
-def _escalate(ra: float) -> float:
+def _escalate(ra: float, code: int = 429) -> float:
     """Повторне обмеження менш ніж за 10 хв після попередньої паузи → подвоюємо очікування (60 с, 120 с, 240 с … до стелі), а не повторюємо запит через ту саму паузу."""
     global _BAN_STREAK, _LAST_BAN_END, _NEED_PROBE
     now = time.time()
@@ -389,6 +391,10 @@ def _escalate(ra: float) -> float:
     # Binance Retry-After is authoritative, especially for HTTP 418 IP bans.
     # Limit only our OWN exponential backoff, never the server-specified wait.
     own_delay = min(60.0 * (2 ** min(_BAN_STREAK, 6)), _RETRY_AFTER_CAP) if _BAN_STREAK else 5.0
+    if code == 429:
+        # 31.12.2026: 429 = перевищено хвилинний ліміт ваги (Retry-After 2–10 с), не бан. Подвоєння до 8–30 хв гасило всі графіки апки
+        # після перезапуску (IP 2400/хв ділимо з іншими). Для 429 власна пауза — не довше 2 хв; 418 (бан) — як раніше, повна ескалація.
+        own_delay = min(own_delay, _RETRY_AFTER_429_CAP)
     return max(ra, 5.0, own_delay)
 
 
@@ -454,7 +460,7 @@ def _http_get_json_inner(url: str, params: Dict[str, Any], scope: str = "") -> J
             except Exception:  # noqa: BLE001
                 body = ""
             _log_limit(exc.code, ra, body)
-            ra = _escalate(ra)
+            ra = _escalate(ra, exc.code)
             _BACKOFF_UNTIL = time.time() + ra
             _HEALTH["rate_limited"] += 1
             _HEALTH["last_429_at"] = datetime.now(timezone.utc).isoformat()
