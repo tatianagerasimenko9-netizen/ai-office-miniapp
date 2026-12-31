@@ -3038,3 +3038,75 @@ try:
     h = A0.copy(); h.loc[m, "u"] = h.loc[m, "u"] / 2; show("ІНТРАДЕЙ, BTC проти 0,5–2% — по $5", h[c7]); show("ІНТРАДЕЙ, BTC проти 0,5–2% — не брати", A0[~m][c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v70:", exc); traceback.print_exc()
+
+pr("\n=== v71 ІНСТРУМЕНТИ SYNC & TRADE ЯК ФІЛЬТР НАШИХ СИГНАЛІВ: SuperTrend, тижневий VWAP (журнал HB; ЗОВНІШНЄ, ГІПОТЕЗА) ===")
+# Власниця 31.12.2026: «знайди в мережі … прогнати на історії … чи допомогло б уникнути невірних сигналів і стопів». GEX — історії немає (лише тихий запис наживо).
+# SuperTrend: ATR 10 (RMA), множник 3 — типові налаштування TradingView (ЗОВНІШНЄ). Тижневий VWAP: від понеділка 00:00 UTC, типова ціна (h+l+c)/3 × обсяг.
+# «За нас»: LONG при SuperTrend угору / ціна вище VWAP; SHORT — навпаки. Лише закриті бари до входу. Набір — крок 4 (A), 2024–26.
+try:
+    c7 = ["src", "sym", "side", "t_in", "t_out", "u", "yr"]; A0 = D4[c7].copy().reset_index(drop=True)
+    def _agg(a, P):
+        df = pd.DataFrame(a[:, :4], columns=["t", "h", "l", "c"]); g = df.groupby(df.t // P * P).agg(h=("h", "max"), l=("l", "min"), c=("c", "last"), n=("t", "size"))
+        g = g[g.n >= max(1, int(P // 3600) - 1)]; return g.index.to_numpy(float) + P, g.h.to_numpy(), g.l.to_numpy(), g.c.to_numpy()
+    def _st(h, l, c, per=10, m=3.0):
+        n = len(c); pc = np.r_[c[0], c[:-1]]; tr = np.maximum(h - l, np.maximum(abs(h - pc), abs(l - pc))); atr = pd.Series(tr).ewm(alpha=1 / per, adjust=False).mean().to_numpy()
+        hl = (h + l) / 2; up = hl - m * atr; dn = hl + m * atr; fu = up.copy(); fd = dn.copy(); tr_ = np.ones(n, int)
+        for i in range(1, n):
+            fu[i] = max(up[i], fu[i - 1]) if c[i - 1] > fu[i - 1] else up[i]
+            fd[i] = min(dn[i], fd[i - 1]) if c[i - 1] < fd[i - 1] else dn[i]
+            tr_[i] = 1 if c[i] > fd[i - 1] else (-1 if c[i] < fu[i - 1] else tr_[i - 1])
+        tr_[:per] = 0; return tr_
+    STD = {}
+    for s_, a_ in H1.items():
+        for P, nm in ((14400, "4h"), (86400, "1d")):
+            te, h_, l_, c_ = _agg(a_, P); STD[(s_, nm)] = (te, _st(h_, l_, c_))
+    def st_at(s_, nm, t):
+        v = STD.get((s_, nm))
+        if v is None: return 0
+        k = np.searchsorted(v[0], t, side="right") - 1
+        return int(v[1][k]) if k >= 0 else 0
+    VW = {}
+    try:
+        for s_, a_ in HT.items():
+            df = pd.DataFrame(a_, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t"); wk = ((df.t - 345600) // 604800).astype(np.int64)   # тиждень з понеділка 00:00 UTC
+            pv = ((df.h + df.l + df.c) / 3 * df.v).groupby(wk).cumsum(); vv = df.v.groupby(wk).cumsum()
+            VW[s_] = (df.t.to_numpy(float) + 3600, df.c.to_numpy(), (pv / vv.replace(0, np.nan)).to_numpy())
+    except NameError:
+        pr("  немає годинних обсягів (HT) — VWAP пропущено")
+    def vw_at(s_, t):
+        v = VW.get(s_)
+        if v is None: return 0
+        k = np.searchsorted(v[0], t, side="right") - 1
+        if k < 0 or not np.isfinite(v[2][k]): return 0
+        return 1 if v[1][k] > v[2][k] else -1
+    sd = np.sign(A0.side.to_numpy(float)).astype(int); ti = A0.t_in.to_numpy(float); sy = A0.sym.astype(str).to_numpy()
+    F = {}
+    F["SuperTrend монети 4h"] = np.array([st_at(s_, "4h", t) for s_, t in zip(sy, ti)]) * sd
+    F["SuperTrend монети 1d"] = np.array([st_at(s_, "1d", t) for s_, t in zip(sy, ti)]) * sd
+    F["SuperTrend BTC 4h"] = np.array([st_at("BTCUSDT", "4h", t) for t in ti]) * sd
+    F["SuperTrend BTC 1d"] = np.array([st_at("BTCUSDT", "1d", t) for t in ti]) * sd
+    if VW:
+        F["тижневий VWAP монети"] = np.array([vw_at(s_, t) for s_, t in zip(sy, ti)]) * sd
+        F["тижневий VWAP BTC"] = np.array([vw_at("BTCUSDT", t) for t in ti]) * sd
+        z = F["SuperTrend BTC 4h"]; w = F["тижневий VWAP монети"]
+        F["разом: ST BTC 4h і VWAP монети"] = np.where((z > 0) & (w > 0), 1, np.where((z < 0) & (w < 0), -1, 0))
+    per = np.where(A0.yr.to_numpy() <= 2024, "2024", "2025–26"); stop = A0.u.to_numpy() < -8
+    pr(f"  угод у наборі A: {len(A0)}; стопів (≤ −$8): {int(stop.sum())}")
+    def row(nm, m):
+        g = A0[m]; p_ = per[m]
+        if not len(g): return
+        pr(f"    {nm}: {len(g)} угод · ${g.u.mean():+.2f}/угоду · у плюсі {100 * (g.u > 0).mean():.0f}% · стопів {100 * stop[m].mean():.0f}% · " + " | ".join(f"{k}:{g.u[p_ == k].mean():+.2f} ({(p_ == k).sum()})" for k in ("2024", "2025–26") if (p_ == k).any()))
+    for nm, f in F.items():
+        pr(f"  {nm}:")
+        row("за нас", f > 0); row("проти", f < 0); row("немає даних", f == 0)
+        for src in ("СВІНГ", "ІНТРАДЕЙ"):
+            ms = (A0.src == src).to_numpy()
+            if ms.any(): row(f"{src} за нас", ms & (f > 0)); row(f"{src} проти", ms & (f < 0))
+        prot = int((f < 0).sum()); stp = int((stop & (f < 0)).sum())
+        pr(f"    якби «проти» не брали: прибрали б {stp} стопів із {int(stop.sum())}, але й {prot - stp} інших угод (їхній результат ${A0.u[(f < 0) & ~stop].sum():+,.0f})")
+    show("A як зараз (крок 4)", A0[c7])
+    for nm, f in F.items():
+        show(f"{nm}: «проти» не брати", A0[f >= 0][c7])
+        h = A0.copy(); h.loc[f < 0, "u"] = h.loc[f < 0, "u"] / 2; show(f"{nm}: «проти» по $5", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v71:", exc); traceback.print_exc()
