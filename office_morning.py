@@ -112,6 +112,7 @@ def _news_today(now: float) -> List[str]:
 def build(now: Optional[float] = None, fetch: Optional[Callable] = None) -> Optional[str]:
     """HTML для Telegram. None — немає даних (не надсилаємо)."""
     now = time.time() if now is None else now
+    PLAN_LAST.clear()
     if fetch is None:
         from office_market_data import fetch_candles_futures as fetch
     b = coin_state(fetch("BTCUSDT", "1d", 260, closed_only=True)); e = coin_state(fetch("ETHUSDT", "1d", 260, closed_only=True))
@@ -225,8 +226,12 @@ def _pp(v: float) -> str:
     return _px(v) if v >= 1 else f"{v:.5g}".replace(".", ",")
 
 
+PLAN_LAST: List[Dict[str, Any]] = []   # картки останнього огляду — для тихого журналу (office_td/shadow_plan)
+
+
 def _card(title: str, sd: int, how: str, lvl: float, atr: float, unit: str, hist: str, risk_usd: float = 10.0) -> List[str]:
     sl = lvl - sd * 0.5 * atr; tp = lvl + sd * atr
+    PLAN_LAST.append({"kind": "PLAN_D" if "дня" in how else "PLAN_20", "sym": unit + "USDT", "sd": sd, "entry": lvl, "sl": sl, "tp": tp})
     return [f"{title} — {'📈 LONG' if sd > 0 else '📉 SHORT'} ({how})",
             f"🎯 Вхід: <b>{_pp(lvl)}</b> — стоп-ордер на {'купівлю' if sd > 0 else 'продаж'}",
             f"🛑 Стоп: <b>{_pp(sl)}</b>",
