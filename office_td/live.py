@@ -29,6 +29,7 @@ MIN_H1 = 800
 DEDUPE_S = 12 * 3600
 CONFIRM_BARS = 16                 # вікно підтвердження M15: 4 год
 MIN_SP15, MAX_SP15 = 0.0015, 0.03
+TIGHT_STOP_PCT = 0.3   # % від входу; журнал HF: на історії 2024–26 стоп ≤0,3% −$9,52 на угоду (81 угода), вимикач TD_MUTE_TIGHT=0
 STRATEGY = "TD_V1_TEST"
 
 DDL = """CREATE TABLE IF NOT EXISTS td_candidate (
@@ -178,6 +179,10 @@ def mute_reason(row: dict, hyp: dict) -> Optional[str]:
     except Exception:  # noqa: BLE001
         pass
     if crowd_mute(row["direction"], hyp.get("ls")): return "CROWD"
+    try:                                                                              # рішення власниці 01.01.2027 (журнал HF): стоп ≤0,3% від входу не надсилати
+        if on("TD_MUTE_TIGHT") and hyp.get("stop_pct") is not None and float(hyp["stop_pct"]) <= TIGHT_STOP_PCT: return "TIGHT"
+    except (TypeError, ValueError):
+        pass
     try:                                                                              # RULES_V2 (журнал DO/DV): дві підтверджені «кишені» — не надсилати
         import office_marks as _mk2
         if _mk2.rules_v2() and on("TD_MUTE_POCKET"):
@@ -205,6 +210,7 @@ MUTE_WHY = {"BTC": "НЕ НАДІСЛАНО — біткоїн за добу п�
             "RALLY": "НЕ НАДІСЛАНО — біткоїн під MA50, а MA20 повертає вгору: відскок у падінні, LONG часто вибиває (на історії −$2,66 на угоду)",
             "ALTRUN": "НЕ НАДІСЛАНО — альти за 7 днів уже на 3%+ сильніші за біткоїн: LONG запізнілий (на історії 2025–26 −$1,3 на угоду)",
             "STEPS": "НЕ НАДІСЛАНО — біткоїн стоїть боком, але робить «сходинки вгору» (часто виходить угору); SHORT у такі дні на історії −$2,54 на угоду",
+            "TIGHT": "НЕ НАДІСЛАНО — стоп 0,3% від входу або коротший: звичайне коливання вибиває (на історії 2024–26 −$9,52 на угоду, до цілі 9%)",
             "POCKET": "НЕ НАДІСЛАНО — монета за добу вже пройшла +2…4% у наш бік або біткоїн за 4 год проти нас (на історії −$2,73 на угоду)"}
 
 
@@ -244,6 +250,8 @@ def record_signal(db: str, cand: dict, res: dict, now: float, thr: Optional[floa
         if _lk: hyp["links"] = _lk
     except Exception:  # noqa: BLE001
         pass
+    try: hyp["stop_pct"] = round(100 * abs(float(res["entry"]) - float(res["sl"])) / float(res["entry"]), 4)
+    except (TypeError, ValueError, ZeroDivisionError): pass
     _mute = mute_reason({"sig_id": sid, "symbol": cand["symbol"], "direction": cand["direction"], "created_ts": now}, hyp)
     if _mute:
         hyp["mute"] = _mute; seq = 0                                                      # не надсилаємо, номер не займаємо (рішення власниці 01.12.2026)
