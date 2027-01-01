@@ -72,7 +72,18 @@ def rsi_at(c, i, n=14):
 def feat(t, h, l, c, v, i, sd):
     g = lambda k: sd * 100 * (c[i - 1] / c[i - 1 - k] - 1) if i - 1 - k >= 0 else np.nan
     vh = v[max(0, i - 4):i].sum(); v24 = v[max(0, i - 96):i].sum() / 24 if i >= 96 else np.nan
-    return {"r1": g(4), "r4": g(16), "r24": g(96), "rsi": rsi_at(c, i - 1), "volx": vh / v24 if v24 and v24 > 0 else np.nan}
+    out = {"r1": g(4), "r4": g(16), "r24": g(96), "rsi": rsi_at(c, i - 1), "volx": vh / v24 if v24 and v24 > 0 else np.nan}
+    try:                                                                  # v75: «імпульс» на вході (журнал HJ): за вчорашнім екстремумом, тренд 1h, RSI 1h
+        day0 = (t[i] // 86400) * 86400; j0 = int(np.searchsorted(t, day0)); jy = int(np.searchsorted(t, day0 - 86400))
+        dr = [h[int(np.searchsorted(t, day0 - k * 86400)):int(np.searchsorted(t, day0 - (k - 1) * 86400))] for k in range(1, 15)]
+        dl = [l[int(np.searchsorted(t, day0 - k * 86400)):int(np.searchsorted(t, day0 - (k - 1) * 86400))] for k in range(1, 15)]
+        A = np.mean([a.max() - b.min() for a, b in zip(dr, dl) if len(a)]); e = c[i - 1]
+        out["beyond_y"] = sd * (e - (h[jy:j0].max() if sd > 0 else l[jy:j0].min())) / A
+        c1h = c[i - 240:i][3::4]; em = pd.Series(c1h).ewm(span=20, adjust=False).mean().iloc[-1]; out["tr1h"] = sd * (c1h[-1] / em - 1)
+        r1 = rsi_at(c1h, len(c1h) - 1); out["rsi1h"] = r1 if sd > 0 else 100 - r1
+    except Exception:
+        out.update(beyond_y=np.nan, tr1h=np.nan, rsi1h=np.nan)
+    return out
 # ---------- ІНТРАДЕЙ ----------
 trows = []
 for s, G in TDS.groupby("sym"):
@@ -3175,3 +3186,25 @@ try:
         show(f"контроль: ІНТРАДЕЙ у {nm} не брати", A1[~m2][c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v74:", exc); traceback.print_exc()
+
+# v75
+pr("\n=== v75 ІНТРАДЕЙ: «імпульс» на вході — 0 з 4 умов → $5 / не брати (журнал HJ; межі з 2024, рахунок $4000, крок 4) ===")
+# Локально (2 178 угод): межі з 2024 — за вчорашнім екстремумом > 0,115 ATR, ціна над EMA20 1h > 1,8%, RSI 1h > 67,3, BTC за 24 год > 2,33% у бік угоди.
+# 0 умов: 2024 +2,84 | 2025 −2,03 | 2026 −1,70; 3–4 умови: +5…+15 у кожному році.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    K = TD.set_index(["sym", "ts"])[["beyond_y", "tr1h", "rsi1h", "b24s"]]; K = K[~K.index.duplicated()]
+    j = K.reindex(list(zip(A1.sym[td], A1.t_in[td])))
+    m = ((j.beyond_y > 0.115).astype(int) + (j.tr1h > 0.018).astype(int) + (j.rsi1h > 67.27).astype(int) + (j.b24s > 2.33).astype(int)).to_numpy()
+    mm = np.zeros(len(A1), int) - 1; mm[np.nonzero(td)[0]] = m
+    for k_ in range(5):
+        g = A1[mm == k_]; yy = g.yr.to_numpy()
+        pr(f"  ІНТРАДЕЙ, умов {k_}: {len(g)} угод · ${g.u.mean():+.2f} · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    z = mm == 0
+    show("A як у кроці 4", A1[c7])
+    show("B ІНТРАДЕЙ з 0 умов не брати", A1[~z][c7])
+    h = A1.copy(); h.loc[z, "u"] = h.loc[z, "u"] / 2; show("C ІНТРАДЕЙ з 0 умов $5", h[c7])
+    h = A1.copy(); h.loc[mm >= 3, "u"] = h.loc[mm >= 3, "u"] * 1.5; show("D ІНТРАДЕЙ з 3–4 умовами $15", h[c7])
+    h.loc[z, "u"] = h.loc[z, "u"] / 2; show("E C + D разом", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v75:", exc); traceback.print_exc()
