@@ -7384,6 +7384,11 @@ EV позитивне: {prob.get('ev_positive', '')}
                         if _txt:
                             _mid = await send_office(_txt, stream="general", intent="MORNING_BRIEF", event_type=EVENT_TRADE_UPDATE, skip_gate=True, parse_mode="HTML")
                             print(f"[relay] morning brief sent id={_mid}")
+                            try:                                              # тихий журнал карток плану (журнал HH)
+                                from office_td import shadow_plan as _sp
+                                print(f"[plan-shadow] записано карток: {await asyncio.to_thread(_sp.record, db_path, list(_om.PLAN_LAST))}")
+                            except Exception as _e2:  # noqa: BLE001
+                                print(f"[plan-shadow] {type(_e2).__name__}: {_e2}")
                         else:
                             print("[relay] morning brief: немає даних або вимкнено")
                     except Exception as _exc:  # noqa: BLE001
