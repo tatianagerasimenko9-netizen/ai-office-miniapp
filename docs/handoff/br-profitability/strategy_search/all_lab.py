@@ -86,7 +86,10 @@ for s, G in TDS.groupby("sym"):
         sd = int(q.side); risk = sd * (q.e - q.sl); rp = risk / q.e; tR = abs(q.tp - q.e) / risk
         R, how = walk(h, l, c, i, 192, sd, q.e, q.sl, q.tp); Rr, hr = walk(h, l, c, i, 192, -sd, q.e, q.e + sd * risk, q.e - sd * tR * risk)
         busy = t[min(len(t) - 1, i + 191)]
-        trows.append(dict(sym=s, side=sd, ts=q.ts, i=i, rp=rp, y=pd.Timestamp(q.ts, unit="s").year, u=10 * (R - cost(how, rp)), feat=feat(t, h, l, c, v, i, sd)))
+        _uf = {}
+        for _f in (0.008, 0.010):                                       # v73: той самий сигнал, стоп не ближче _f від входу, ризик $10 (журнал HI)
+            _d = max(risk, q.e * _f); _R, _h = walk(h, l, c, i, 192, sd, q.e, q.e - sd * _d, q.tp); _uf[_f] = 10 * (_R - cost(_h, _d / q.e))
+        trows.append(dict(sym=s, side=sd, ts=q.ts, i=i, rp=rp, y=pd.Timestamp(q.ts, unit="s").year, u=10 * (R - cost(how, rp)), u08=_uf[0.008], u10=_uf[0.010], feat=feat(t, h, l, c, v, i, sd)))
 
 TD = pd.DataFrame(trows); F = pd.json_normalize(TD.feat); TD = pd.concat([TD.drop(columns="feat"), F], axis=1)
 TD["b4"] = [btc_ch(x, 4) for x in TD.ts]; TD["b24"] = [btc_ch(x, 24) for x in TD.ts]; TD["b4s"] = TD.side * TD.b4; TD["b24s"] = TD.side * TD.b24
@@ -3132,3 +3135,26 @@ try:
         h = A1.copy(); h.loc[mm, "u"] = h.loc[mm, "u"] * 1.5; show(f"ІНТРАДЕЙ за трендом ({nm} — ні) → $15", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v72:", exc); traceback.print_exc()
+
+# v73
+pr("\n=== v73 ІНТРАДЕЙ: стоп не ближче 0,8% / 1% від входу при тих самих $10 (журнал HI; рахунок $4000, крок 4) ===")
+# Власниця 01.01.2027: «перевір на історії». Інші види сигналів не чіпаємо. Короткі стопи ≤0,3% зараз не надсилаються (TIGHT, 01.01.2027).
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    K = TD.set_index(["sym", "ts"])[["u", "u08", "u10", "rp"]]; K = K[~K.index.duplicated()]
+    j = K.reindex(list(zip(A1.sym[td], A1.t_in[td])))
+    pr(f"  ІНТРАДЕЙ у кроці 4: {td.sum()} угод, знайдено в TD {j.u.notna().sum()}")
+    k = np.where(j.u.abs().to_numpy() >= 1, A1.u[td].to_numpy() / j.u.to_numpy(), 1.0); k = np.clip(np.round(np.nan_to_num(k, nan=1.0) * 2) / 2, 0.5, 2.0)
+    rp_ = j.rp.to_numpy()
+    show("A як у кроці 4 (з короткими стопами)", A1[c7])
+    tight = np.zeros(len(A1), bool); tight[np.nonzero(td)[0]] = np.nan_to_num(rp_, nan=1.0) <= 0.003
+    show("B як зараз у боті (стоп ≤0,3% не надсилаємо)", A1[~tight][c7])
+    for nm, col in (("C стоп не ближче 0,8%", "u08"), ("D стоп не ближче 1%", "u10")):
+        h = A1.copy(); v = j[col].to_numpy(); ok = ~np.isnan(v); idx = np.nonzero(td)[0][ok]
+        h.loc[idx, "u"] = k[ok] * v[ok]; show(nm, h[c7])
+        g = h.iloc[np.nonzero(td)[0]]; yy = g.yr.to_numpy()
+        pr(f"      ІНТРАДЕЙ окремо: ${g.u.sum():+.0f} (було ${A1.u[td].sum():+.0f}) · " + " ".join(f"{y}:{g.u[yy == y].sum():+.0f}/{A1.u[td][yy == y].sum():+.0f}" for y in sorted(set(yy))))
+        for sd_, snm in ((1, "LONG"), (-1, "SHORT")):
+            m = (g.side == sd_).to_numpy(); pr(f"      {snm}: ${g.u[m].sum():+.0f} (було ${A1.u[td][m].sum():+.0f})")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v73:", exc); traceback.print_exc()
