@@ -123,7 +123,7 @@ def build(now: Optional[float] = None, fetch: Optional[Callable] = None) -> Opti
         try:
             rows_ = fetch(sym_, "1d", 30, closed_only=True); h1 = fetch(sym_, "1h", 3, closed_only=True)
             p_now = float(h1[-1]["close"]) if isinstance(h1, list) and h1 else st_["p"]
-            rng += day_range(nm_, st_, p_now, rows_)
+            rng += day_plan(nm_, st_, p_now, rows_, b["p"] >= b["ma50"])
         except Exception:  # noqa: BLE001
             pass
     wd = time.gmtime(now).tm_wday
@@ -142,9 +142,10 @@ def build(now: Optional[float] = None, fetch: Optional[Callable] = None) -> Opti
     elif b["trend"] == "down": L.append("👉 Біткоїн у тренді вниз — більшість альтів зазвичай рухаються за ним")
     else: L.append("👉 Біткоїн без чіткого тренду — альти частіше ходять кожен сам по собі")
     if rng:
-        L += ["", "<b>📏 Від рівня до рівня на сьогодні</b> (на історії 2022–26, однаково і в 2025–26):"] + rng
-        L.append("🎲 Напрям на день на історії ~50/50 — рівні показують межі, а не куди піде." + (" Субота: біткоїн частіше закривається вище (56%)." if wd == 5 else "")
-                 + (" Ефір після сильного дня вгору частіше відкочується (57% днів униз)." if e and e["closes"][-1] / e["closes"][-2] - 1 > 0.5 * 0.065 else ""))
+        up = b["p"] >= b["ma50"]
+        L += ["", f"<b>🎯 ПЛАН НА СЬОГОДНІ</b> — біткоїн {'вище' if up else 'нижче'} MA50, тому беремо лише <b>{'LONG' if up else 'SHORT'}</b> (на історії 2020–26 проти тренду BTC пробої в мінусі):"] + rng
+        L += ["🚫 Не входити від рівнів проти руху (шорт від верхньої межі / лонг від нижньої): на історії мінус щороку.",
+              "⏰ Ордер не спрацював до 08:00 завтра — скасувати; завтра нові рівні."]
     try:
         L += _setup_lines(setups(fetch))
     except Exception:  # noqa: BLE001
@@ -202,6 +203,32 @@ def _setup_lines(st: Dict[str, List[Dict[str, Any]]]) -> List[str]:
             L.append(f"• {nm}: дно {_px(x['lvl'])}, ціна {_px(x['p'])}. Якщо за добу провалиться нижче {_px(x['pierce'])} і закриється вище {_px(x['lvl'])} → сигнал LONG")
     if L: L.append("<i>Це заготовки: сигнал буде лише тоді, коли Офіс надішле картку.</i>")
     return L
+
+
+def _qty(risk_usd: float, e: float, sl: float) -> str:
+    q = risk_usd / abs(e - sl) if e != sl else 0.0
+    return (f"{q:.4f}" if q < 1 else (f"{q:,.2f}" if q < 1000 else f"{q:,.0f}")).replace(",", " ").replace(".", ",")
+
+
+def day_plan(name: str, s: Dict[str, Any], p_now: float, rows: List[Dict[str, Any]], btc_up: bool, risk_usd: float = 10.0) -> List[str]:
+    """Конкретні ордери на день (журнал HE, перевірка 01.01.2027 на 5-хв свічках BTC/ETH 2020–26; лише за трендом BTC щодо MA50):
+    1) пробій межі «7 з 10» (ціна 08:00 ± 0,6 ATR) стоп-ордером, стоп 0,5 ATR за рівнем, ½ на +1 ATR і стоп у вхід, решта — 5 днів;
+    2) пробій 20-денного макс/мін, той самий супровід. Напрям лише за трендом BTC (LONG над MA50, SHORT під)."""
+    h = [float(x["high"]) for x in rows]; l = [float(x["low"]) for x in rows]; c = [float(x["close"]) for x in rows]
+    if len(c) < 21: return []
+    tr = [max(h[i], c[i - 1]) - min(l[i], c[i - 1]) for i in range(len(c) - 14, len(c))]; atr = sum(tr) / 14
+    if atr <= 0: return []
+    sd = 1 if btc_up else -1; side = "LONG" if btc_up else "SHORT"; verb = "купівлю" if btc_up else "продаж"
+    hist = {("near", 1): "+$2,62", ("near", -1): "+$1,15", ("far", 1): "+$4,10", ("far", -1): "+$2,36"}
+    out = [f"<b>{name}</b> (зараз {_px(p_now)}):"]
+    lv20 = max(h[-20:]) if sd > 0 else min(l[-20:])
+    for key, nm, lvl in (("near", f"пробій межі дня «7 з 10»", p_now + sd * 0.6 * atr), ("far", f"пробій 20-денного {'максимуму' if sd > 0 else 'мінімуму'}", lv20)):
+        if (lvl - p_now) * sd <= 0: continue
+        sl = lvl - sd * 0.5 * atr; tp = lvl + sd * atr
+        out.append(f"   {'①' if key == 'near' else '②'} {side} — {nm}: стоп-ордер на {verb} <b>{_px(lvl)}</b> ({_pc(lvl / p_now - 1)}) · стоп <b>{_px(sl)}</b> · "
+                   f"тейк ½ <b>{_px(tp)}</b>, потім стоп у вхід, решта — до 5 днів · розмір {_qty(risk_usd, lvl, sl)} при ${risk_usd:.0f} ризику "
+                   f"(на історії {hist[(key, sd)]} на угоду, у плюсі 4 з 10)")
+    return out if len(out) > 1 else []
 
 
 def _touch_p(d_atr: float, far20: bool = False) -> str:
