@@ -3158,3 +3158,20 @@ try:
             m = (g.side == sd_).to_numpy(); pr(f"      {snm}: ${g.u[m].sum():+.0f} (було ${A1.u[td][m].sum():+.0f})")
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v73:", exc); traceback.print_exc()
+
+# v74
+pr("\n=== v74 ІНТРАДЕЙ У ПОНЕДІЛОК (Київ): не брати / $5 (журнал HJ; рахунок $4000, крок 4) ===")
+# Власниця 01.01.2027: «шукай спосіб зменшити стопи — години, дні…». Локально: понеділок −$4,78/угоду, мінус у всіх 6 півріччях 2024–26, 11 з 12 монет, перестановка днів p≈0,5%.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    mon = td & (pd.to_datetime(A1.t_in, unit="s", utc=True).dt.tz_convert("Europe/Kyiv").dt.dayofweek == 0).to_numpy()
+    g = A1[mon]; yy = g.yr.to_numpy()
+    pr(f"  ІНТРАДЕЙ у понеділок: {mon.sum()} угод · ${g.u.mean():+.2f}/угоду · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    show("A як у кроці 4", A1[c7])
+    show("B ІНТРАДЕЙ у понеділок не брати", A1[~mon][c7])
+    h = A1.copy(); h.loc[mon, "u"] = h.loc[mon, "u"] / 2; show("C ІНТРАДЕЙ у понеділок $5", h[c7])
+    for dw, nm in ((6, "неділю"), (1, "вівторок")):
+        m2 = td & (pd.to_datetime(A1.t_in, unit="s", utc=True).dt.tz_convert("Europe/Kyiv").dt.dayofweek == dw).to_numpy()
+        show(f"контроль: ІНТРАДЕЙ у {nm} не брати", A1[~m2][c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v74:", exc); traceback.print_exc()
