@@ -3208,3 +3208,49 @@ try:
     h.loc[z, "u"] = h.loc[z, "u"] / 2; show("E C + D разом", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v75:", exc); traceback.print_exc()
+
+# v76
+pr("\n=== v76 ІНТРАДЕЙ: стоп над вершиною (під дном) дивергенції CVD 1h перед сигналом, ризик $10 (журнал HK; рахунок $4000, крок 4) ===")
+# Власниця 01.01.2027 «Так, перевір на історії» (приклад BTC №198: ведмежа CVD ~11:00, стоп 49 261 зачепило, ціна пішла до 47 570).
+# Правило записане ДО запуску: дивергенція як у v53 (вершини/дна k=3, проміжок 5–60 барів 1h, CVD з taker_buy), друга вершина за ≤48 год до сигналу і підтверджена (3 бари) до нього,
+# у бік угоди (SHORT — ціна вища вершина, CVD нижча; LONG — ціна нижче дно, CVD вище). Новий стоп = вершина ×1,001 (дно ×0,999), якщо він далі за теперішній; ціль та сама; обсяг під $10.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    SG = TDS.set_index(["sym", "ts"]); SG = SG[~SG.index.duplicated()]
+    C15 = {}
+    for s_ in set(A1.sym[td]):
+        d_ = pd.read_csv(f"{CD15}/{s_}/15m.csv").drop_duplicates("open_time").sort_values("open_time")
+        C15[s_] = (d_.open_time.to_numpy(float), d_.high.to_numpy(float), d_.low.to_numpy(float), d_.close.to_numpy(float))
+    PV = {}
+    for s_, a_ in HT.items():
+        if s_ not in C15: continue
+        df = pd.DataFrame(a_, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t"); t1, h1, l1, v1, tb1 = (df[k].to_numpy() for k in ("t", "h", "l", "v", "tb")); cv = np.cumsum(2 * tb1 - v1); n1 = len(t1)
+        hp = [i for i in range(3, n1 - 3) if h1[i] == h1[i - 3:i + 4].max()]; lp = [i for i in range(3, n1 - 3) if l1[i] == l1[i - 3:i + 4].min()]
+        bear = [(t1[b] + 4 * 3600, h1[b]) for a, b in zip(hp[:-1], hp[1:]) if 5 <= b - a <= 60 and h1[b] > h1[a] and cv[b] < cv[a]]
+        bull = [(t1[b] + 4 * 3600, l1[b]) for a, b in zip(lp[:-1], lp[1:]) if 5 <= b - a <= 60 and l1[b] < l1[a] and cv[b] > cv[a]]
+        PV[s_] = (np.array(bear) if bear else np.zeros((0, 2)), np.array(bull) if bull else np.zeros((0, 2)))
+    newu = {}; info = []
+    for ix in np.nonzero(td)[0]:
+        s_, ts_, sd = A1.sym.iat[ix], float(A1.t_in.iat[ix]), int(A1.side.iat[ix])
+        if (s_, ts_) not in SG.index or s_ not in PV: continue
+        q = SG.loc[(s_, ts_)]; ev = PV[s_][0] if sd < 0 else PV[s_][1]
+        ok = ev[(ev[:, 0] <= ts_) & (ev[:, 0] >= ts_ - 48 * 3600)] if len(ev) else ev
+        if not len(ok): continue
+        ext = ok[-1, 1] * (1.001 if sd < 0 else 0.999); e = float(q.e); d0 = abs(e - float(q.sl)); d1 = sd * (e - ext)
+        if not d1 > d0: info.append((ix, 0)); continue
+        t, h, l, c = C15[s_]; i = int(np.searchsorted(t, ts_))
+        if i >= len(t) - 2: continue
+        R, how = walk(h, l, c, i, 192, sd, e, e - sd * d1, float(q.tp)); newu[ix] = (10 * (R - cost(how, d1 / e)), d1 / e, d0 / e); info.append((ix, 1))
+    ks = np.array(list(newu.keys()), int)
+    pr(f"  ІНТРАДЕЙ у кроці 4: {td.sum()} угод; з дивергенцією CVD у бік угоди за 48 год: {len(info)}; з них стоп став далі: {len(ks)}")
+    if len(ks):
+        old = A1.u.to_numpy()[ks]; k_ = np.where(np.abs(old) >= 1, 1.0, 1.0); nu = np.array([newu[x][0] for x in ks]); yy = A1.yr.to_numpy()[ks]
+        pr(f"    ці угоди: було ${old.sum():+.0f} (${old.mean():+.2f}) → стане ${nu.sum():+.0f} (${nu.mean():+.2f}) · стоп медіана {100*np.median([newu[x][2] for x in ks]):.2f}% → {100*np.median([newu[x][1] for x in ks]):.2f}% · стопів було {(old <= -9).mean():.0%} → {(nu <= -9).mean():.0%}")
+        pr("    по роках (було/стане): " + " ".join(f"{y}:{old[yy == y].sum():+.0f}/{nu[yy == y].sum():+.0f}" for y in sorted(set(yy))))
+        rpx = np.array([abs(float(SG.loc[(A1.sym.iat[ix], float(A1.t_in.iat[ix]))].e) - float(SG.loc[(A1.sym.iat[ix], float(A1.t_in.iat[ix]))].sl)) / float(SG.loc[(A1.sym.iat[ix], float(A1.t_in.iat[ix]))].e) if (A1.sym.iat[ix], float(A1.t_in.iat[ix])) in SG.index else 1.0 for ix in range(len(A1))])
+        tight = td & (rpx <= 0.003)
+        show("A як у кроці 4", A1[c7]); show("B як зараз у боті (стоп ≤0,3% не надсилаємо)", A1[~tight][c7])
+        h = A1.copy(); h.loc[ks, "u"] = nu; show("C стоп над дивергенцією CVD (короткі стопи теж надсилаємо)", h[c7]); show("C2 те саме + стоп ≤0,3% не надсилаємо, якщо дивергенції немає", h[~(tight & ~np.isin(np.arange(len(A1)), ks))][c7])
+        cap = np.array([newu[x][1] <= 0.02 for x in ks]); h = A1.copy(); h.loc[ks[cap], "u"] = nu[cap]; show("D те саме, лише якщо новий стоп ≤2%", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v76:", exc); traceback.print_exc()
