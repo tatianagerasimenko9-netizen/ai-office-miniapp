@@ -518,7 +518,7 @@ def zvirka(db: str, prices: Optional[Dict[str, float]] = None, now: Optional[flo
                 from office_td.live import MUTE_WHY as _MW
             except Exception: _MW = {}
             _MW = dict(_MW, CROWD="НЕ НАДІСЛАНО — натовп уже дуже в наш бік (майже всі на біржі вже стоять у цей бік), ціна часто розвертається. На історії −$0,77 на сигнал, мінус у кожному році; рання фіксація не рятує.")
-            NM = {"CROWD": "натовп дуже за нас", "BTC": "біткоїн за добу проти нас", "PACK": "пачка: багато монет одразу", "POCKET": "«кишеня»: рух уже пройшов", "LATE": "SHORT після падіння BTC на 15%+",
+            NM = {"CROWD": "натовп дуже за нас", "BTC": "біткоїн за добу проти нас", "PACK": "пачка: багато монет одразу", "POCKET": "«кишеня»: рух уже пройшов", "TIGHT": "стоп ≤0,3% від входу", "LATE": "SHORT після падіння BTC на 15%+",
                   "WEAK": "слабкий сигнал", "BTCHOT": "біткоїн перегрітий", "RALLY": "відскок BTC під MA50", "ALTRUN": "альти вже виросли", "STEPS": "«сходинки вгору»"}
             grp: Dict[str, Dict[str, Any]] = {}
             for sid, sym, dr, e, sl, tj, st, cts, hj in rs:
