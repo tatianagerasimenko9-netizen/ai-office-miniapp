@@ -3254,3 +3254,27 @@ try:
         cap = np.array([newu[x][1] <= 0.02 for x in ks]); h = A1.copy(); h.loc[ks[cap], "u"] = nu[cap]; show("D те саме, лише якщо новий стоп ≤2%", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v76:", exc); traceback.print_exc()
+
+# v77
+pr("\n=== v77 ІНТРАДЕЙ: «хто тисне» — купівлі ринком за останню 1h проти угоди → $5 / не брати (журнал HL; рахунок $4000, крок 4) ===")
+# Журнал CS (01.12.2026): «тиснуть проти нас» +$0,35 проти +$1,29, гірше в кожному році; на рахунку не перевіряли. Живі записи TD до 01.01.2027: TP1 11% (проти) vs 19% (за).
+# Правило ДО запуску: остання закрита 1h-свічка перед сигналом, частка купівель ринком tb/v; для LONG «проти» = < 0,5, для SHORT = > 0,5.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy(); pr_ = np.full(len(A1), np.nan)
+    HTi = {s_: (a_[:, 0], a_[:, 5], a_[:, 6]) for s_, a_ in HT.items()}
+    for ix in np.nonzero(td)[0]:
+        s_ = A1.sym.iat[ix]
+        if s_ not in HTi: continue
+        t1, v1, tb1 = HTi[s_]; k = int(np.searchsorted(t1, float(A1.t_in.iat[ix]) - 3600, side="right")) - 1
+        if k < 0 or v1[k] <= 0 or float(A1.t_in.iat[ix]) - t1[k] > 7200: continue
+        pr_[ix] = int(A1.side.iat[ix]) * (2 * tb1[k] / v1[k] - 1)
+    ag = td & (pr_ < 0); fo = td & (pr_ >= 0)
+    for nm, m in (("тиснуть ЗА нас", fo), ("тиснуть ПРОТИ нас", ag), ("немає даних", td & np.isnan(pr_))):
+        g = A1[m]; yy = g.yr.to_numpy()
+        pr(f"  ІНТРАДЕЙ, {nm}: {len(g)} угод · ${g.u.mean() if len(g) else 0:+.2f} · стопів {(g.u <= -9).mean() if len(g) else 0:.0%} · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    show("A як у кроці 4", A1[c7])
+    show("B ІНТРАДЕЙ «тиснуть проти» не брати", A1[~ag][c7])
+    h = A1.copy(); h.loc[ag, "u"] = h.loc[ag, "u"] / 2; show("C ІНТРАДЕЙ «тиснуть проти» $5", h[c7])
+    st = td & (pr_ < -0.1); show("D не брати, лише коли тиснуть проти сильно (частка < 0,45 / > 0,55)", A1[~st][c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v77:", exc); traceback.print_exc()
