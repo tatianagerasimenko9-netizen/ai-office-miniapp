@@ -250,7 +250,7 @@ def day_plan(name: str, s: Dict[str, Any], p_now: float, rows: List[Dict[str, An
     return ["━━━━━━━━━━━━━━"] + _card(f"<b>{'₿' if name == 'BTC' else 'Ξ'} {name}</b> (зараз {_px(p_now)})", sd, "пробій межі дня", lvl, atr, name, "+$2,62" if sd > 0 else "+$1,15", risk_usd)
 
 
-def alt_plan(fetch: Callable, btc_up: bool, symbols: Optional[List[str]] = None, n: int = 4, risk_usd: float = 10.0) -> List[str]:
+def alt_plan(fetch: Callable, btc_up: bool, symbols: Optional[List[str]] = None, n: int = 4, risk_usd: float = 10.0, retry_s: float = 20.0) -> List[str]:
     """Альти (журнал HH; 15-хв свічки 10 альтів 2022–26, обережний підрахунок): пробій 20-денного макс/мін лише за трендом BTC,
     той самий супровід; LONG +$1,45, SHORT +$0,87 на угоду. Показуємо n монет, де рівень найближче (у ATR)."""
     if symbols is None:
@@ -259,12 +259,20 @@ def alt_plan(fetch: Callable, btc_up: bool, symbols: Optional[List[str]] = None,
             symbols = [x for x in _sb.symbols() if x not in ("BTCUSDT", "ETHUSDT")]
         except Exception:  # noqa: BLE001
             symbols = []
-    sd = 1 if btc_up else -1; cand = []
+    sd = 1 if btc_up else -1; cand = []; got: Dict[str, Any] = {}
+    for attempt in range(3):                                   # 02.01.2027: о 08:00 Binance-пауза (backoff) повертала {} для всіх альтів — повторити за 20 с
+        for sym in symbols:
+            if sym in got: continue
+            try:
+                rows_ = fetch(sym, "1d", 30, closed_only=True)
+                if isinstance(rows_, list) and rows_: got[sym] = _atr_lv(rows_)
+            except Exception:  # noqa: BLE001
+                pass
+        if len(got) >= len(symbols) // 2 or attempt == 2 or retry_s <= 0: break
+        time.sleep(retry_s)
+    print(f"[morning] альти для плану: дані по {len(got)} з {len(symbols)}", flush=True)
     for sym in symbols:
-        try:
-            al = _atr_lv(fetch(sym, "1d", 30, closed_only=True))
-        except Exception:  # noqa: BLE001
-            al = None
+        al = got.get(sym)
         if not al: continue
         atr, hi, lo, p = al; lvl = hi if sd > 0 else lo
         if (lvl - p) * sd <= 0: continue

@@ -36,3 +36,12 @@ assert st["deep"] and st["deep"][0]["sym"] == "BBUSDT", st
 ln = "\n".join(om._setup_lines(st)); print(ln)
 assert "ПРЯМОКУТНИК формується" in ln and "Денне закриття вище" in ln and "Біля 60-денного дна" in ln
 print("OK setups")
+
+# 02.01.2027: перший запит по альтах порожній (пауза Binance) — повтор
+calls = {"n": 0}
+def flaky(sym, tf, n, closed_only=True):
+    calls["n"] += 1
+    return {} if calls["n"] <= 2 else rowsA
+ap2 = om.alt_plan(flaky, False, ["AAUSDT", "BBUSDT"], n=1, retry_s=0.01)
+assert ap2 and "AA" in ap2[1], ap2
+print("OK alt retry")
