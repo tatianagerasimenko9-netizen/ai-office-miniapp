@@ -72,7 +72,18 @@ def rsi_at(c, i, n=14):
 def feat(t, h, l, c, v, i, sd):
     g = lambda k: sd * 100 * (c[i - 1] / c[i - 1 - k] - 1) if i - 1 - k >= 0 else np.nan
     vh = v[max(0, i - 4):i].sum(); v24 = v[max(0, i - 96):i].sum() / 24 if i >= 96 else np.nan
-    return {"r1": g(4), "r4": g(16), "r24": g(96), "rsi": rsi_at(c, i - 1), "volx": vh / v24 if v24 and v24 > 0 else np.nan}
+    out = {"r1": g(4), "r4": g(16), "r24": g(96), "rsi": rsi_at(c, i - 1), "volx": vh / v24 if v24 and v24 > 0 else np.nan}
+    try:                                                                  # v75: «імпульс» на вході (журнал HJ): за вчорашнім екстремумом, тренд 1h, RSI 1h
+        day0 = (t[i] // 86400) * 86400; j0 = int(np.searchsorted(t, day0)); jy = int(np.searchsorted(t, day0 - 86400))
+        dr = [h[int(np.searchsorted(t, day0 - k * 86400)):int(np.searchsorted(t, day0 - (k - 1) * 86400))] for k in range(1, 15)]
+        dl = [l[int(np.searchsorted(t, day0 - k * 86400)):int(np.searchsorted(t, day0 - (k - 1) * 86400))] for k in range(1, 15)]
+        A = np.mean([a.max() - b.min() for a, b in zip(dr, dl) if len(a)]); e = c[i - 1]
+        out["beyond_y"] = sd * (e - (h[jy:j0].max() if sd > 0 else l[jy:j0].min())) / A
+        c1h = c[i - 240:i][3::4]; em = pd.Series(c1h).ewm(span=20, adjust=False).mean().iloc[-1]; out["tr1h"] = sd * (c1h[-1] / em - 1)
+        r1 = rsi_at(c1h, len(c1h) - 1); out["rsi1h"] = r1 if sd > 0 else 100 - r1
+    except Exception:
+        out.update(beyond_y=np.nan, tr1h=np.nan, rsi1h=np.nan)
+    return out
 # ---------- ІНТРАДЕЙ ----------
 trows = []
 for s, G in TDS.groupby("sym"):
@@ -86,7 +97,10 @@ for s, G in TDS.groupby("sym"):
         sd = int(q.side); risk = sd * (q.e - q.sl); rp = risk / q.e; tR = abs(q.tp - q.e) / risk
         R, how = walk(h, l, c, i, 192, sd, q.e, q.sl, q.tp); Rr, hr = walk(h, l, c, i, 192, -sd, q.e, q.e + sd * risk, q.e - sd * tR * risk)
         busy = t[min(len(t) - 1, i + 191)]
-        trows.append(dict(sym=s, side=sd, ts=q.ts, i=i, rp=rp, y=pd.Timestamp(q.ts, unit="s").year, u=10 * (R - cost(how, rp)), feat=feat(t, h, l, c, v, i, sd)))
+        _uf = {}
+        for _f in (0.008, 0.010):                                       # v73: той самий сигнал, стоп не ближче _f від входу, ризик $10 (журнал HI)
+            _d = max(risk, q.e * _f); _R, _h = walk(h, l, c, i, 192, sd, q.e, q.e - sd * _d, q.tp); _uf[_f] = 10 * (_R - cost(_h, _d / q.e))
+        trows.append(dict(sym=s, side=sd, ts=q.ts, i=i, rp=rp, y=pd.Timestamp(q.ts, unit="s").year, u=10 * (R - cost(how, rp)), u08=_uf[0.008], u10=_uf[0.010], feat=feat(t, h, l, c, v, i, sd)))
 
 TD = pd.DataFrame(trows); F = pd.json_normalize(TD.feat); TD = pd.concat([TD.drop(columns="feat"), F], axis=1)
 TD["b4"] = [btc_ch(x, 4) for x in TD.ts]; TD["b24"] = [btc_ch(x, 24) for x in TD.ts]; TD["b4s"] = TD.side * TD.b4; TD["b24s"] = TD.side * TD.b24
@@ -3132,3 +3146,135 @@ try:
         h = A1.copy(); h.loc[mm, "u"] = h.loc[mm, "u"] * 1.5; show(f"ІНТРАДЕЙ за трендом ({nm} — ні) → $15", h[c7])
 except Exception as exc:
     import traceback; pr("  ПОМИЛКА v72:", exc); traceback.print_exc()
+
+# v73
+pr("\n=== v73 ІНТРАДЕЙ: стоп не ближче 0,8% / 1% від входу при тих самих $10 (журнал HI; рахунок $4000, крок 4) ===")
+# Власниця 01.01.2027: «перевір на історії». Інші види сигналів не чіпаємо. Короткі стопи ≤0,3% зараз не надсилаються (TIGHT, 01.01.2027).
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    K = TD.set_index(["sym", "ts"])[["u", "u08", "u10", "rp"]]; K = K[~K.index.duplicated()]
+    j = K.reindex(list(zip(A1.sym[td], A1.t_in[td])))
+    pr(f"  ІНТРАДЕЙ у кроці 4: {td.sum()} угод, знайдено в TD {j.u.notna().sum()}")
+    k = np.where(j.u.abs().to_numpy() >= 1, A1.u[td].to_numpy() / j.u.to_numpy(), 1.0); k = np.clip(np.round(np.nan_to_num(k, nan=1.0) * 2) / 2, 0.5, 2.0)
+    rp_ = j.rp.to_numpy()
+    show("A як у кроці 4 (з короткими стопами)", A1[c7])
+    tight = np.zeros(len(A1), bool); tight[np.nonzero(td)[0]] = np.nan_to_num(rp_, nan=1.0) <= 0.003
+    show("B як зараз у боті (стоп ≤0,3% не надсилаємо)", A1[~tight][c7])
+    for nm, col in (("C стоп не ближче 0,8%", "u08"), ("D стоп не ближче 1%", "u10")):
+        h = A1.copy(); v = j[col].to_numpy(); ok = ~np.isnan(v); idx = np.nonzero(td)[0][ok]
+        h.loc[idx, "u"] = k[ok] * v[ok]; show(nm, h[c7])
+        g = h.iloc[np.nonzero(td)[0]]; yy = g.yr.to_numpy()
+        pr(f"      ІНТРАДЕЙ окремо: ${g.u.sum():+.0f} (було ${A1.u[td].sum():+.0f}) · " + " ".join(f"{y}:{g.u[yy == y].sum():+.0f}/{A1.u[td][yy == y].sum():+.0f}" for y in sorted(set(yy))))
+        for sd_, snm in ((1, "LONG"), (-1, "SHORT")):
+            m = (g.side == sd_).to_numpy(); pr(f"      {snm}: ${g.u[m].sum():+.0f} (було ${A1.u[td][m].sum():+.0f})")
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v73:", exc); traceback.print_exc()
+
+# v74
+pr("\n=== v74 ІНТРАДЕЙ У ПОНЕДІЛОК (Київ): не брати / $5 (журнал HJ; рахунок $4000, крок 4) ===")
+# Власниця 01.01.2027: «шукай спосіб зменшити стопи — години, дні…». Локально: понеділок −$4,78/угоду, мінус у всіх 6 півріччях 2024–26, 11 з 12 монет, перестановка днів p≈0,5%.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    mon = td & (pd.to_datetime(A1.t_in, unit="s", utc=True).dt.tz_convert("Europe/Kyiv").dt.dayofweek == 0).to_numpy()
+    g = A1[mon]; yy = g.yr.to_numpy()
+    pr(f"  ІНТРАДЕЙ у понеділок: {mon.sum()} угод · ${g.u.mean():+.2f}/угоду · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    show("A як у кроці 4", A1[c7])
+    show("B ІНТРАДЕЙ у понеділок не брати", A1[~mon][c7])
+    h = A1.copy(); h.loc[mon, "u"] = h.loc[mon, "u"] / 2; show("C ІНТРАДЕЙ у понеділок $5", h[c7])
+    for dw, nm in ((6, "неділю"), (1, "вівторок")):
+        m2 = td & (pd.to_datetime(A1.t_in, unit="s", utc=True).dt.tz_convert("Europe/Kyiv").dt.dayofweek == dw).to_numpy()
+        show(f"контроль: ІНТРАДЕЙ у {nm} не брати", A1[~m2][c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v74:", exc); traceback.print_exc()
+
+# v75
+pr("\n=== v75 ІНТРАДЕЙ: «імпульс» на вході — 0 з 4 умов → $5 / не брати (журнал HJ; межі з 2024, рахунок $4000, крок 4) ===")
+# Локально (2 178 угод): межі з 2024 — за вчорашнім екстремумом > 0,115 ATR, ціна над EMA20 1h > 1,8%, RSI 1h > 67,3, BTC за 24 год > 2,33% у бік угоди.
+# 0 умов: 2024 +2,84 | 2025 −2,03 | 2026 −1,70; 3–4 умови: +5…+15 у кожному році.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    K = TD.set_index(["sym", "ts"])[["beyond_y", "tr1h", "rsi1h", "b24s"]]; K = K[~K.index.duplicated()]
+    j = K.reindex(list(zip(A1.sym[td], A1.t_in[td])))
+    m = ((j.beyond_y > 0.115).astype(int) + (j.tr1h > 0.018).astype(int) + (j.rsi1h > 67.27).astype(int) + (j.b24s > 2.33).astype(int)).to_numpy()
+    mm = np.zeros(len(A1), int) - 1; mm[np.nonzero(td)[0]] = m
+    for k_ in range(5):
+        g = A1[mm == k_]; yy = g.yr.to_numpy()
+        pr(f"  ІНТРАДЕЙ, умов {k_}: {len(g)} угод · ${g.u.mean():+.2f} · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    z = mm == 0
+    show("A як у кроці 4", A1[c7])
+    show("B ІНТРАДЕЙ з 0 умов не брати", A1[~z][c7])
+    h = A1.copy(); h.loc[z, "u"] = h.loc[z, "u"] / 2; show("C ІНТРАДЕЙ з 0 умов $5", h[c7])
+    h = A1.copy(); h.loc[mm >= 3, "u"] = h.loc[mm >= 3, "u"] * 1.5; show("D ІНТРАДЕЙ з 3–4 умовами $15", h[c7])
+    h.loc[z, "u"] = h.loc[z, "u"] / 2; show("E C + D разом", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v75:", exc); traceback.print_exc()
+
+# v76
+pr("\n=== v76 ІНТРАДЕЙ: стоп над вершиною (під дном) дивергенції CVD 1h перед сигналом, ризик $10 (журнал HK; рахунок $4000, крок 4) ===")
+# Власниця 01.01.2027 «Так, перевір на історії» (приклад BTC №198: ведмежа CVD ~11:00, стоп 49 261 зачепило, ціна пішла до 47 570).
+# Правило записане ДО запуску: дивергенція як у v53 (вершини/дна k=3, проміжок 5–60 барів 1h, CVD з taker_buy), друга вершина за ≤48 год до сигналу і підтверджена (3 бари) до нього,
+# у бік угоди (SHORT — ціна вища вершина, CVD нижча; LONG — ціна нижче дно, CVD вище). Новий стоп = вершина ×1,001 (дно ×0,999), якщо він далі за теперішній; ціль та сама; обсяг під $10.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy()
+    SG = TDS.set_index(["sym", "ts"]); SG = SG[~SG.index.duplicated()]
+    C15 = {}
+    for s_ in set(A1.sym[td]):
+        d_ = pd.read_csv(f"{CD15}/{s_}/15m.csv").drop_duplicates("open_time").sort_values("open_time")
+        C15[s_] = (d_.open_time.to_numpy(float), d_.high.to_numpy(float), d_.low.to_numpy(float), d_.close.to_numpy(float))
+    PV = {}
+    for s_, a_ in HT.items():
+        if s_ not in C15: continue
+        df = pd.DataFrame(a_, columns=["t", "o", "h", "l", "c", "v", "tb"]).drop_duplicates("t"); t1, h1, l1, v1, tb1 = (df[k].to_numpy() for k in ("t", "h", "l", "v", "tb")); cv = np.cumsum(2 * tb1 - v1); n1 = len(t1)
+        hp = [i for i in range(3, n1 - 3) if h1[i] == h1[i - 3:i + 4].max()]; lp = [i for i in range(3, n1 - 3) if l1[i] == l1[i - 3:i + 4].min()]
+        bear = [(t1[b] + 4 * 3600, h1[b]) for a, b in zip(hp[:-1], hp[1:]) if 5 <= b - a <= 60 and h1[b] > h1[a] and cv[b] < cv[a]]
+        bull = [(t1[b] + 4 * 3600, l1[b]) for a, b in zip(lp[:-1], lp[1:]) if 5 <= b - a <= 60 and l1[b] < l1[a] and cv[b] > cv[a]]
+        PV[s_] = (np.array(bear) if bear else np.zeros((0, 2)), np.array(bull) if bull else np.zeros((0, 2)))
+    newu = {}; info = []
+    for ix in np.nonzero(td)[0]:
+        s_, ts_, sd = A1.sym.iat[ix], float(A1.t_in.iat[ix]), int(A1.side.iat[ix])
+        if (s_, ts_) not in SG.index or s_ not in PV: continue
+        q = SG.loc[(s_, ts_)]; ev = PV[s_][0] if sd < 0 else PV[s_][1]
+        ok = ev[(ev[:, 0] <= ts_) & (ev[:, 0] >= ts_ - 48 * 3600)] if len(ev) else ev
+        if not len(ok): continue
+        ext = ok[-1, 1] * (1.001 if sd < 0 else 0.999); e = float(q.e); d0 = abs(e - float(q.sl)); d1 = sd * (e - ext)
+        if not d1 > d0: info.append((ix, 0)); continue
+        t, h, l, c = C15[s_]; i = int(np.searchsorted(t, ts_))
+        if i >= len(t) - 2: continue
+        R, how = walk(h, l, c, i, 192, sd, e, e - sd * d1, float(q.tp)); newu[ix] = (10 * (R - cost(how, d1 / e)), d1 / e, d0 / e); info.append((ix, 1))
+    ks = np.array(list(newu.keys()), int)
+    pr(f"  ІНТРАДЕЙ у кроці 4: {td.sum()} угод; з дивергенцією CVD у бік угоди за 48 год: {len(info)}; з них стоп став далі: {len(ks)}")
+    if len(ks):
+        old = A1.u.to_numpy()[ks]; k_ = np.where(np.abs(old) >= 1, 1.0, 1.0); nu = np.array([newu[x][0] for x in ks]); yy = A1.yr.to_numpy()[ks]
+        pr(f"    ці угоди: було ${old.sum():+.0f} (${old.mean():+.2f}) → стане ${nu.sum():+.0f} (${nu.mean():+.2f}) · стоп медіана {100*np.median([newu[x][2] for x in ks]):.2f}% → {100*np.median([newu[x][1] for x in ks]):.2f}% · стопів було {(old <= -9).mean():.0%} → {(nu <= -9).mean():.0%}")
+        pr("    по роках (було/стане): " + " ".join(f"{y}:{old[yy == y].sum():+.0f}/{nu[yy == y].sum():+.0f}" for y in sorted(set(yy))))
+        rpx = np.array([abs(float(SG.loc[(A1.sym.iat[ix], float(A1.t_in.iat[ix]))].e) - float(SG.loc[(A1.sym.iat[ix], float(A1.t_in.iat[ix]))].sl)) / float(SG.loc[(A1.sym.iat[ix], float(A1.t_in.iat[ix]))].e) if (A1.sym.iat[ix], float(A1.t_in.iat[ix])) in SG.index else 1.0 for ix in range(len(A1))])
+        tight = td & (rpx <= 0.003)
+        show("A як у кроці 4", A1[c7]); show("B як зараз у боті (стоп ≤0,3% не надсилаємо)", A1[~tight][c7])
+        h = A1.copy(); h.loc[ks, "u"] = nu; show("C стоп над дивергенцією CVD (короткі стопи теж надсилаємо)", h[c7]); show("C2 те саме + стоп ≤0,3% не надсилаємо, якщо дивергенції немає", h[~(tight & ~np.isin(np.arange(len(A1)), ks))][c7])
+        cap = np.array([newu[x][1] <= 0.02 for x in ks]); h = A1.copy(); h.loc[ks[cap], "u"] = nu[cap]; show("D те саме, лише якщо новий стоп ≤2%", h[c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v76:", exc); traceback.print_exc()
+
+# v77
+pr("\n=== v77 ІНТРАДЕЙ: «хто тисне» — купівлі ринком за останню 1h проти угоди → $5 / не брати (журнал HL; рахунок $4000, крок 4) ===")
+# Журнал CS (01.12.2026): «тиснуть проти нас» +$0,35 проти +$1,29, гірше в кожному році; на рахунку не перевіряли. Живі записи TD до 01.01.2027: TP1 11% (проти) vs 19% (за).
+# Правило ДО запуску: остання закрита 1h-свічка перед сигналом, частка купівель ринком tb/v; для LONG «проти» = < 0,5, для SHORT = > 0,5.
+try:
+    A1 = A0.copy(); td = (A1.src == "ІНТРАДЕЙ").to_numpy(); pr_ = np.full(len(A1), np.nan)
+    HTi = {s_: (a_[:, 0], a_[:, 5], a_[:, 6]) for s_, a_ in HT.items()}
+    for ix in np.nonzero(td)[0]:
+        s_ = A1.sym.iat[ix]
+        if s_ not in HTi: continue
+        t1, v1, tb1 = HTi[s_]; k = int(np.searchsorted(t1, float(A1.t_in.iat[ix]) - 3600, side="right")) - 1
+        if k < 0 or v1[k] <= 0 or float(A1.t_in.iat[ix]) - t1[k] > 7200: continue
+        pr_[ix] = int(A1.side.iat[ix]) * (2 * tb1[k] / v1[k] - 1)
+    ag = td & (pr_ < 0); fo = td & (pr_ >= 0)
+    for nm, m in (("тиснуть ЗА нас", fo), ("тиснуть ПРОТИ нас", ag), ("немає даних", td & np.isnan(pr_))):
+        g = A1[m]; yy = g.yr.to_numpy()
+        pr(f"  ІНТРАДЕЙ, {nm}: {len(g)} угод · ${g.u.mean() if len(g) else 0:+.2f} · стопів {(g.u <= -9).mean() if len(g) else 0:.0%} · " + " ".join(f"{y}:{g.u[yy == y].mean():+.2f}({(yy == y).sum()})" for y in sorted(set(yy))))
+    show("A як у кроці 4", A1[c7])
+    show("B ІНТРАДЕЙ «тиснуть проти» не брати", A1[~ag][c7])
+    h = A1.copy(); h.loc[ag, "u"] = h.loc[ag, "u"] / 2; show("C ІНТРАДЕЙ «тиснуть проти» $5", h[c7])
+    st = td & (pr_ < -0.1); show("D не брати, лише коли тиснуть проти сильно (частка < 0,45 / > 0,55)", A1[~st][c7])
+except Exception as exc:
+    import traceback; pr("  ПОМИЛКА v77:", exc); traceback.print_exc()
